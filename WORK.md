@@ -8,7 +8,6 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 - [ ] The installed app is signed with a certificate now: install a build, choose Always Allow when macOS asks about the token, then install a build from a later commit. It shouldn't ask again.
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui. Its next step, the editor on an iPhone, is paused with the rest of the iPhone work. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
-- [ ] Rune's answer to [#11725](https://github.com/anomalyco/rune/issues/11725) (nested quotes and tables): add it to the comparison. It was closed on 27 December 2026 by [#12653](https://github.com/anomalyco/rune/pull/12653), which keeps a table's cells apart and leaves quote depth and table rows out.
 - [ ] Senders HEY had screened out may be among those the import approved, and so be cards in Fastmail's address book: nothing in the export tells them apart.
 - [ ] HEY's vCard export has 156 people with no mail in the mbox. They could be made contacts, but approved they'd be Fastmail cards.
 - [ ] Phase 8.3, company logos for approved contacts, is planned in [doc/contact-logos.md](doc/contact-logos.md) and left for later. Decided: BIMI only, no Gravatar.
@@ -77,10 +76,11 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
-### 2026-12-27 — Rune says where a range of text is drawn
+### 2026-12-27 — Rune's answers on ranges of text, quotes and tables
 
 - [x] Rune's answer to [#9625](https://github.com/anomalyco/rune/issues/9625), [#12611](https://github.com/anomalyco/rune/pull/12611), is in [the comparison](doc/rune-vs-gpui.md): `text_range_rects` does what the link popup needs. Read in its source, not tried.
-- Not done: `rune-poc/` stays at `24916ef`, from before it, and keeps its way around.
+- [x] So is its answer to [#11725](https://github.com/anomalyco/rune/issues/11725), [#12653](https://github.com/anomalyco/rune/pull/12653): a table's cells are kept apart as it's read, and quote depth and table rows are out of scope. The advice to keep the Mac app on gpui stands, a little firmer. Read in its source, not tried.
+- Not done: `rune-poc/` stays at `24916ef`, from before both, and keeps its way around for the link popup.
 
 ### 2026-12-27 — The iPhone proof of concept paused
 
