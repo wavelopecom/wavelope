@@ -1,0 +1,82 @@
+//! The dots beside the toolbar's tabs (`root/dots.rs`): Inbox's yellow and red while anything's in
+//! Sort through and Get back to, News's turquoise while anything's in Read later, and its blue one
+//! until the latest news has been open for 3 seconds, on again as an issue comes in.
+
+use std::time::Duration;
+
+use super::{Checked, Ui};
+use crate::store::Mailbox;
+
+pub fn run(ui: &mut Ui) -> Checked {
+    let ms = Duration::from_millis;
+    ui.step("At launch, all four are on, after their tabs' names, in the drawers' order");
+    for mailbox in ["inbox", "later", "news", "read_later"] {
+        let on = ui.log_has(&format!("dot {mailbox} on"));
+        ui.check(&format!("{mailbox}'s is on"), on)?;
+    }
+    let row: Vec<_> = [
+        "tab inbox",
+        "dot inbox",
+        "dot later",
+        "tab writings",
+        "tab news",
+        "dot news",
+        "dot read_later",
+        "tab contacts",
+    ]
+    .map(|what| ui.at(what))
+    .into_iter()
+    .collect();
+    let in_order = row.iter().all(Option::is_some) && row.is_sorted_by_key(|at| at.map(|at| at.0));
+    ui.check(&format!("in their places: {row:?}"), in_order)?;
+    ui.wait(ms(400));
+    ui.shot("all-on");
+
+    ui.step("The latest news left before 3 seconds isn't seen; open for them, its dot goes");
+    ui.key_logs("#", "⇧3: News", "showed tab news")?;
+    ui.advance(ms(2_000));
+    ui.key_logs("!", "⇧1 after 2 seconds", "showed tab inbox")?;
+    ui.advance(ms(4_000));
+    let saw = ui.log_since("saw the latest news");
+    ui.check("it isn't seen", !saw)?;
+    ui.key_logs("#", "⇧3: News again", "showed tab news")?;
+    ui.advance(ms(2_000));
+    let off = ui.log_since("dot news off");
+    ui.check("the 3 seconds start over", !off)?;
+    ui.advance(ms(1_100));
+    let off = ui.log_since("saw the latest news") && ui.log_since("dot news off");
+    ui.check("then its dot goes, the issues unread still", off)?;
+    let later = ui.log_since("dot read_later off");
+    ui.check("and Read later's stays", !later)?;
+    ui.wait(ms(400));
+    ui.shot("news-seen");
+
+    ui.step("An issue that comes in puts it on, for 3 seconds with the list open");
+    ui.log_mark();
+    ui.deliver_to(Mailbox::News, "news@example.com", "An issue on the page");
+    let on = ui.log_since("dot news on");
+    ui.check("with the list open, it's on", on)?;
+    ui.advance(ms(3_100));
+    let off = ui.log_since("dot news off");
+    ui.check("and off again", off)?;
+    ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
+    ui.deliver_to(Mailbox::News, "news@example.com", "An issue elsewhere");
+    let on = ui.log_since("dot news on");
+    ui.check("with another tab open, it's on", on)?;
+    ui.advance(ms(4_000));
+    let off = ui.log_since("dot news off");
+    ui.check("and stays", !off)?;
+
+    ui.step("Get back to's and Read later's go as they're emptied, and are back undone");
+    ui.key_logs("shift-d", "⇧D: Get back to", "showed tab later")?;
+    ui.key_logs("a", "a archives the only thread in it", "dot later off")?;
+    ui.wait(ms(1_500));
+    ui.shot("get-back-to-empty");
+    ui.key_logs("cmd-z", "⌘Z puts it back", "dot later on")?;
+    ui.wait(ms(1_500));
+    ui.key_logs("#", "⇧3: News", "showed tab news")?;
+    ui.key_logs("shift-d", "⇧D: Read later", "showed tab read_later")?;
+    ui.key_logs("a", "a archives the only issue in it", "dot read_later off")?;
+    ui.wait(ms(1_500));
+    ui.key_logs("cmd-z", "⌘Z puts it back", "dot read_later on")
+}

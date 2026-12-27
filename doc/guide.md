@@ -20,6 +20,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 - **Contacts:** Approved (where it opens), New senders, Blocked and Spammers.
 - Blocked, Spam and the Trash are the same from any tab, with all their mail. They open under the tab you're in, its drawers still along the bottom.
 - Sort through, Get back to, Latest news, Read later and New senders show a count, or a green check when empty. Drafts, Approved and Blocked contacts show a count, 0 included. The others show none. Drawers count threads, and Approved leaves me out.
+- **Dots** after a tab's name, in its drawers' colors, say there's something in them. Inbox has a yellow one while anything is in Sort through and a red one while anything is in Get back to, read or not. News has a turquoise one while anything is in Read later, and a blue one for an unread issue that came since Latest news was last open for 3 seconds. Leaving sooner keeps the blue one on. Each Mac remembers for itself what it has shown.
 - Archiving or moving is the only way out of Sort through: a message read stays where it is.
 - Mail that's moved flies into its drawer. If the page doesn't show that drawer, it comes up alone, stays 3 seconds after the mail arrives and goes back down.
 - An empty mailbox or drawer is a drawing with one line under it, in the middle of the window, without the name over it. Approved with only me in it keeps its name and my card, the drawing under them.

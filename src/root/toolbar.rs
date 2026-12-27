@@ -10,6 +10,7 @@ use gpui::{
     SharedString, Window, canvas, div, prelude::*, px, transparent_black,
 };
 
+use super::dots::{self, Dot};
 use super::flights::Gulp;
 use super::{Anchor, Anchors, Back, Page, Root, ToolbarMenu, more_menu};
 use crate::confirm::Asks;
@@ -401,9 +402,9 @@ impl Root {
     }
 
     /// The tabs, the open one in a pill (the Inbox tab's open with any of its drawers), with no
-    /// counts: the drawers have them. After another tab is picked, the pill slides over to it
-    /// (`tab_pill`), drawn under the row from where the tabs were in the last frame (`drawn`);
-    /// otherwise the open tab draws its own.
+    /// counts: the drawers have them, and a tab dots for some of its drawers (`dots.rs`). After
+    /// another tab is picked, the pill slides over to it (`tab_pill`), drawn under the row from
+    /// where the tabs were in the last frame (`drawn`); otherwise the open tab draws its own.
     fn render_tabs(
         &mut self,
         gulp: Option<Gulp>,
@@ -460,12 +461,13 @@ impl Root {
             None if Some(tab) == open => 1.,
             None => 0.,
         };
-        let render_tab = |tab: Tab, cx: &mut Context<Self>| {
+        let dots = Tab::ALL.map(|tab| (tab, self.dots.frame(tab, window, cx)));
+        let render_tab = |(tab, dots): (Tab, Vec<Dot>), cx: &mut Context<Self>| {
             let scale = gulp
                 .filter(|(anchor, ..)| *anchor == Anchor::Tab(tab))
                 .map(|(_, scale, bounds)| (scale, bounds));
             let own_pill = sliding.is_none() && Some(tab) == open;
-            self.render_tab(tab, scale, cover(tab), own_pill, theme, cx)
+            self.render_tab((tab, &dots), scale, cover(tab), own_pill, theme, cx)
         };
         div()
             .relative()
@@ -484,17 +486,17 @@ impl Root {
                     .bg(theme.tab_pill)
                     .shadow(theme::pill_shadow(theme))
             }))
-            .children(Tab::ALL.map(|tab| render_tab(tab, cx)))
+            .children(dots.map(|tab| render_tab(tab, cx)))
             .into_any_element()
     }
 
-    /// One tab: its name. Its text is dark as far as the pill is under it
+    /// One tab: its name, and its dots after it. Its text is dark as far as the pill is under it
     /// (`cover`); the open tab draws the pill itself (`own_pill`) unless it's sliding. While it
     /// swallows a flight it's drawn bigger (`scale`), in a box the size it was, so the tabs beside
     /// it don't move.
     fn render_tab(
         &self,
-        tab: Tab,
+        (tab, dots): (Tab, &[Dot]),
         scale: Option<(f32, Bounds<Pixels>)>,
         cover: f32,
         own_pill: bool,
@@ -517,6 +519,7 @@ impl Root {
             .text_size(ui_px(ui::TOOLBAR_TEXT * s))
             .font_weight(gpui::FontWeight::MEDIUM)
             .child(tab.name())
+            .children(dots::render(dots, s, theme))
             .on_click(
                 cx.listener(move |this, _: &ClickEvent, window, cx| this.show_tab(tab, window, cx)),
             );

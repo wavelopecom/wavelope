@@ -64,6 +64,7 @@ use crate::ui;
 use crate::wheel::Wheel;
 
 mod contact_moves;
+mod dots;
 mod drawers;
 mod find;
 mod flights;
@@ -417,8 +418,9 @@ pub struct Root {
     find: Entity<TextField>,
     finding: Option<gpui::EntityId>,
     /// The counts on the drawers: what's in Sort through and Get back to, the drafts, and each of
-    /// Contacts' groups. (The tabs have none.)
+    /// Contacts' groups. (The tabs have none, but dots.)
     counts: HashMap<Drawer, usize>,
+    dots: dots::Dots,
     open_menu: Option<ToolbarMenu>,
     /// The menu last closed by a click outside it, and where (see `close_menu_from_outside`).
     closed_menu: Option<(ToolbarMenu, Point<Pixels>)>,
@@ -554,6 +556,7 @@ impl Root {
             find,
             finding: None,
             counts: HashMap::new(),
+            dots: dots::Dots::default(),
             open_menu: None,
             closed_menu: None,
             title_bar: ui::TitleBar::default(),
@@ -629,7 +632,7 @@ impl Root {
 
     /// The counts on the drawers: Sort through and Get back to count all they hold, read or not
     /// (not the archive), and News's latest news and Read later the same; Drafts its drafts, and
-    /// Contacts' each of its groups. `drawer CODE holds N`, as one changes.
+    /// Contacts' each of its groups. `drawer CODE holds N`, as one changes. And the tabs' dots.
     fn refresh_counts(&mut self, cx: &mut Context<Self>) {
         let store = cx.store();
         let counts: Vec<(Drawer, usize)> = Drawer::all()
@@ -648,6 +651,7 @@ impl Root {
             }
         }
         self.counts = counts.into_iter().collect();
+        self.refresh_dots(cx);
         cx.notify();
     }
 
@@ -1810,6 +1814,7 @@ impl Render for Root {
             .update(cx, |card, cx| card.on_page(shows, cx));
         self.note_place(cx);
         self.pause_reading(cx);
+        self.look_at_news(window, cx);
         let notice = match &self.page {
             Page::Email(view) => view.read(cx).sender_notice(),
             _ => None,

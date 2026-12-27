@@ -1419,6 +1419,8 @@ scenario_news() {
   check "⇧3 shows the news" wait_for 3 log_since "showed tab news"
   byte=$(id_of "Issue #212: Local-first software, five years on, where sync still hurts, and three libraries worth a look")
   check "the newsletter is first" selected_is "$byte"
+  # Off screen, a window needn't be in front for it (src/ui_tests/dots.rs).
+  check "3 seconds on it, in front, and News's blue dot goes" wait_for 6 log_since "dot news off"
   key $KEY_RETURN
   check "Return opens it" wait_for 3 log_since "opened email $byte"
   check "the picture is drawn" wait_for 5 log_has "drew image cid:hero@weeklybyte.news"

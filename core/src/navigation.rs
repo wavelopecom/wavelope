@@ -180,6 +180,16 @@ impl Tab {
         }
     }
 
+    /// The mailboxes with a dot after its name on the toolbar, in their order, each in its line's
+    /// color, while there's something for me in them (`Store::has_dot`).
+    pub fn dots(self) -> &'static [Mailbox] {
+        match self {
+            Tab::Inbox => &[Mailbox::Inbox, Mailbox::Later],
+            Tab::News => &[Mailbox::News, Mailbox::ReadLater],
+            Tab::Writings | Tab::Contacts => &[],
+        }
+    }
+
     /// The tab digit `digit` (1 to 4) shows.
     pub fn numbered(digit: u32) -> Option<Tab> {
         let index = usize::try_from(digit).ok()?.checked_sub(1)?;
@@ -459,6 +469,16 @@ mod tests {
             .filter(|mailbox| mailbox.checked_when_empty())
             .collect();
         assert_eq!(checked, [Inbox, News, Later, ReadLater]);
+    }
+
+    #[test]
+    fn a_tab_has_dots_for_its_own_drawers_that_are_emptied() {
+        for tab in Tab::ALL {
+            let emptied: Vec<_> = (tab.drawers().iter().copied())
+                .filter(|mailbox| mailbox.checked_when_empty())
+                .collect();
+            assert_eq!(tab.dots(), emptied, "{tab:?}");
+        }
     }
 
     #[test]

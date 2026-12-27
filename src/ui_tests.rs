@@ -27,6 +27,7 @@ mod copies;
 mod delete;
 mod diacritics;
 mod dock;
+mod dots;
 mod drafts;
 mod drawers;
 mod edit_contact;
@@ -102,6 +103,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("subject", subject::run),
     ("link-menu", link_menu::run),
     ("link-editor", link_editor::run),
+    ("dots", dots::run),
     ("drawers", drawers::run),
     ("spam", spam::run),
     ("empty-spam", empty_spam::run),

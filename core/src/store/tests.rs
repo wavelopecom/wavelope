@@ -238,6 +238,68 @@ fn the_dock_counts_unread_messages_in_sort_through_but_a_new_senders() {
 }
 
 #[test]
+fn the_inboxs_dots_and_read_laters_are_on_while_anything_is_there_read_or_not() {
+    let store = Store::open_in_memory().unwrap();
+    for mailbox in [Mailbox::Inbox, Mailbox::Later, Mailbox::ReadLater] {
+        assert!(!store.has_dot(mailbox).unwrap(), "{mailbox:?}");
+        let id = store
+            .insert_incoming(&incoming("a@x.com", "Plans", "", 0))
+            .unwrap();
+        store.set_seen(id, true).unwrap();
+        move_thread(&store, id, mailbox);
+        assert!(store.has_dot(mailbox).unwrap(), "{mailbox:?}");
+        move_thread(&store, id, Mailbox::Archive);
+        assert!(!store.has_dot(mailbox).unwrap(), "{mailbox:?}");
+    }
+}
+
+#[test]
+fn the_latest_news_dot_is_on_for_an_unread_issue_that_came_since_it_was_seen() {
+    let store = Store::open_in_memory().unwrap();
+    let issue = |days| {
+        let id = store
+            .insert_incoming(&Incoming {
+                mailbox: Mailbox::News,
+                ..incoming("news@x.com", "Issue", "", days)
+            })
+            .unwrap();
+        assert_eq!(store.email(id).unwrap().unwrap().mailbox, Mailbox::News);
+        id
+    };
+    let on = || store.has_dot(Mailbox::News).unwrap();
+    assert_eq!((on(), store.news_to_see().unwrap()), (false, None));
+    let first = issue(5);
+    let second = issue(6);
+    assert_eq!((on(), store.news_to_see().unwrap()), (true, Some(second)));
+    // Seen: off, though they're unread. Seeing less than that later changes nothing.
+    store.see_news(second).unwrap();
+    assert!(!on());
+    store.see_news(first).unwrap();
+    assert!(!on());
+    // Read and unread again, one that was seen stays so.
+    store.set_seen(first, true).unwrap();
+    store.set_seen(first, false).unwrap();
+    assert!(!on());
+    // One that comes since is new, whatever its date; read, or sorted, it's not.
+    let third = issue(1);
+    assert_eq!((on(), store.news_to_see().unwrap()), (true, Some(third)));
+    store.set_seen(third, true).unwrap();
+    assert!(!on());
+    store.set_seen(third, false).unwrap();
+    assert!(on());
+    move_thread(&store, third, Mailbox::NewsArchive);
+    assert!(!on());
+    // It's no other Mac's: nothing to write on the server.
+    let changed = "SELECT changed FROM records WHERE uid = 'settings'";
+    let count = |store: &Store| -> i64 {
+        (store.connection.query_row(changed, [], |row| row.get(0))).unwrap()
+    };
+    let before = count(&store);
+    store.see_news(third).unwrap();
+    assert_eq!(count(&store), before);
+}
+
+#[test]
 fn state_changes_are_queued_for_the_server_and_can_be_put_back() {
     let store = Store::open_in_memory().unwrap();
     let id = store
@@ -3157,6 +3219,10 @@ fn queries_over_a_large_mailbox_go_by_the_threads_or_senders_not_all_the_mail() 
         ),
         (
             changes::SPAM_DOOMED,
+            "emails_by_thread_role (thread_id=? AND role=?)",
+        ),
+        (
+            dots::LAST_IN,
             "emails_by_thread_role (thread_id=? AND role=?)",
         ),
         (sync::WITHOUT_HEADERS, "emails_without_headers"),

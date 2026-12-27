@@ -22,6 +22,7 @@ pub use cache::file_name;
 pub mod cards;
 mod changes;
 mod contacts;
+mod dots;
 mod drafts;
 mod held;
 mod mailbox;
@@ -35,6 +36,7 @@ mod sync;
 #[cfg(test)]
 mod tests;
 
+pub use dots::NEWS_SEEN_AFTER;
 pub use mailbox::Mailbox;
 pub use merge::{MergeChoice, MergeField, MergeOption, MergePick, Merging};
 pub use model::*;
