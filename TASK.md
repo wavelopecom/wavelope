@@ -438,7 +438,7 @@ Write to or forward messages to AI agents, configured in contacts. Only availabl
 
 ## Peak
 
-Howering over top menu items brings up a few latest messages in some sort of a fan out list. Useful for quickly checking on News or jumping to recent email.
+Hovering over top menu items brings up a few latest messages in some sort of a fan out list. Useful for quickly checking on News or jumping to recent email.
 
 ## IMAP and STMP integration and multi account support
 
