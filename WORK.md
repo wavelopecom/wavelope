@@ -12,7 +12,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] HEY's vCard export has 156 people with no mail in the mbox. They could be made contacts, but approved they'd be Fastmail cards.
 - [ ] Phase 8.3, company logos for approved contacts, is planned in [doc/contact-logos.md](doc/contact-logos.md) and left for later. Decided: BIMI only, no Gravatar.
 - [ ] IMAP, SMTP and several accounts are planned in [doc/imap.md](doc/imap.md). Four decisions at its end are the operator's, and its first phase needs a Gmail account to ask.
-- [ ] Dots beside the toolbar's tabs (TASK.md, Top menu badges/dots) are drawn in `references/tab-dots.html`: Beside, Raised or Stacked is the operator's to pick. Building them is for a new branch. The line under Latest news is blue already.
+- [ ] Dots beside the toolbar's tabs (TASK.md, Top menu badges/dots) are drawn in `references/tab-dots.html`: Beside, Raised or Stacked is the operator's to pick. Building them is for a new branch. Decided after the brief: Inbox's yellow one is on while anything is in Sort through, read or not, and News has a second one, turquoise, while anything is in Read later. The line under Latest news is blue already.
 
 ### Sync and Fastmail
 
