@@ -1,11 +1,16 @@
 //! The dots beside the toolbar's tabs (`references/tab-dots.html`, Beside): which are on is the
 //! core's (`Store::has_dot`), here they're drawn, growing in after the tab's name and shrinking
-//! away, and the latest news is seen once its list has been open for `NEWS_SEEN_AFTER`.
+//! away, and the latest news is seen once its list has been open for `NEWS_SEEN_AFTER`: its dot
+//! is wiped away clockwise meanwhile, a faint one under it (`references/dot-gone.html`,
+//! Countdown), and fills up again if the list is left sooner.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::f32::consts::TAU;
+use std::time::{Duration, Instant};
 
-use gpui::{Context, Task, Window, div, prelude::*, px};
+use gpui::{
+    Bounds, Context, Hsla, PathBuilder, Pixels, Task, Window, canvas, div, point, prelude::*, px,
+};
 
 use super::{Page, Root};
 use crate::LogErr;
@@ -24,6 +29,11 @@ const AFTER_NAME: f32 = 7.;
 const APART: f32 = 3.;
 /// How long one takes to grow in, or to go.
 const GROW: Duration = Duration::from_millis(220);
+/// How strong the faint dot is under one being wiped away, and how much of it is by then.
+const UNDER: f32 = 0.22;
+const UNDER_BY: f32 = 0.05;
+/// How many points a whole dot's edge has.
+const STEPS: f32 = 48.;
 
 #[derive(Default)]
 pub(super) struct Dots {
@@ -33,16 +43,60 @@ pub(super) struct Dots {
     /// The last message in the latest news, if any there hasn't been seen (`Store::news_to_see`).
     news: Option<EmailId>,
     looking: Option<Looking>,
+    wipe: Wipe,
 }
 
 /// The latest news is open, seen through this message once the timer's done.
 struct Looking {
     through: EmailId,
+    since: Instant,
     _timer: Task<()>,
 }
 
-/// A dot to draw: its mailbox's, and how much of it is there, 0 to 1.
-pub(super) type Dot = (Mailbox, f32);
+/// How much of the news's dot is wiped away, 0 to 1.
+#[derive(Default)]
+struct Wipe {
+    /// As last drawn.
+    gone: f32,
+    /// Filling up again, from as much gone, since then.
+    filling: Option<(f32, Instant)>,
+}
+
+impl Wipe {
+    /// It fills up again from as it is, whether or not it's being wiped anew.
+    fn fill(&mut self, now: Instant) {
+        self.filling = (self.gone > 0.).then_some((self.gone, now));
+    }
+
+    /// How much is gone at `now`, the news looked at `since` then, if it is: as much of
+    /// `NEWS_SEEN_AFTER` as is over, or as is still to fill up from before. And whether it's
+    /// changing.
+    fn at(&mut self, since: Option<Instant>, now: Instant) -> (f32, bool) {
+        let part = |since, over: Duration| {
+            (now.saturating_duration_since(since).as_secs_f32() / over.as_secs_f32()).min(1.)
+        };
+        if since.is_none() && self.gone > 0. && self.filling.is_none() {
+            self.fill(now);
+        }
+        let to_fill =
+            (self.filling).map_or(0., |(from, at)| from * (1. - ease_in_out(part(at, GROW))));
+        if to_fill <= 0. {
+            self.filling = None;
+        }
+        self.gone = since
+            .map_or(0., |since| part(since, NEWS_SEEN_AFTER))
+            .max(to_fill);
+        (self.gone, since.is_some() || self.filling.is_some())
+    }
+}
+
+/// A dot to draw: its mailbox's, how much of it is there, and how much of that is wiped away,
+/// both 0 to 1.
+pub(super) struct Dot {
+    mailbox: Mailbox,
+    part: f32,
+    gone: f32,
+}
 
 impl Dots {
     /// A tab's dots in this frame, those there at all. The first time, they're there at once.
@@ -56,11 +110,61 @@ impl Dots {
             if moving {
                 window.request_animation_frame();
             }
+            let gone = match mailbox {
+                Mailbox::News if !cx.reduce_motion() => self.wiped(on, part, window, now),
+                _ => 0.,
+            };
             if part > 0. {
-                dots.push((mailbox, ease_in_out(part)));
+                let part = ease_in_out(part);
+                dots.push(Dot {
+                    mailbox,
+                    part,
+                    gone,
+                });
             }
         }
         dots
+    }
+
+    /// How much of the news's dot is wiped away in this frame, `part` of it there: off, it goes
+    /// as it was.
+    fn wiped(&mut self, on: bool, part: f32, window: &Window, now: Instant) -> f32 {
+        if !on {
+            if part <= 0. {
+                self.wipe = Wipe::default();
+            }
+            return self.wipe.gone;
+        }
+        let since = self.looking.as_ref().map(|looking| looking.since);
+        let (gone, moving) = self.wipe.at(since, now);
+        if moving {
+            window.request_animation_frame();
+        }
+        gone
+    }
+}
+
+/// What's left of a dot `radius` in radius, `gone` of it wiped away clockwise from its top: its
+/// outline, from its middle to where it's wiped to, and round clockwise to the top.
+fn sector(radius: f32, gone: f32) -> Vec<(f32, f32)> {
+    let steps = ((1. - gone) * STEPS).ceil().max(1.) as usize;
+    let edge = (0..=steps).map(|step| {
+        let turn = (gone + (1. - gone) * step as f32 / steps as f32) * TAU;
+        (radius * turn.sin(), -radius * turn.cos())
+    });
+    std::iter::once((0., 0.)).chain(edge).collect()
+}
+
+fn paint_sector(bounds: Bounds<Pixels>, gone: f32, color: Hsla, window: &mut Window) {
+    let center = bounds.center();
+    let points: Vec<_> = sector(bounds.size.width.as_f32() / 2., gone)
+        .into_iter()
+        .map(|(x, y)| center + point(px(x), px(y)))
+        .collect();
+    let mut path = PathBuilder::fill();
+    path.add_polygon(&points, true);
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
     }
 }
 
@@ -69,16 +173,31 @@ pub(super) fn render(dots: &[Dot], scale: f32, theme: &Theme) -> Vec<impl IntoEl
     // As much nearer the one before as that's there.
     let mut before = 0.;
     dots.iter()
-        .map(|&(mailbox, part)| {
+        .map(|dot| {
+            let &Dot {
+                mailbox,
+                part,
+                gone,
+            } = dot;
             let gap = AFTER_NAME + (APART - AFTER_NAME) * before;
             before = part;
+            let color = theme.section(mailbox);
+            // The faint one's there a moment after it starts, and goes with the dot.
+            let under = color.opacity(UNDER * (gone / UNDER_BY).min(1.) * part);
             div()
                 .relative()
                 .flex_none()
                 .ml(px(gap * part * scale))
                 .size(px(SIZE * part * scale))
                 .rounded_full()
-                .bg(theme.section(mailbox))
+                .bg(if gone > 0. { under } else { color })
+                .children((gone > 0. && gone < 1.).then(|| {
+                    canvas(
+                        |_, _, _| {},
+                        move |bounds, _, window, _| paint_sector(bounds, gone, color, window),
+                    )
+                    .size_full()
+                }))
                 // Where it is, for the tests.
                 .child(layout::logged(format!("dot {}", mailbox.code())))
         })
@@ -125,15 +244,63 @@ impl Root {
         let timer = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(NEWS_SEEN_AFTER).await;
             this.update(cx, |this, cx| {
+                this.dots.wipe.gone = 1.;
                 cx.store().see_news(through).log_err("see the latest news");
                 log::debug!("saw the latest news, through email {through}");
                 this.refresh_dots(cx);
             })
             .ok();
         });
+        // More came meanwhile: it fills up as it starts again.
+        self.dots.wipe.fill(crate::now(cx));
         self.dots.looking = Some(Looking {
             through,
+            since: crate::now(cx),
             _timer: timer,
         });
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::disallowed_methods)] // Instant::now: a time to start the tests' clocks from.
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_news_s_dot_is_wiped_over_the_3_seconds_and_fills_up_again_left_sooner() {
+        let start = Instant::now();
+        let after = |ms| start + Duration::from_millis(ms);
+        let mut wipe = Wipe::default();
+        assert_eq!(wipe.at(None, start), (0., false));
+        assert_eq!(wipe.at(Some(start), after(1_500)), (0.5, true));
+        // Left: from half gone back to whole.
+        assert_eq!(wipe.at(None, after(1_500)), (0.5, true));
+        let (gone, moving) = wipe.at(None, after(1_610));
+        assert!((gone - 0.25).abs() < 0.001 && moving, "{gone}");
+        assert_eq!(wipe.at(None, after(1_720)), (0., false));
+        // Looked at anew with more come in: it fills up first, then it's as much as is over.
+        wipe.at(Some(after(2_000)), after(4_000));
+        wipe.fill(after(4_000));
+        let (gone, _) = wipe.at(Some(after(4_000)), after(4_050));
+        assert!(gone > 0.6, "{gone}");
+        let (gone, _) = wipe.at(Some(after(4_000)), after(4_300));
+        assert!((gone - 0.1).abs() < 0.001, "{gone}");
+        assert_eq!(wipe.at(Some(after(4_000)), after(9_000)), (1., true));
+    }
+
+    #[test]
+    fn whats_left_of_a_dot_is_from_where_its_wiped_to_round_to_its_top() {
+        let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1) < 0.001;
+        // A quarter gone: from the right, by the bottom and the left, to the top.
+        let left = sector(4., 0.25);
+        assert_eq!(left[0], (0., 0.));
+        assert!(near(left[1], (4., 0.)), "{left:?}");
+        assert!(near(left[left.len() - 1], (0., -4.)), "{left:?}");
+        assert!(left.iter().any(|&at| near(at, (0., 4.))), "{left:?}");
+        // Nothing of it in the quarter that's gone.
+        let gone = left.iter().any(|&(x, y)| x > 0.01 && y < -0.01);
+        assert!(!gone, "{left:?}");
+        // Nearly all gone, there's still an outline to fill.
+        assert_eq!(sector(4., 0.999).len(), 3);
     }
 }

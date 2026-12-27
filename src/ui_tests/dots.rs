@@ -1,6 +1,7 @@
 //! The dots beside the toolbar's tabs (`root/dots.rs`): Inbox's yellow and red while anything's in
 //! Sort through and Get back to, News's turquoise while anything's in Read later, and its blue one
-//! until the latest news has been open for 3 seconds, on again as an issue comes in.
+//! until the latest news has been open for 3 seconds, wiped away clockwise meanwhile, on again as an
+//! issue comes in.
 
 use std::time::Duration;
 
@@ -34,8 +35,27 @@ pub fn run(ui: &mut Ui) -> Checked {
 
     ui.step("The latest news left before 3 seconds isn't seen; open for them, its dot goes");
     ui.key_logs("#", "⇧3: News", "showed tab news")?;
-    ui.advance(ms(2_000));
+    // Its color right of its middle, near the top, and left of it.
+    let sides = |ui: &mut Ui| {
+        let (x, y) = ui.at("dot news").expect("News's blue dot");
+        (ui.color_at((x + 2, y - 1)), ui.color_at((x - 2, y - 1)))
+    };
+    ui.wait(ms(500));
+    ui.advance(ms(1_000));
+    ui.shot("half-wiped");
+    let (right, left) = sides(ui);
+    ui.check(
+        &format!("half of it's wiped away, its right side: {right:?}, not {left:?}"),
+        right[0] > left[0].saturating_add(60),
+    )?;
+    ui.advance(ms(500));
     ui.key_logs("!", "⇧1 after 2 seconds", "showed tab inbox")?;
+    ui.wait(ms(500));
+    let (right, left) = sides(ui);
+    ui.check(
+        &format!("it's filled up again: {right:?}, {left:?}"),
+        (0..3).all(|i| right[i].abs_diff(left[i]) <= 6),
+    )?;
     ui.advance(ms(4_000));
     let saw = ui.log_since("saw the latest news");
     ui.check("it isn't seen", !saw)?;
