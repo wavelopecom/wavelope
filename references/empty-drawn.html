@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wavelope: empty screens, drawn by hand</title>
+<!--
+  Every empty screen's drawing and its line (src/empty.rs, src/contact_list.rs), redrawn as if with
+  a pen and a brush: ink whose line swells and thins, corners that overshoot, hatched shadows, and
+  color washed in a little off the lines, over a few strokes of a marker instead of a disc. Each
+  screen has a drawing of its own: News's archive, Read later and Spammers no longer share one.
+
+  A drawing is 240 x 180 (assets/empty/'s are 160 x 120, too small for this much detail). It's
+  geometry only, all of it filled, in the app's inks: tint, paper, accent, line and check, each in
+  one color of the theme's. Three things differ from empty.rs as it is: the tint goes under the paper
+  (it's over it now), the line is the headings' color, darker than the icons', and where paper is in
+  front of color a mask keeps the color off it.
+
+  Click a drawing to copy its SVG, as it would go in assets/empty/. d, or the button: dark.
+-->
+<style>
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  :root {
+    color-scheme: light;
+    --page: oklch(0.973 0.008 88); --sheet: oklch(0.996 0.002 88); --text: oklch(0.250 0.011 78);
+    --line: oklch(0.440 0.011 78); --check: oklch(0.600 0.170 142);
+    --yellow: oklch(0.840 0.165 88); --red: oklch(0.635 0.195 27); --blue: oklch(0.580 0.150 245);
+    --teal: oklch(0.700 0.125 192); --gray: oklch(0.740 0.012 78); --green: oklch(0.660 0.160 148);
+    --charcoal: oklch(0.300 0.010 78); --brown: oklch(0.540 0.085 55); --purple: oklch(0.580 0.190 305);
+    --violet: oklch(0.540 0.200 305);
+  }
+  :root.dark {
+    color-scheme: dark;
+    --page: oklch(0.215 0.005 70); --sheet: oklch(0.250 0.006 70); --text: oklch(0.880 0.010 85);
+    --line: oklch(0.770 0.010 80); --check: oklch(0.760 0.150 142);
+    --yellow: oklch(0.740 0.120 90); --red: oklch(0.600 0.145 27); --blue: oklch(0.690 0.125 243);
+    --teal: oklch(0.740 0.115 192); --gray: oklch(0.540 0.009 70); --green: oklch(0.700 0.140 150);
+    --charcoal: oklch(0.700 0.006 70); --brown: oklch(0.620 0.080 60); --purple: oklch(0.660 0.150 305);
+    --violet: oklch(0.740 0.150 305);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text); font: 600 22px/30px 'Wavelope Sans', system-ui, sans-serif; }
+  main { max-width: 1240px; margin: 0 auto; padding: 72px 24px 96px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 76px 24px; }
+  figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+  figure button { all: unset; cursor: copy; border-radius: 12px; }
+  figure button:focus-visible, #theme:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
+  figure svg { display: block; width: 240px; height: 180px; overflow: visible; }
+  #theme { position: fixed; top: 16px; right: 16px; font: 600 14px/20px 'Wavelope Sans', system-ui, sans-serif; color: var(--text); background: var(--sheet); border: 0; border-radius: 99px; padding: 7px 15px; cursor: pointer; box-shadow: 0 1px 4px rgb(0 0 0 / .16); }
+</style>
+</head>
+<body>
+<button id="theme">Dark</button>
+<main></main>
+<script>
+// ── The pen ────────────────────────────────────────────────────────────────────────────────────
+const NS = 'http://www.w3.org/2000/svg';
+const probe = document.createElementNS(NS, 'svg');
+probe.setAttribute('style', 'position:absolute;width:0;height:0');
+const probePath = probe.appendChild(document.createElementNS(NS, 'path'));
+document.body.append(probe);
+
+const f = n => +n.toFixed(1);
+const lerp = (a, b, t) => a + (b - a) * t;
+function seeded(name) {
+  let s = 2166136261;
+  for (const c of name) s = Math.imul(s ^ c.charCodeAt(0), 16777619);
+  return () => {
+    s = (s + 0x6D2B79F5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+// Points along each part of a path, `step` apart.
+function sample(d, step = 1.5) {
+  return d.split(/(?=M)/).map(s => s.trim()).filter(Boolean).map(part => {
+    probePath.setAttribute('d', part);
+    const length = probePath.getTotalLength(), n = Math.max(2, Math.round(length / step));
+    const points = Array.from({ length: n + 1 }, (_, i) => {
+      const p = probePath.getPointAtLength(length * i / n);
+      return [p.x, p.y];
+    });
+    points.closed = /z\s*$/i.test(part);
+    return points;
+  });
+}
+function inside(polygon, [x, y]) {
+  let is = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const [xi, yi] = polygon[i], [xj, yj] = polygon[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) is = !is;
+  }
+  return is;
+}
+// A smooth closed outline through points: curves from middle to middle.
+function outline(points) {
+  const mid = (a, b) => `${f((a[0] + b[0]) / 2)} ${f((a[1] + b[1]) / 2)}`;
+  const last = points[points.length - 1];
+  let d = `M${mid(last, points[0])}`;
+  points.forEach((p, i) => { d += `Q${f(p[0])} ${f(p[1])} ${mid(p, points[(i + 1) % points.length])}`; });
+  return d + 'Z';
+}
+const oval = (x, y, rx, ry = rx) => `M${x - rx} ${y}A${rx} ${ry} 0 0 1 ${x + rx} ${y}A${rx} ${ry} 0 0 1 ${x - rx} ${y}Z`;
+
+class Pen {
+  constructor(name) { this.name = name; this.random = seeded(name); this.marks = []; this.covers = []; this.matrix = [1, 0, 0, 1, 0, 0]; }
+  noise(scale) {
+    const at = Array.from({ length: 64 }, () => this.random() * 2 - 1), from = this.random() * 30;
+    return s => {
+      const x = from + s / scale, i = Math.floor(x), t = x - i, e = t * t * (3 - 2 * t);
+      return lerp(at[i & 63], at[(i + 1) & 63], e);
+    };
+  }
+  // Draws `what` turned `angle` degrees and moved to x, y.
+  at(x, y, angle, what) {
+    const was = this.matrix, a = angle * Math.PI / 180;
+    this.matrix = [Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), x, y];
+    what(); this.matrix = was;
+  }
+  points(d, step) {
+    const [a, b, c, e, x0, y0] = this.matrix;
+    return sample(d, step).map(part => {
+      const moved = part.map(([x, y]) => [a * x + c * y + x0, b * x + e * y + y0]);
+      moved.closed = part.closed;
+      return moved;
+    });
+  }
+  // What's drawn from here on is in front of what was: its lines stop at the shape's edge.
+  cover(d) { for (const part of this.points(d)) this.covers.push({ polygon: part, over: this.marks.length }); }
+
+  fill(ink, d, opacity = 1, dx = 0, dy = 0, wobble = 0.5) {
+    const shape = this.points(d, 2.5).map(part => {
+      const wx = this.noise(16), wy = this.noise(16);
+      return outline(part.slice(0, -1).map(([x, y], i) => [x + dx + wx(i * 2.5) * wobble, y + dy + wy(i * 2.5) * wobble]));
+    }).join('');
+    this.marks.push({ ink, opacity, d: () => shape, area: this.points(d, 4) });
+  }
+  paper(d) { this.cover(d); this.fill('paper', d, 1, 0, 0, 0.2); }
+  // Color, laid in a little off the lines.
+  wash(d, opacity = 0.85, dx = 1.6, dy = 1.4) { this.fill('accent', d, opacity, dx, dy, 1.1); }
+
+  // A line in ink, `w` wide where it's pressed: a stroke from corner to corner, each a little past.
+  ink(d, w = 2.3, { opacity = 1, ink = 'line', wobble = 0.55, taper = 7, past = 1.1 } = {}) {
+    for (const part of this.points(d, 1.2)) {
+      let from = 0; const strokes = [];
+      for (let i = 2; i < part.length - 2; i++) {
+        const a = Math.atan2(part[i][1] - part[i - 2][1], part[i][0] - part[i - 2][0]);
+        const b = Math.atan2(part[i + 2][1] - part[i][1], part[i + 2][0] - part[i][0]);
+        const turn = Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+        if (turn > 0.75 && i - from > 3) { strokes.push(part.slice(from, i + 1)); from = i; }
+      }
+      const rest = part.slice(from);
+      // Round and closed: on past where it began, not quite on it.
+      if (part.closed && !strokes.length) rest.push(...part.slice(1, 6));
+      strokes.push(rest);
+      for (const stroke of strokes) if (stroke.length > 1) this.stroke(stroke, w, opacity, ink, wobble, taper, past);
+    }
+  }
+  stroke(points, w, opacity, ink, wobble, taper, past) {
+    const unit = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; };
+    if (past) {
+      const n = points.length, s = unit(points[1], points[0]), e = unit(points[n - 2], points[n - 1]);
+      const by = () => past * (0.3 + this.random());
+      const a = by(), b = by();
+      points = [[points[0][0] + s[0] * a, points[0][1] + s[1] * a], ...points, [points[n - 1][0] + e[0] * b, points[n - 1][1] + e[1] * b]];
+    }
+    const drift = this.noise(22), shake = this.noise(6), press = this.noise(18);
+    let along = 0; const total = points.length * 1.2, room = Math.min(taper, total / 2.5);
+    const line = points.map((p, i) => {
+      const [tx, ty] = unit(points[Math.max(0, i - 1)], points[Math.min(points.length - 1, i + 1)]);
+      along = i * 1.2;
+      const off = (drift(along) * wobble + shake(along) * wobble * 0.22) * Math.min(1, total / 30);
+      const end = Math.min(1, Math.min(along, total - 1.2 - along) / room);
+      const half = w / 2 * (0.94 + press(along) * 0.26) * (0.42 + 0.58 * Math.sqrt(Math.max(0, end)));
+      return { x: p[0] - ty * off, y: p[1] + tx * off, nx: -ty * half, ny: tx * half };
+    });
+    const order = this.marks.length, covers = this.covers;
+    this.marks.push({ ink, opacity, d: () => {
+      const runs = [[]];
+      for (const p of line) {
+        if (covers.some(c => c.over > order && inside(c.polygon, [p.x, p.y]))) { if (runs[runs.length - 1].length) runs.push([]); }
+        else runs[runs.length - 1].push(p);
+      }
+      return runs.filter(run => run.length > 1).map(run => outline([
+        ...run.map(p => [p.x + p.nx, p.y + p.ny]), ...run.reverse().map(p => [p.x - p.nx, p.y - p.ny])])).join('');
+    } });
+  }
+  // A shape in front of what's drawn: its paper, and its outline.
+  body(d, w) { this.paper(d); this.ink(d, w); }
+
+  // Shadow: thin lines at an angle, no two the same length, in a shape.
+  hatch(d, { angle = -52, gap = 4, w = 1.05, opacity = 0.6, ragged = 3 } = {}) {
+    const a = angle * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], n = [-u[1], u[0]];
+    for (const polygon of this.points(d)) {
+      const across = polygon.map(p => p[0] * n[0] + p[1] * n[1]), down = polygon.map(p => p[0] * u[0] + p[1] * u[1]);
+      const first = Math.min(...down), last = Math.max(...down);
+      for (let s = Math.min(...across) + gap * 0.6; s < Math.max(...across); s += gap * (0.82 + this.random() * 0.36)) {
+        let run = [];
+        const end = () => {
+          const cut = Math.floor(this.random() * ragged), kept = run.slice(1, run.length - 1 - cut);
+          if (kept.length > 2) this.stroke(kept, w, opacity, 'line', 0.35, 5, 0);
+          run = [];
+        };
+        for (let t = first; t <= last + 1.2; t += 1.2) {
+          const p = [u[0] * t + n[0] * s, u[1] * t + n[1] * s];
+          if (inside(polygon, p)) run.push(p); else if (run.length) end();
+        }
+        if (run.length) end();
+      }
+    }
+  }
+  dot(x, y, r, ink = 'line', opacity = 1) { this.fill(ink, oval(x, y, r), opacity, 0, 0, 0.25); }
+  // A few strokes of a marker behind it all.
+  marker(x, y, rx, ry, angle = -14) {
+    const a = angle * Math.PI / 180, rows = Math.round(ry * 2 / 15);
+    for (let i = 0; i < rows; i++) {
+      const v = -ry + (i + 0.5) * (ry * 2 / rows), half = rx * Math.sqrt(1 - (v / ry) ** 2 * 0.86);
+      const l = -half - this.random() * 9 + 4, r = half + this.random() * 9 - 4;
+      const at = (u, w) => [x + u * Math.cos(a) - w * Math.sin(a), y + u * Math.sin(a) + w * Math.cos(a)];
+      const points = Array.from({ length: 40 }, (_, k) => at(lerp(l, r, k / 39), v + Math.sin(k / 39 * Math.PI) * -2.5));
+      this.stroke(points, 17.5, 1, 'tint', 1.6, 4, 0);
+    }
+  }
+  // Where it stands: a few flat strokes, longest at its foot.
+  ground(x, y, half) {
+    [[1, 0], [0.8, 3.6], [0.48, 7]].forEach(([k, dy], i) => {
+      const s = x - half * k + this.random() * 6, e = x + half * k + 8 - i * 2 + this.random() * 6;
+      this.ink(`M${s} ${y + dy}Q${(s + e) / 2} ${y + dy + 0.8} ${e} ${y + dy - 0.4}`, i ? 1.1 : 1.5, { opacity: i ? 0.45 : 0.7, taper: 26, past: 0 });
+    });
+  }
+  // A twinkle: four rays, in ink.
+  sparkle(x, y, r) {
+    this.ink(`M${x} ${y - r}L${x} ${y - r * 0.32}M${x} ${y + r * 0.32}L${x} ${y + r}M${x - r * 0.8} ${y}L${x - r * 0.28} ${y}M${x + r * 0.28} ${y}L${x + r * 0.8} ${y}`, 1.7, { past: 0, taper: 4, wobble: 0.3 });
+  }
+  // The drawing's layers, an ink's at a time, and the masks that keep color off the paper in front.
+  svg() {
+    const masks = new Map(), groups = [];
+    const hidden = mark => {
+      const from = this.marks.indexOf(mark);
+      const over = this.covers.filter(c => c.over > from && mark.area.some(part =>
+        part.some(q => inside(c.polygon, q)) || c.polygon.some(q => inside(part, q))));
+      if (!over.length) return;
+      const shapes = over.map(c => outline(c.polygon.filter((_, i) => i % 2 === 0)));
+      const key = shapes.join('|');
+      if (!masks.has(key)) masks.set(key, { id: `${this.name}-${masks.size + 1}`, d: shapes });
+      return masks.get(key).id;
+    };
+    for (const ink of ['tint', 'paper', 'accent', 'line', 'check']) {
+      const together = new Map();
+      for (const mark of this.marks.filter(m => m.ink === ink)) {
+        const d = mark.d(); if (!d) continue;
+        // Washes over one another deepen: each on its own. Lines of one strength go together, a path
+        // each: in one, two that cross could cancel out.
+        if (ink === 'accent') groups.push({ ink, opacity: mark.opacity, d: [d], mask: mark.area && hidden(mark) });
+        else together.set(mark.opacity, [...(together.get(mark.opacity) ?? []), d]);
+      }
+      for (const [opacity, d] of together) groups.push({ ink, opacity: ink === 'tint' ? 0.2 : opacity, d });
+    }
+    const defs = [...masks.values()].map(m => `<mask id="${m.id}" maskUnits="userSpaceOnUse" x="-20" y="-20" width="280" height="220"><path fill="#fff" d="M-20-20H260V200H-20Z"/>${m.d.map(d => `<path fill="#000" d="${d}"/>`).join('')}</mask>`).join('');
+    return { defs: defs && `<defs>${defs}</defs>`, groups };
+  }
+}
+
+// ── The drawings ───────────────────────────────────────────────────────────────────────────────
+const drawings = [
+  // An in-tray of wood, swept clean but for a paper clip.
+  ['inbox', 'All sorted.', 'yellow', p => {
+    p.marker(120, 92, 82, 54);
+    p.ground(122, 150, 84);
+    const front = 'M40 98L90 98C99 98 99 110 109 110L131 110C141 110 141 98 150 98L200 98L194 147L46 147Z';
+    p.paper('M62 62L178 62L200 98L198 116L42 116L40 98Z');
+    p.ink('M40 98L62 62L178 62L200 98');
+    p.ink('M50 97L67 68L173 68L190 97', 1.5);
+    p.ink('M67 68L73 87M173 68L167 87M73 87L167 87', 1.4, { opacity: 0.8 });
+    p.ink('M73 87L64 98M167 87L176 98', 1.3, { opacity: 0.7 });
+    p.wash('M62 62L178 62L181 68L59 68Z', 0.8, 0.5, 0.5);
+    p.wash('M67 68L173 68L167 87L73 87Z', 0.38);
+    p.hatch('M67 68L130 68L112 87L73 87Z', { gap: 4.2, opacity: 0.55 });
+    p.hatch('M51 97L67 69L73 87L65 97Z', { gap: 3.4, angle: 20, opacity: 0.5 });
+    p.body(front, 2.5);
+    p.wash(front, 0.88);
+    p.wash('M44 134L196 134L194 147L46 147Z', 0.7);
+    p.ink('M43 101.5L88 101.5C97 102 97 113.500 108 113.500L132 113.500C143 113.500 143 102 152 101.500L197 101.500', 1.1, { opacity: 0.6 });
+    p.ink('M50 112C62 109 74 115 88 112M52 121C60 119 66 123 78 121C84 120 88 121 92 120.500M51 131C64 128 72 133 86 130.500M53 139C70 137 82 141 104 139M160 110C170 113 180 108 192 111M154 121C160 120 164 116 171 117C179 118 178 125 171 125C164 125 160 121 154 121M178 121C184 120 188 122 191 121M152 131C166 134 176 128 190 131M130 139.500C150 137 168 141.500 188 139', 1.05, { opacity: 0.55 });
+    p.ink(oval(170.5, 121, 3, 1.7), 1.1, { opacity: 0.7 });
+    p.body('M104 121L136 121L136 135L104 135Z', 1.6);
+    p.ink('M107 124L133 124L133 132L107 132Z', 0.9, { opacity: 0.55 });
+    p.dot(101, 128, 1.2); p.dot(139, 128, 1.2);
+    p.hatch('M180 100L199 100L193 146L183 146Z', { gap: 4, opacity: 0.4 });
+    p.at(212, 146, -18, () => p.ink('M-9 2.500L6 2.500C10 2.500 10 -4 6 -4L-7 -4C-11.500 -4 -11.500 5 -7 5L3 5', 1.35));
+    p.sparkle(96, 36, 9); p.sparkle(146, 24, 6.5); p.sparkle(166, 42, 4.5);
+  }],
+  // An alarm clock, asleep.
+  ['later', 'Nothing to get back to.', 'red', p => {
+    p.marker(116, 96, 66, 58);
+    p.ground(118, 158, 48);
+    p.body('M91 138L80 156C82 160 88 160 90 157L101 143Z', 2.1); p.wash('M91 138L80 156C82 160 88 160 90 157L101 143Z', 0.95);
+    p.body('M139 138L150 156C148 160 142 160 140 157L129 143Z', 2.1); p.wash('M139 138L150 156C148 160 142 160 140 157L129 143Z', 0.95);
+    p.ink('M97 48C96 26 134 26 133 48', 3.200); p.ink('M101 48C101 32 129 32 129 48', 1.100, { opacity: 0.6 });
+    p.ink('M80 66L88 74M150 66L142 74', 3.200);
+    for (const side of [-1, 1]) {
+      const at = x => 115 + side * x;
+      const bell = `M${at(18)} 58C${at(20)} 41 ${at(42)} 36 ${at(52)} 48C${at(61)} 58 ${at(57)} 73 ${at(45)} 80Z`;
+      p.body(bell, 2.300); p.wash(bell, 0.9);
+      p.wash(`M${at(30)} 66C${at(46)} 62 ${at(54)} 58 ${at(53)} 49C${at(61)} 58 ${at(57)} 73 ${at(45)} 80Z`, 0.6);
+      p.hatch(`M${at(36)} 69L${at(54)} 52C${at(60)} 60 ${at(56)} 73 ${at(45)} 80Z`, { gap: 3.200, opacity: 0.55, angle: side * -52 });
+      p.ink(`M${at(27)} 51C${at(31)} 46 ${at(36)} 45 ${at(40)} 46`, 1.500, { opacity: 0.4 });
+      p.ink(`M${at(45)} 43L${at(48)} 37`, 2.400); p.dot(at(48.500), 35.500, 2.500);
+    }
+    p.ink('M115 52L115 40', 2.600); p.body('M109 34L121 34L121 42L109 42Z', 2);
+    p.body(oval(115, 100, 47), 2.6);
+    p.wash('M68 100A47 47 0 0 1 162 100A47 47 0 0 1 68 100Z', 0.9);
+    p.paper(oval(115, 100, 36));
+    p.ink(oval(115, 100, 36.5), 1.8);
+    p.hatch('M150 70A47 47 0 0 1 128 145L125 136A37 37 0 0 0 144 78Z', { gap: 3.6, opacity: 0.6 });
+    p.ink('M74 84C77 74 83 67 90 62', 1.5, { opacity: 0.35 });
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6, r = i % 3 ? 31.5 : 29, s = Math.sin(a), c = -Math.cos(a);
+      if (i > 0 && i < 12) p.ink(`M${115 + s * r} ${100 + c * r}L${115 + s * 33.500} ${100 + c * 33.500}`, i % 3 ? 1.2 : 2.1, { past: 0, taper: 2 });
+    }
+    // Its eyes closed, its hands a moustache.
+    p.ink('M95 91C97 96 104 96 107 91.500M123 91.500C126 96 133 96 135 91', 2);
+    p.ink('M96.500 94.500L94.500 97.500M101 95.500L100.500 98.500M129 95.500L129.500 98.500M133.500 94.500L135.500 97.500', 1.1, { past: 0, taper: 2 });
+    p.ink('M115 104C108 101 103 106 96 109M115 104C122 101 128 106 137 107', 2.7);
+    p.dot(115, 104, 2.7); p.ink('M111 117C113 119.500 117 119.500 119 117', 1.5);
+    p.fill('accent', oval(93, 103, 4.500, 2.600), 0.35); p.fill('accent', oval(137, 101.500, 4.500, 2.600), 0.35);
+    p.ink('M177 60L186 59L178 69L187.500 68', 2, { past: 0.5 }); p.ink('M191 38L203 36.500L192.500 50L205 48.500', 2.3, { past: 0.5 });
+    p.ink('M209 13L224 11.500L210.500 27L226 25.500', 2.6, { past: 0.5 });
+  }],
+  // A box for files, nothing in it, its lid leaning on it.
+  ['archive', 'Nothing archived yet.', 'gray', p => {
+    p.marker(118, 92, 82, 56);
+    p.ground(120, 152, 86);
+    p.paper('M52 60L146 54L168 72L70 80Z');
+    p.ink('M52 60L146 54L168 72M52 60L70 80');
+    p.ink('M58 62.500L143.500 57L161 71', 1.2, { opacity: 0.7 });
+    p.ink('M143.500 57L144.500 73.500', 1.3, { opacity: 0.7 });
+    p.hatch('M59 63L143 58L144 73L71 79Z', { gap: 3.500, angle: -60, opacity: 0.6 });
+    const left = 'M52 60L70 80L73 151L56 126Z', front = 'M70 80L168 72L165 143L73 151Z';
+    p.body(left, 2.4); p.wash(left, 0.95); p.hatch(left, { gap: 3.400, angle: 58, opacity: 0.6 });
+    p.body(front, 2.5); p.wash(front, 0.5);
+    p.wash('M72 134L166 126L165 143L73 151Z', 0.5);
+    p.paper('M106 91C106 87 109 86.500 112 86L127 85C131 85 132 87 132 89.500C132 93 130 94.500 127 95L112 96C108 96 106 95 106 91Z');
+    p.ink('M106 91C106 87 109 86.500 112 86L127 85C131 85 132 87 132 89.500C132 93 130 94.500 127 95L112 96C108 96 106 95 106 91Z', 1.8);
+    p.hatch('M108 88L130 86.500L129 90L108 92Z', { gap: 2.200, opacity: 0.8 });
+    p.body('M91 108L146 103.500L145 128L92 132.500Z', 1.7);
+    p.ink('M97 114.500L128 112', 1.8, { opacity: 0.75 }); p.ink('M97 120.500L140 117M97 126L140 122.500', 1, { opacity: 0.45 });
+    p.ink('M76 88C75.500 104 77 122 77.500 143M160 78C160 92 158.500 112 158 136', 1, { opacity: 0.35 });
+    // The lid.
+    const lid = 'M146 150L186 62L214 70L176 154Z', edge = 'M146 150L186 62L180 58L139 146Z';
+    p.body(edge, 2); p.wash(edge, 0.95); p.body(lid, 2.4); p.wash(lid, 0.62);
+    p.ink('M156 146L191 70L206 74.500L173 148Z', 1.1, { opacity: 0.45 });
+    p.hatch('M160 146L196 72L207 75L173 149Z', { gap: 4.500, angle: -5, opacity: 0.35 });
+    p.sparkle(92, 32, 6); p.sparkle(122, 22, 8);
+  }],
+  // A paper dart, its loop behind it.
+  ['sent', 'Nothing sent yet.', 'green', p => {
+    p.marker(130, 82, 74, 52, -20);
+    for (const part of sample('M12 138C30 152 58 150 68 130C75 113 55 103 47 117C40 132 62 146 96 122', 1)) {
+      for (let i = 0; i < part.length - 6; i += 13) {
+        const run = part.slice(i, i + 8); p.stroke(run, 1.9, 0.75, 'line', 0.3, 2, 0);
+      }
+    }
+    const far = 'M46 78L206 26L112 96Z', keel = 'M112 96L206 26L122 128Z', near = 'M130 104L206 26L172 138Z';
+    p.body(keel, 2); p.wash(keel, 0.95); p.hatch(keel, { gap: 3.200, angle: -78, opacity: 0.65 });
+    p.body(far, 2.5); p.wash('M78 82L206 26L112 96Z', 0.34);
+    p.body(near, 2.5); p.wash(near, 0.62);
+    p.wash('M152 122L206 26L172 138Z', 0.5);
+    p.ink('M206 26L122 128', 1.7); p.ink('M122 128L140 112', 1.7);
+    p.ink('M62 80L188 34M80 87L176 44', 1, { opacity: 0.42 });
+    p.ink('M144 111L198 43M158 122L200 50', 1, { opacity: 0.42 });
+    p.hatch('M152 122L196 48L172 137Z', { gap: 4, angle: -35, opacity: 0.45 });
+    p.ink('M178 152C174 146 181 141 186 145C189 138 200 139 201 146C208 145 210 153 204 154L181 154', 1.5, { opacity: 0.6 });
+    p.ink('M54 46C50 41 57 36 61 40C64 33 74 35 74 42C80 42 80 49 75 49L57 49', 1.5, { opacity: 0.6 });
+    p.ink('M218 40L228 36M214 52L226 54M208 14L212 6', 1.6, { opacity: 0.7, past: 0 });
+  }],
+  // A clean sheet, and a pencil just sharpened.
+  ['drafts', 'No drafts.', 'charcoal', p => {
+    p.marker(118, 92, 72, 58);
+    p.ground(118, 158, 62);
+    p.at(106, 90, -5, () => {
+      p.body('M-44 -60L46 -60L46 68L-42 68Z', 1.7);
+      p.hatch('M-44 58L46 60L46 68L-42 68Z', { gap: 3.500, opacity: 0.4 });
+    });
+    p.at(108, 88, 1.5, () => {
+      const sheet = 'M-46 -62L34 -62L52 -44L52 64C30 61 14 67 -8 64C-24 62 -34 65 -46 63Z';
+      p.body(sheet, 2.5);
+      p.hatch('M34 -44L52 -44L52 -6Z', { gap: 3, opacity: 0.5 });
+      p.body('M34 -62C36 -56 36 -50 33 -43C40 -46 46 -46 52 -44Z', 1.9); p.wash('M34 -62C36 -56 36 -50 33 -43C40 -46 46 -46 52 -44Z', 0.22, 0.4, 0.4);
+      for (let y = -30; y < 56; y += 13) p.ink(`M-36 ${y}C-10 ${y - 1} 12 ${y + 1} ${y < -20 ? 26 : 42} ${y}`, 0.9, { opacity: 0.28 });
+      p.ink('M-28 -52L-28 58', 0.9, { opacity: 0.28 });
+    });
+    // The pencil: its point, wood, paint, band and rubber.
+    p.at(142, 104, -50, () => {
+      p.hatch('M-52 11L48 11L56 17L-40 17Z', { gap: 3.600, angle: -80, opacity: 0.45 });
+      p.body('M-62 0L-42 -9L44 -9L44 9L-42 9Z', 2.4);
+      p.wash('M-42 -9L36 -9L36 9L-42 9C-46 6 -39 4 -43 0C-39 -3 -46 -5 -42 -9Z', 0.62, 0.6, 0.6);
+      p.wash('M-42 3L36 3L36 9L-42 9Z', 0.6, 0.6, 0.4);
+      p.ink('M-42 -9C-46 -6 -38 -4 -43 -1C-38 2 -46 5 -42 9', 1.5);
+      p.ink('M-40 -3L35 -3M-40 3.500L35 3.500', 1.1, { opacity: 0.6 });
+      p.fill('line', 'M-62 0L-54 -3.600L-55 0L-54 3.600Z', 1, 0, 0, 0.1);
+      p.ink('M36 -9L36 9M39 -9L39 9M42 -9L42 9', 1.3);
+      const rubber = 'M44 -9L53 -9C60 -8 60 8 53 9L44 9Z'; p.body(rubber, 2.2); p.hatch('M46 1L58 1L54 9L45 9Z', { gap: 2.600, angle: -20, opacity: 0.6 });
+    });
+    p.ink('M170 152L174 150M181 155L184 156M190 150L193 152M178 147L180 146', 1.700, { opacity: 0.65, past: 0, taper: 2 });
+  }],
+  // The paper, folded: a quiet day.
+  ['news', 'No news.', 'blue', p => {
+    p.marker(120, 90, 80, 58);
+    p.ground(122, 156, 74);
+    const back = 'M66 32L190 24L198 146L74 154Z';
+    p.body(back, 1.8); p.ink('M192 36L199.500 142M194.500 40L202 140', 1.1, { opacity: 0.6 });
+    const front = 'M52 36L178 30L186 146C150 150 104 150 60 156Z';
+    p.body(front, 2.5);
+    p.ink('M61 45L171 39.500M61.500 48L171.500 42.500', 1.1, { opacity: 0.6 });
+    // Its name, in a hand no one can read.
+    p.wash('M62 51L172 45.500L173 65L63 71Z', 0.88, 1, 1);
+    p.ink('M63 75.500L173 70', 1.3, { opacity: 0.7 });
+    // A picture: hills, a sun, nobody about.
+    const frame = 'M65 83L116 80L118.500 118L67.500 121.500Z';
+    p.wash('M66 106C76 96 86 98 94 105C102 97 110 98 117.500 103L118.500 118L67.500 121.500Z', 0.6, 0, 0);
+    p.ink(frame, 1.7); p.ink('M66 106C76 96 86 98 94 105C102 97 110 98 117.500 103M94 105C99 108 104 112 107 118', 1.4);
+    p.ink(oval(100, 90, 4.500), 1.3); p.ink('M100 83L100 81.500M107 89L109 89M93 91L91 91M105 85L106.500 83.500M95 85.500L93.500 84', 1, { past: 0, taper: 2 });
+    p.hatch('M67 110C76 102 86 104 92 110L100 119L67.500 121Z', { gap: 3, opacity: 0.55 });
+    for (let i = 0; i < 6; i++) p.ink(`M126 ${83 + i * 7.200}C140 ${82 + i * 7.200} 158 ${81.500 + i * 7.200} ${i === 5 ? 154 : 174 + i * 0.500} ${80.500 + i * 7.200}`, i ? 1.1 : 2, { opacity: i ? 0.5 : 0.85 });
+    for (let i = 0; i < 3; i++) p.ink(`M${68 + i * 0.500} ${130 + i * 7}C84 ${129 + i * 7} 100 ${128.500 + i * 7} ${i === 2 ? 104 : 119} ${127 + i * 7}M127 ${126 + i * 7}C146 ${125 + i * 7} 160 ${124.500 + i * 7} ${i === 2 ? 160 : 177} ${123.500 + i * 7}`, 1.1, { opacity: 0.5 });
+    p.hatch('M176 60L180 60L186 145L160 147Z', { gap: 4.500, opacity: 0.35 });
+    p.ink('M52 36C46 40 48 150 60 156', 1.6);
+  }],
+  // A holder for the old papers, and none in it.
+  ['news_archive', 'No news archived yet.', 'gray', p => {
+    p.marker(120, 92, 66, 60);
+    p.ground(122, 158, 56);
+    p.body('M118 24L172 36L172 60L118 100Z', 2);
+    p.hatch('M118 24L172 36L172 60L118 100Z', { gap: 3.500, angle: -70, opacity: 0.6 });
+    p.paper('M76 86L118 100L118 24L112 22Z');
+    p.ink('M76 86L112 22L118 24', 2.4); p.ink('M117.500 25L118 99', 1.500, { opacity: 0.8 });
+    p.hatch('M80 86L112 28L117 29L117 98Z', { gap: 4, angle: 35, opacity: 0.45 });
+    const spine = 'M76 86L118 100L118 162L76 146Z', side = 'M118 100C140 98 150 66 172 60L172 142L118 162Z';
+    p.body(side, 2.5); p.wash(side, 0.95); p.wash('M118 148L172 130L172 142L118 162Z', 0.7); p.hatch('M140 92C152 80 160 64 172 60L172 142L146 152Z', { gap: 4.200, angle: -60, opacity: 0.45 });
+    p.body(spine, 2.5); p.wash(spine, 0.5);
+    p.body('M83 98L111 107L111 128L83 118Z', 1.6); p.ink('M88 105.500L106 111.500', 1.700, { opacity: 0.75 }); p.ink('M88 111.500L102 116', 1, { opacity: 0.5 });
+    p.paper(oval(97, 138, 5.500, 6)); p.ink(oval(97, 138, 5.500, 6), 1.900); p.hatch(oval(98, 137, 4.500, 5), { gap: 2, opacity: 0.8 });
+    p.ink('M123 105C144 101 154 72 168 65', 1.1, { opacity: 0.5 });
+    // Its tenant.
+    p.ink('M186 14L186 58', 1, { opacity: 0.6, past: 0 });
+    p.dot(186, 63, 4.200); p.dot(186, 57.500, 2.200);
+    p.ink('M183 61C178 58 176 60 174 64M183 64C178 64 177 67 176 71M189 61C194 58 196 60 198 64M189 64C194 64 195 67 196 71M184 59C181 54 178 54 176 56M188 59C191 54 194 54 196 56', 1.2, { past: 0, wobble: 0.2 });
+  }],
+  // Glasses and a mug, and nothing to go with them.
+  ['read_later', 'Nothing to read later.', 'teal', p => {
+    p.marker(124, 96, 82, 50);
+    p.ground(154, 148, 44); p.ground(74, 152, 46);
+    // The mug.
+    const handle = 'M178 84C204 76 208 124 174 124L175 115C192 114 192 88 178 94Z';
+    p.body(handle, 2.2); p.wash(handle, 0.9);
+    const mug = 'M122 74C122 100 122 124 129 143C136 151 168 151 175 143C182 124 182 100 182 74Z';
+    p.body(mug, 2.5); p.wash(mug, 0.9);
+    p.wash('M160 80L182 76C182 100 182 124 175 143C170 148 164 149 158 149C163 130 164 104 160 80Z', 0.6);
+    p.hatch('M166 84L181 82C181 104 180 126 174 142L164 147C168 126 168 104 166 84Z', { gap: 3.600, opacity: 0.55 });
+    p.body(oval(152, 74, 30, 9), 2.2); p.ink(oval(152, 75.500, 25.500, 6.500), 1.2, { opacity: 0.7 });
+    p.fill('line', 'M128 77C138 72 166 72 176 77C168 83 136 83 128 77Z', 0.32);
+    p.ink('M129 92C129.500 106 131 122 134 134', 1.7, { opacity: 0.3 });
+    p.ink('M141 60C134 52 147 45 140 35M153 57C146 47 161 39 153 26M166 60C160 53 171 46 165 38', 1.800, { opacity: 0.6, taper: 14 });
+    // The glasses, their arms open behind them.
+    p.ink('M37 124C36 112 44 98 56 92C60 90 63 92 62 95', 2.3); p.ink('M112 128C116 114 112 102 104 98C100 96 98 98 99 101', 2.3);
+    for (const [x, y] of [[54, 134], [96, 136]]) {
+      p.paper(oval(x, y, 17.500, 16)); p.fill('accent', oval(x, y, 16, 14.500), 0.16);
+      p.ink(oval(x, y, 17.500, 16), 3); p.ink(oval(x, y, 14.800, 13.300), 1, { opacity: 0.6 });
+      p.ink(`M${x - 9} ${y + 3}L${x + 1} ${y - 9}M${x - 4} ${y + 5}L${x + 4} ${y - 5}`, 1.2, { opacity: 0.45 });
+    }
+    p.ink('M71 131C73 126 77 126 79 132', 2.800);
+  }],
+  // The tin's empty.
+  ['junk', 'No spam.', 'brown', p => {
+    p.marker(116, 98, 76, 52);
+    p.ground(118, 152, 66);
+    // The lid, up behind it, its ring still on.
+    p.at(124, 46, -7, () => {
+      p.body(oval(3, -1.500, 58, 31), 1.700);
+      p.body(oval(0, 0, 58, 31), 2.500);
+      p.ink(oval(0, 0, 51, 26), 1.300, { opacity: 0.7 }); p.ink(oval(0, 0, 44, 21.500), 1, { opacity: 0.5 });
+      p.hatch('M14 -21C36 -18 46 -8 44 3C42 13 24 21 4 21.500C24 12 28 -8 14 -21Z', { gap: 3.800, opacity: 0.45 });
+      p.ink('M-36 -6C-32 -13 -24 -16 -16 -18', 1.600, { opacity: 0.4 });
+      p.body('M-7 -17C-7 -21 7 -21 7 -17L6 -7C14 -5 14 13 0 13C-14 13 -14 -5 -6 -7Z', 2); p.wash('M-7 -17C-7 -21 7 -21 7 -17L6 -7C14 -5 14 13 0 13C-14 13 -14 -5 -6 -7Z', 0.4);
+      p.paper(oval(0, 3.500, 6.500, 5.500)); p.ink(oval(0, 3.500, 6.500, 5.500), 1.500); p.dot(0, -14, 1.700);
+    });
+    // The tin: round corners, its bands.
+    const tin = 'M54 80C54 100 55 124 57 138C62 148 88 152 118 152C150 152 176 148 180 138C183 124 184 100 184 80Z';
+    p.body(tin, 2.5);
+    const label = 'M55 93C78 104 160 104 183 93C183 108 182 122 181 132C160 144 78 144 56.500 132C55 120 55 106 55 93Z';
+    p.wash(label, 0.85); p.wash('M150 101C164 100 176 97 183 93C183 108 182 122 181 132C172 138 160 140 148 141Z', 0.55);
+    p.ink('M55 93C78 104 160 104 183 93M56.500 132C78 144 160 144 181 132', 1.600);
+    p.ink('M55 88C78 99 160 99 183.500 88M58 138C80 149 158 149 180 138', 1.1, { opacity: 0.55 });
+    p.hatch('M158 101C168 99 176 97 183 93L181 133C174 137 166 139 156 140Z', { gap: 3.800, opacity: 0.5 });
+    const badge = 'M84 118C84 106 100 107 119 107C138 107 152 106 152 118C152 130 138 131 119 131C100 131 84 130 84 118Z';
+    p.body(badge, 1.900); p.ink('M89 118C90 111 102 111 119 111C136 111 147 111 147 118C147 126 136 127 119 127C102 127 90 126 89 118Z', 0.95, { opacity: 0.5 });
+    p.ink('M101 119C107 115 111 122 117 118.500C123 115 128 122 136 118', 1.900);
+    p.body(oval(119, 80, 65, 13), 2.4); p.ink(oval(119, 81, 59, 10), 1.300, { opacity: 0.75 });
+    p.hatch('M61 81C70 72 100 71 119 71C140 71 168 72 177 81C160 84 140 78 119 78C98 78 78 84 61 81Z', { gap: 3.200, opacity: 0.7 });
+    p.ink('M62 104C62.500 114 63 122 64 130', 1.600, { opacity: 0.35 });
+    p.sparkle(208, 66, 7.500); p.sparkle(40, 56, 6);
+  }],
+  // The bin, emptied, its lid against it.
+  ['trash', 'The Trash is empty.', 'gray', p => {
+    p.marker(116, 92, 72, 58);
+    p.ground(124, 156, 76);
+    p.ink('M62 72C48 70 46 90 64 92', 3); p.ink('M150 72C164 70 166 90 149 92', 3);
+    const can = 'M58 50L67 146C74 157 138 157 145 146L155 50Z';
+    p.body(can, 2.5); p.wash(can, 0.5); p.wash('M126 60L155 52L145 146C138 152 130 154 120 154Z', 0.75);
+    for (const [x0, x1] of [[72, 79], [86, 90], [101, 102], [116, 114], [130, 125], [142, 135]])
+      p.ink(`M${x0} 68C${lerp(x0, x1, 0.3)} 90 ${x1} 118 ${x1} 146M${x0 + 3.500} 68C${lerp(x0, x1, 0.3) + 3} 90 ${x1 + 3} 118 ${x1 + 2.500} 144`, 1.200, { opacity: 0.6 });
+    p.ink('M60 66C82 77 132 77 153.500 66M66 140C84 151 128 151 146 140', 1.700);
+    p.hatch('M132 74L152 69L145 143L126 149Z', { gap: 3.800, opacity: 0.5 });
+    p.body(oval(106.500, 50, 48.500, 11.500), 2.500); p.ink(oval(106.500, 51, 43, 8.600), 1.300, { opacity: 0.8 });
+    p.hatch('M64 51C72 43 92 42 107 42C124 42 142 43 149 51C136 55 124 49 107 49C90 49 76 55 64 51Z', { gap: 3, opacity: 0.7 });
+    // The lid.
+    p.at(174, 118, 66, () => {
+      p.body(oval(0, 6, 41, 11), 2.400); p.wash(oval(0, 6, 41, 11), 0.6);
+      const dome = 'M-37 4C-32 -10 -14 -14 0 -14C14 -14 32 -10 37 4C24 13 -24 13 -37 4Z';
+      p.body(dome, 2.200); p.wash(dome, 0.42); p.ink('M-26 -1C-14 -5 14 -5 26 -1', 1.100, { opacity: 0.5 });
+      p.hatch('M6 -13C20 -12 32 -8 36 4C28 9 18 11 8 11Z', { gap: 3.600, angle: -8, opacity: 0.55 });
+      p.ink('M-10 -14C-10 -25 10 -25 10 -14', 3.200);
+    });
+    p.sparkle(92, 22, 8); p.sparkle(122, 14, 5.500); p.sparkle(172, 44, 5);
+  }],
+  // Do not disturb: on the door, and no one there.
+  ['blocked', 'Nothing blocked.', 'purple', p => {
+    p.marker(118, 94, 66, 60);
+    // The door's edge and its panel.
+    p.ink('M60 12L60 168', 1.600, { opacity: 0.55, taper: 20 }); p.ink('M54 16L54 164', 1, { opacity: 0.35, taper: 20 });
+    p.ink('M176 164L176 24C176 20 180 18 184 18L200 18', 1.200, { opacity: 0.4, taper: 20 }); p.ink('M181 160L181 28C181 25 183 23 186 23L200 23', 0.9, { opacity: 0.3, taper: 20 });
+    // The tag, by its hole, over the knob.
+    p.body(oval(119, 38, 25), 1.900); p.ink(oval(119, 38, 21.500), 1, { opacity: 0.55 });
+    p.at(119, 42, 5, () => {
+      const hole = 'M-13.500 -14A21 22 0 1 1 -19.500 -5L-37 -13L-37 -19C-37 -21.500 -36.500 -23.500 -35 -25Z';
+      const tag = 'M-37 -19C-37 -25 -34 -28 -28 -28L28 -28C34 -28 37 -25 37 -19L37 112C37 118 34 121 28 121L-28 121C-34 121 -37 118 -37 112Z';
+      p.hatch('M37 -18L43 -12L43 118C43 124 40 127 34 127L-24 127L-30 121L28 121C34 121 37 118 37 112Z', { gap: 3.300, opacity: 0.5 });
+      p.body(tag, 2.600);
+      p.ink('M-32.500 -17C-32.500 -21.500 -30.500 -23.500 -26 -23.500L26 -23.500C30.500 -23.500 32.500 -21.500 32.500 -17L32.500 110C32.500 114.500 30.500 116.500 26 116.500L-26 116.500C-30.500 116.500 -32.500 114.500 -32.500 110Z', 1, { opacity: 0.45 });
+      p.ink('M-35 -25L-13.500 -14A21 22 0 1 1 -19.500 -5L-37 -13', 2.200); p.fill('paper', hole); p.wash(hole, 0.3, 0, 0);
+      p.hatch(hole, { gap: 2.800, opacity: 0.6, angle: -40 });
+      p.ink(oval(0, 61, 20), 7, { ink: 'accent', wobble: 0.9, taper: 3 }); p.ink('M-13.500 74L13.500 48', 6.500, { ink: 'accent', wobble: 0.7, taper: 3, past: 0 });
+      p.ink(oval(-0.800, 60.200, 23.800), 1.300); p.ink(oval(-0.800, 60.200, 16.200), 1.100, { opacity: 0.8 });
+      p.ink('M-19 96C-12 91 -7 99 0 95C6 91 11 98 19 94', 2); p.ink('M-13 106C-5 105 5 106 13 105', 1.200, { opacity: 0.5 });
+      p.hatch('M10 98L32 84L32 110C32 115 30 116 26 116L-2 116Z', { gap: 4, opacity: 0.35 });
+    });
+    const knob = oval(119, 36, 16); p.body(knob, 2.500); p.wash(knob, 0.55); p.wash('M129 23A16 16 0 0 1 109 48C122 47 130 37 129 23Z', 0.7, 0.5, 0.5);
+    p.ink('M108 34C109 28 113 25 118 25', 1.700, { opacity: 0.45 }); p.hatch('M131 26A16 16 0 0 1 110 49C123 47 131 38 131 26Z', { gap: 2.800, opacity: 0.6 });
+  }],
+  // The guest list: no one ticked off.
+  ['approved', 'No one else yet.', 'green', p => {
+    p.marker(116, 94, 68, 60);
+    p.ground(118, 164, 54);
+    p.at(114, 94, -4, () => {
+      const board = 'M-48 -58C-48 -63 -45 -66 -40 -66L40 -66C45 -66 48 -63 48 -58L48 62C48 67 45 70 40 70L-40 70C-45 70 -48 67 -48 62Z';
+      p.body(board, 2.600); p.wash(board, 0.42); p.hatch('M41 -60L48 -56L48 62C48 67 45 70 40 70L-38 70L-38 62L41 62Z', { gap: 3.200, opacity: 0.6 });
+      const sheet = 'M-40 -52L40 -52L40 48C36 52 32 58 28 62L-40 62Z';
+      p.body(sheet, 1.900); p.body('M40 48C35 47 31 47 28 49C30 53 30 58 28 62Z', 1.700); p.wash('M40 48C35 47 31 47 28 49C30 53 30 58 28 62Z', 0.35, 0.3, 0.3);
+      p.ink('M-20 -31C-13 -35 -9 -28 -3 -31C3 -34 8 -28 20 -32', 2); p.ink('M-24 -24.500C-8 -25.500 8 -23.500 24 -25', 1.100, { opacity: 0.55 });
+      for (let i = 0; i < 4; i++) {
+        const y = -14 + i * 17;
+        p.ink(`M-31 ${y}L-20.500 ${y - 0.600}L-20 ${y + 10}L-30.500 ${y + 10.500}Z`, 1.900, { past: 1.300 });
+        p.ink(`M-12 ${y + 8.500}C0 ${y + 7.800} 12 ${y + 9.200} ${[31, 26, 31, 18][i]} ${y + 8}`, 1.100, { opacity: 0.45 });
+      }
+      const clip = 'M-22 -50L-22 -62C-22 -66 -19 -67 -16 -67L-10 -67C-10 -80 10 -80 10 -67L16 -67C19 -67 22 -66 22 -62L22 -50Z';
+      p.body(clip, 2.400); p.wash(clip, 0.92); p.wash('M-22 -56L22 -56L22 -50L-22 -50Z', 0.6);
+      p.paper(oval(0, -69, 4)); p.ink(oval(0, -69, 4), 1.700); p.ink('M-17 -61L14 -61', 1.200, { opacity: 0.45 });
+    });
+    // Its pencil, on a string.
+    p.ink('M136 24C158 18 178 30 172 50C168 64 182 66 180 78', 1.400, { opacity: 0.8 });
+    p.at(182, 112, 99, () => {
+      p.body('M-33 -5L24 -5L36 0L24 5L-33 5Z', 2.100); p.wash('M-33 -5L23 -5L25 0L23 5L-33 5Z', 0.92, 0.5, 0.5); p.wash('M-33 -5L23 -5L23 -1L-33 -1Z', 0.6, 0.4, 0.4);
+      p.ink('M24 -5C21 -3 27 -1 24 1C22 3 26 4 24 5', 1.300); p.ink('M-32 1.500L22 1.500', 1, { opacity: 0.6 }); p.fill('line', 'M36 0L31 -2L31 2Z', 1, 0, 0, 0.1); p.ink('M-28 -5L-28 5', 1.300);
+    });
+  }],
+  // A badge with no name on it.
+  ['new_senders', 'No new senders.', 'violet', p => {
+    p.marker(120, 104, 76, 50);
+    // The strap.
+    const l = 'M72 6L83 6L125 54L117 60Z', r = 'M157 6L168 6L124 60L116 54Z';
+    p.body(r, 2); p.wash(r, 0.55); p.hatch(r, { gap: 3.800, angle: 10, opacity: 0.45 });
+    p.body(l, 2.100); p.wash(l, 0.92); p.ink('M77.500 8L119 56', 1, { opacity: 0.5 });
+    // The clip.
+    p.body('M112 53L128 53L127 63L113 63Z', 1.900); p.ink('M114 58L126 58', 1, { opacity: 0.6 });
+    p.at(120, 112, 3, () => {
+      const card = 'M-60 -30C-60 -35 -57 -38 -52 -38L52 -38C57 -38 60 -35 60 -30L60 38C60 43 57 46 52 46L-52 46C-57 46 -60 43 -60 38Z';
+      p.hatch('M60 -20L66 -14L66 44C66 50 62 53 56 53L-46 53L-52 46L52 46C57 46 60 43 60 38Z', { gap: 3.400, opacity: 0.5 });
+      p.body(card, 2.600);
+      p.wash('M-60 -30C-60 -35 -57 -38 -52 -38L52 -38C57 -38 60 -35 60 -30L60 -13C30 -11 -30 -15 -60 -12Z', 0.92, 0.8, 0.8);
+      p.ink('M-60 -12C-30 -14.500 30 -11 60 -13', 1.900);
+      p.paper('M-10 -32C-10 -35 10 -35 10 -32C10 -28.500 -10 -28.500 -10 -32Z'); p.ink('M-10 -32C-10 -35.500 10 -35.500 10 -32C10 -28.500 -10 -28.500 -10 -32Z', 1.700);
+      // Where the face would be, and the name.
+      p.ink('M-49 -3L-19 -3.500L-18.500 34L-49 34.500Z', 1.500);
+      for (const part of sample('M-46 33C-45 22 -40 20 -34 20C-28 20 -23 22 -22 33M-34 4C-28 4 -26 8 -26 11C-26 16 -29 19 -34 19C-39 19 -42 16 -42 11C-42 8 -40 4 -34 4Z', 1))
+        for (let i = 0; i < part.length - 2; i += 6) { const run = this_points(p, part.slice(i, i + 4)); p.stroke(run, 1.500, 0.7, 'line', 0.2, 1.500, 0); }
+      p.ink('M-8 8C10 7 30 9 48 7.500', 1.900, { opacity: 0.8 }); p.ink('M-8 20C10 19.500 24 20.500 36 19.500M-8 30C6 29.500 14 30.500 24 29.500', 1.100, { opacity: 0.45 });
+      p.hatch('M44 30L59 14L59 38C59 43 57 45 52 45L24 45Z', { gap: 4, opacity: 0.4 });
+    });
+    p.ink('M119 62C113 64 113 78 120 79C127 78 127 65 121 62', 2.200);
+  }],
+  // A velvet rope, and no one behind it.
+  ['blocked_senders', 'No one blocked.', 'purple', p => {
+    p.marker(120, 94, 86, 50, -8);
+    p.ground(62, 158, 30); p.ground(178, 158, 30);
+    const rope = 'M66 62C80 118 160 118 174 62L166 58C154 100 86 100 74 58Z';
+    p.body(rope, 2.300); p.wash(rope, 0.92); p.wash('M68 70C84 116 156 116 172 70C160 108 82 108 68 70Z', 0.8, 0.3, 1);
+    // Its twist.
+    for (let i = 1; i < 15; i++) {
+      const t = i / 15, b = (a, c, d, e) => (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * c + 3 * (1 - t) * t * t * d + t ** 3 * e;
+      const x = b(70, 83, 157, 170), y = b(60, 109, 109, 60), lean = lerp(-1, 1, t);
+      p.ink(`M${x - 4.500} ${y - 4.500 - lean * 2}C${x - 1} ${y - 3} ${x + 1} ${y + 3} ${x + 3.500} ${y + 4.500 - lean * 2}`, 1.200, { opacity: 0.65, past: 0, taper: 3 });
+    }
+    for (const x of [62, 178]) {
+      const foot = `M${x - 27} 150C${x - 27} 143 ${x - 14} 140 ${x} 140C${x + 14} 140 ${x + 27} 143 ${x + 27} 150L${x + 27} 154C${x + 27} 161 ${x + 14} 164 ${x} 164C${x - 14} 164 ${x - 27} 161 ${x - 27} 154Z`;
+      p.body(foot, 2.400); p.ink(`M${x - 27} 150C${x - 24} 160 ${x + 24} 160 ${x + 27} 150`, 1.500); p.hatch(`M${x + 6} 157C${x + 16} 156 ${x + 25} 154 ${x + 27} 150L${x + 27} 154C${x + 27} 160 ${x + 16} 163 ${x + 4} 164Z`, { gap: 2.800, opacity: 0.6 });
+      const cone = `M${x - 5} 134C${x - 6} 142 ${x - 13} 144 ${x - 16} 148C${x - 8} 153 ${x + 8} 153 ${x + 16} 148C${x + 13} 144 ${x + 6} 142 ${x + 5} 134Z`; p.body(cone, 1.800);
+      p.body(`M${x - 5} 50L${x + 5} 50L${x + 5} 136C${x + 2} 138 ${x - 2} 138 ${x - 5} 136Z`, 2.200); p.hatch(`M${x + 0.500} 72L${x + 5} 72L${x + 5} 136L${x + 0.500} 137Z`, { gap: 2.600, opacity: 0.65 }); p.ink(`M${x - 2} 76L${x - 2} 130`, 1, { opacity: 0.35 });
+      p.body(`M${x - 9} 52L${x + 9} 52L${x + 8} 66L${x - 8} 66Z`, 2.100); p.ink(`M${x - 8} 56.500L${x + 8} 56.500M${x - 8} 62L${x + 8} 62`, 1.100, { opacity: 0.65 });
+      p.body(`M${x - 6} 52C${x - 5} 48 ${x + 5} 48 ${x + 6} 52Z`, 1.600);
+      p.body(oval(x, 36, 13), 2.400); p.hatch(`M${x + 9} 27A13 13 0 0 1 ${x - 6} 47C${x + 4} 46 ${x + 10} 38 ${x + 9} 27Z`, { gap: 2.600, opacity: 0.65 }); p.ink(`M${x - 8} 34C${x - 7} 30 ${x - 5} 28 ${x - 2} 27`, 1.600, { opacity: 0.45 });
+    }
+    // The hooks.
+    p.ink('M69 60C74 54 80 58 77 65', 2.500); p.ink('M171 60C166 54 160 58 163 65', 2.500);
+    p.sparkle(92, 26, 5.500); p.sparkle(206, 20, 6);
+  }],
+  // The shield held.
+  ['spammers', 'No spammers.', 'brown', p => {
+    p.marker(120, 90, 72, 58);
+    p.ground(122, 164, 30);
+    const shield = 'M120 18C134 28 154 33 176 32C179 82 170 132 120 162C70 132 61 82 64 32C86 33 106 28 120 18Z';
+    const inner = 'M120 32C133 40 149 44 165 44C166 84 157 124 120 148C83 124 74 84 75 44C91 44 107 40 120 32Z';
+    p.body(shield, 2.700); p.wash(shield, 0.86);
+    p.wash('M150 32C158 33 168 33 176 32C179 82 170 132 120 162L120 150C152 128 166 84 165 44C158 44 152 43 148 42Z', 0.6, 0.8, 0.8);
+    p.hatch('M166 40L176 36C178 84 168 130 122 160L121 149C156 128 166 84 166 44Z', { gap: 3.400, opacity: 0.55 });
+    p.body(inner, 1.900); p.fill('accent', 'M120 32C133 40 149 44 165 44C166 84 157 124 120 148Z', 0.16, 0, 0, 0.4);
+    p.hatch('M75 46C92 45 107 41 120 34C133 41 149 45 164 46L163 56C148 54 134 51 120 44C106 51 92 54 77 56Z', { gap: 3.400, opacity: 0.42 });
+    for (const [x, y] of [[120, 25.500], [70, 38.500], [170, 38.500], [71, 88], [169, 88], [91, 129], [149, 129]]) { p.paper(oval(x, y, 2.500)); p.ink(oval(x, y, 2.500), 1.200); }
+    // Dents, from those who tried.
+    p.ink('M88 70L94 75L91 79M146 116L152 112M84 98L90 97', 1.200, { opacity: 0.55, past: 0 });
+    p.ink('M98 92C104 97 109 104 113 113C121 95 132 80 148 68', 7, { ink: 'check', wobble: 1, taper: 9 });
+    p.ink('M196 58L208 52M200 74L213 74M44 58L32 52M40 74L27 74', 1.700, { opacity: 0.6, past: 0 });
+  }],
+];
+function this_points(p, points) { const [a, b, c, e, x, y] = p.matrix; return points.map(q => [a * q[0] + c * q[1] + x, b * q[0] + e * q[1] + y]); }
+
+// ── The page ───────────────────────────────────────────────────────────────────────────────────
+const main = document.querySelector('main');
+const samples = { tint: null, paper: '#ffffff', line: '#5a5650', check: '#2f9e46' };
+for (const [name, words, color, draw] of drawings) {
+  const pen = new Pen(name); draw(pen);
+  const { defs, groups } = pen.svg();
+  const markup = paint => groups.map(g => `<g id="${g.ink}" fill="${paint(g.ink)}"${g.opacity < 1 ? ` opacity="${g.opacity}"` : ''}${g.mask ? ` mask="url(#${g.mask})"` : ''}>${g.d.map(d => `<path d="${d}"/>`).join('')}</g>`);
+  const shown = markup(ink => ({ tint: `var(--${color})`, accent: `var(--${color})`, paper: 'var(--sheet)' }[ink] ?? `var(--${ink})`)).join('').replaceAll(/<g id="\w+"/g, '<g');
+  const figure = document.createElement('figure');
+  figure.innerHTML = `<button aria-label="Copy the SVG of ${name}"><svg viewBox="0 0 240 180">${defs}${shown}</svg></button><figcaption></figcaption>`;
+  const caption = figure.lastChild; caption.textContent = words;
+  figure.firstChild.onclick = async () => {
+    const probe = document.createElement('canvas').getContext('2d');
+    probe.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(`--${color}`); probe.fillRect(0, 0, 1, 1);
+    const hex = '#' + [...probe.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join('');
+    await navigator.clipboard.writeText(`<svg xmlns="${NS}" width="240" height="180" viewBox="0 0 240 180">\n  ${defs}${markup(ink => samples[ink] ?? hex).join('\n  ')}\n</svg>\n`);
+    caption.textContent = 'Copied.'; setTimeout(() => { caption.textContent = words; }, 900);
+  };
+  main.append(figure);
+}
+const toggle = document.querySelector('#theme');
+const dark = on => { document.documentElement.classList.toggle('dark', on); toggle.textContent = on ? 'Light' : 'Dark'; };
+toggle.onclick = () => dark(!document.documentElement.classList.contains('dark'));
+addEventListener('keydown', e => { if (e.key === 'd' && !e.metaKey && !e.ctrlKey) toggle.click(); });
+dark(location.hash === '#dark');
+</script>
+</body>
+</html>
