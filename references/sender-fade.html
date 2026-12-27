@@ -9,10 +9,11 @@
   operator's ask:
 
   - Purple fades in from the top of the window, behind the toolbar.
-  - Under the subject, a plain line, "New sender > address", with no icon.
+  - Under the subject, a plain line, "New sender: address", with no icon.
   - Under that, the two buttons, Approve and Block.
-  - Blocked and Spam in a similar style. They keep the colors and buttons they have today: Blocked is
-    gray with Approve alone, Spam is red with Not spam alone.
+  - Blocked and Spam in a similar style. They keep the colors they have today: Blocked is gray with
+    one button, Stop blocking (Approve in the band today, and it does the same), Spam is red with Not
+    spam alone.
 
   The fade belongs to the window: it stays as the page scrolls, so a thread scrolled down still says
   what it is. It's a straight line between two colors, which gpui's linear_gradient draws as it is.
@@ -90,7 +91,6 @@
   .sender > div { min-height: 0; padding-top: 7px; display: flex; flex-direction: column; align-items: center; }
   .sender .line { margin: 0; max-width: 100%; text-align: center; font-size: 16.8px; line-height: 24px; overflow-wrap: anywhere; }
   .sender .line b { font-weight: 600; color: var(--line-tone); }
-  .sender .line i { font-style: normal; margin: 0 5px; color: var(--line-tone); }
   .wrote { margin: 2px 0 0; font-size: 14.7px; line-height: 21px; color: var(--heading); text-align: center; }
   .wrote u { color: var(--text); text-underline-offset: 2px; }
   .buttons { display: flex; gap: 8px; margin-top: 14px; }
@@ -188,7 +188,7 @@ const PILL_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 6, 0], [0.4, 3, 16, -2]];
 const SHEET_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 6, 0], [0.5, 8, 48, -4], [0.35, 24, 96, -12]];
 const shadow = (layers, [color, alpha]) => layers.map(([a, y, blur, spread]) => `0 ${y}px ${blur}px ${spread}px oklch(${color} / ${(a * alpha).toFixed(3)})`).join(', ');
 
-const APPROVE = ['Approve', 'Q'], BLOCK = ['Block', 'E', 'danger'], NOT_SPAM = ['Not spam', 'Q'];
+const APPROVE = ['Approve', 'Q'], BLOCK = ['Block', 'E', 'danger'], NOT_SPAM = ['Not spam', 'Q'], STOP_BLOCKING = ['Stop blocking', 'Q'];
 const CASES = {
   new: {
     what: 'New sender', symbol: 'person', back: 'Inbox', buttons: [APPROVE, BLOCK], note: 'Nothing remote loads from their mail until you approve them.',
@@ -196,7 +196,7 @@ const CASES = {
     subject: '5 Rust roles that match your profile', text: ['Hi there!', 'We found 5 new Rust roles that match your profile, three of them remote and two in Vienna.', 'Click through to see the salaries, or reply with what you’re looking for and I’ll narrow it down.', 'Emma'],
   },
   blocked: {
-    what: 'Blocked', symbol: 'ban', back: 'Blocked', buttons: [APPROVE], note: 'Nothing remote loads from their mail: they’re blocked.',
+    what: 'Blocked', symbol: 'ban', back: 'Blocked', buttons: [STOP_BLOCKING], today: [APPROVE], note: 'Nothing remote loads from their mail: they’re blocked.',
     name: 'Kevin from GrowthLoop', when: '20 hours ago', email: 'kevin@growthloop.example', coat: ['#8dc0de', '#5a80bd', '#544a26'],
     subject: 'Quick question about your signups', text: ['Hi,', 'I came across your project and had to ask: who handles your growth? We help indie apps triple their signups in 90 days, or you don’t pay.', 'Worth a 15-minute call this week?', 'Kevin'],
   },
@@ -226,10 +226,10 @@ function render() {
   const subject = c.subject + (state.long ? LONG.subject : ''), email = state.long ? LONG.email(c.email) : c.email;
   // Only a blocked sender's or a spammer's message is held out of the thread it was written in.
   const wrote = state.wrote && state.case !== 'new' ? 'Wrote in <u>Saturday in the Tatras</u>' : '';
-  const buttons = `<div class="buttons">${c.buttons.map(([name, key, kind = '']) => `<button class="btn ${kind}" data-act="${key}">${name}<kbd>${key}</kbd></button>`).join('')}</div>`;
+  const buttons = `<div class="buttons">${(now && c.today || c.buttons).map(([name, key, kind = '']) => `<button class="btn ${kind}" data-act="${key}">${name}<kbd>${key}</kbd></button>`).join('')}</div>`;
   const sender = now
     ? `<div class="band">${icon(c.symbol)}<div class="what"><div><b>${c.what}</b> &nbsp;·&nbsp; <a>${email}</a></div>${c.note}${wrote && `<br>${wrote}`}</div>${buttons}</div>`
-    : `<div class="sender"><div><p class="line"><b>${c.what}</b><i>&gt;</i>${email}</p>${wrote && `<p class="wrote">${wrote}</p>`}${buttons}</div></div>`;
+    : `<div class="sender"><div><p class="line"><b>${c.what}:</b> ${email}</p>${wrote && `<p class="wrote">${wrote}</p>`}${buttons}</div></div>`;
   const drawer = (name, key, open, count = '') => `<span class="dw ${open ? 'open' : ''}">${name}${count}<kbd>${key}</kbd></span>`;
   $('#stage').innerHTML = `<div class="win ${gone ? 'gone' : ''}">
     ${now ? '' : '<div class="fade"></div>'}
