@@ -12,10 +12,14 @@ Read the skills that apply. Claude Code uses `.claude/skills/` and Codex links t
 
 ## Keep the core apart from the screens
 
-- Two crates: `core/` (`wavelope-core`) is the store, sync, parsing, rich text, spelling, addresses and what's done to mail, and `src/` is the Mac app in gpui. An iPhone app, or a move to Rune, would be built on the same core, so it stays free of any UI framework.
-- Put logic in the core, with its tests, and only drawing, input, windows and macOS's own services in `src/`. If a rule would hold on an iPhone too (what an action does, what asks first, how something is parsed, counted or named), it's the core's. Split a feature that has both: a module of the same name in each crate.
+- Two crates: `core/` (`wavelope-core`) is the store, sync, parsing, rich text, spelling, addresses and what's done to mail, and `src/` is the Mac app in gpui. The core stays free of any UI framework, so another front end could be built on it.
+- Put logic in the core, with its tests, and only drawing, input, windows and macOS's own services in `src/`. If a rule would hold in any front end (what an action does, what asks first, how something is parsed, counted or named), it's the core's. Split a feature that has both: a module of the same name in each crate.
 - The core never takes a context, a window or a callback into the UI. It takes `&Store` and plain values and returns what happened, and the app emits events, animates and redraws from that. Long work is a plain function the app runs in the background, or a thread that reports through a channel (`sync::start`).
 - Keep what only macOS has behind `cfg(target_os = "macos")` in the core, with an answer for elsewhere. Make public only what a front end calls.
+
+## Leave the iPhone alone
+
+`ios/` is only a proof of concept, and it's paused. It isn't part of the normal development cycle: don't build, lint, test or update it, don't install iPhone targets or simulators, and don't check that the core builds for an iPhone, unless the operator asks. A change to the Mac app or the core may leave it broken.
 
 ## Protect the operator
 

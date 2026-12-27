@@ -6,8 +6,7 @@ publish = false
 license = "MIT"
 description = "Wavelope without its screens: the store, the sync, parsing, rich text and spelling"
 
-# Nothing here draws or knows who does: no gpui, no Rune. script/check-core makes sure of it, and
-# that it still builds for an iPhone.
+# Nothing here draws or knows who does: no gpui, no Rune. script/check-core makes sure of it.
 [dependencies]
 spellbook = "0.4"
 unicode-segmentation = "1.12"

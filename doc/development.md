@@ -30,7 +30,7 @@ script/watch-log                  # follow the installed app's log
 
 `script/cargo-link` uses `~/.config/bin/cargo-link-clean` when it's installed, which removes obsolete incremental object files after a link. Without it, it runs `cc`.
 
-`ios/` is a proof of concept of Wavelope for iPhone, on sample mail only: see [ios/README.md](../ios/README.md).
+`ios/` is a proof of concept of Wavelope for iPhone, on sample mail only, and paused: nothing here builds or checks it. See [ios/README.md](../ios/README.md).
 
 `rune-poc/` is the message editor and the message animations built in Rune, to compare with gpui: see [rune-poc/README.md](../rune-poc/README.md) and [doc/rune-vs-gpui.md](rune-vs-gpui.md).
 
@@ -42,7 +42,7 @@ script/watch-log                  # follow the installed app's log
 
 Two crates. Each file's own header says more.
 
-- **`core/`** (`wavelope-core`) is everything but the screens. It has no gpui in it, so an iPhone app or another framework could be built on it. `script/check-core` makes sure of that, and that it builds for an iPhone.
+- **`core/`** (`wavelope-core`) is everything but the screens. It has no gpui in it, so another front end could be built on it. `script/check-core` makes sure of that.
 - **`src/`** (`wavelope`) is the Mac app, in gpui. It draws what the core has and passes on what's done.
 
 A module in both, like `mail.rs`, is the core's logic there, and what gpui needs of it here: a global, events, a background task. The app calls the core's modules as its own (`crate::rich`), and the open database is `cx.store()`. What the core has to say comes back as a value, or through a channel the app drains on its main thread (`sync::start`).
@@ -182,7 +182,7 @@ Paths are under `src/`.
 cargo fmt --check
 cargo clippy --all-targets        # and again with --features ui-tests
 cargo test                        # both crates: storage, actions, undo and redo, sync logic, recovery, parsing, formatting
-script/check-core                 # the core on its own: no UI framework, and it builds for an iPhone
+script/check-core                 # the core on its own: no UI framework in it, and it lints
 script/ui-test [scenario...]      # the UI off screen on this Mac (--list names the scenarios)
 script/stalwart test              # the sync against the local Stalwart
 script/vm/e2e core                # the app in a macOS VM, its core tier

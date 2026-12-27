@@ -1,5 +1,7 @@
 # Wavelope for iPhone, a proof of concept
 
+**Paused.** It isn't part of the app's development for now: nothing builds or checks it, and a change to the Mac app may leave it broken.
+
 The screens of `references/ios-poc.html` built in [Rune](https://github.com/anomalyco/rune), a Rust framework that draws everything itself (Metal, its own layout, text and springs). It's the Mac app's page made narrow: a drawer's list, a thread's page and the three drawers along the bottom, in Linen or Warm graphite as the phone is light or dark. The mail is the mockup's sample, in SQLite on the phone. Nothing syncs.
 
 [doc/rune.md](../doc/rune.md) has what building it showed about Rune: what worked, where it pushed back, and what to test before going further with it.

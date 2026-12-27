@@ -45,7 +45,6 @@ jobs:
             run: |
               cargo clippy --locked --all-targets -- -D warnings
               cargo clippy --locked --all-targets --features ui-tests -- -D warnings
-              rustup target add aarch64-apple-ios
               script/check-core
           - name: UI off screen
             key: ui
