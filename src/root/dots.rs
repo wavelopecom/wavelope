@@ -18,7 +18,7 @@ use crate::switch::Switch;
 use crate::theme::Theme;
 
 /// Across.
-const SIZE: f32 = 7.;
+const SIZE: f32 = 8.;
 /// Between the name and the first, and between two.
 const AFTER_NAME: f32 = 7.;
 const APART: f32 = 3.;

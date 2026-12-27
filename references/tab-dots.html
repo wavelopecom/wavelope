@@ -206,7 +206,7 @@ const COMING = {
   news: [['Issue #213: Sync without servers', 'The Weekly Byte', 'Three libraries worth a look this week.'], ['Faster builds, smaller binaries', 'Rust Digest', 'Incremental compilation got quicker again.'], ['Morning overview', 'Daily Post', 'The most important stories of the day.']],
 };
 
-const options = { tab: 'inbox', place: 'beside', theme: 'light', size: 7, mail: 'some' };
+const options = { tab: 'inbox', place: 'beside', theme: 'light', size: 8, mail: 'some' };
 for (const [key, value] of new URLSearchParams(location.hash.slice(1))) {
   if (key === 'tab' ? value in TABS : key === 'place' ? value in PLACES : key === 'theme' ? value in THEMES : key === 'mail' ? ['some', 'none'].includes(value) : false) options[key] = value;
   if (key === 'size' && value >= 5 && value <= 10) options.size = +value;
