@@ -12,7 +12,6 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] HEY's vCard export has 156 people with no mail in the mbox. They could be made contacts, but approved they'd be Fastmail cards.
 - [ ] Phase 8.3, company logos for approved contacts, is planned in [doc/contact-logos.md](doc/contact-logos.md) and left for later. Decided: BIMI only, no Gravatar.
 - [ ] IMAP, SMTP and several accounts are planned in [doc/imap.md](doc/imap.md). Four decisions at its end are the operator's, and its first phase needs a Gmail account to ask.
-- [ ] News's blue dot going round as it goes is drawn in `references/dot-gone.html`: Countdown, Wipe, Ring or Swirl is the operator's to pick. The app shrinks it still.
 
 ### Sync and Fastmail
 
@@ -76,6 +75,12 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Another project's copy of the e2e kit may not have the `log_since` fix (94ae2f9): vendor it there with the skill's `bin/vendor`, then run its suite.
 
 ## Done
+
+### 2026-12-27 — News's blue dot counts down as it's seen
+
+- [x] From `references/dot-gone.html`, Countdown: with Latest news open, the dot is wiped away clockwise over the 3 seconds, a faint one under it, then the tab closes up. Left sooner, it fills up again. With Reduce Motion it's gone at once after the 3 seconds.
+- [x] The dots are 8 across, from 7.
+- [x] Checks: 643 Rust tests; 2,602 off screen; VM core 254, 0 failed.
 
 ### 2026-12-27 — Dots beside the toolbar's tabs (`tab-dots`, merged)
 
