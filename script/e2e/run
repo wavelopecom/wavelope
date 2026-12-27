@@ -447,11 +447,8 @@ scenario_drawers() {
   log_mark
   key $KEY_TAB shift
   check "⇧Tab from Sort through: the archive" wait_for 3 log_since "showed tab archive"
-  # The letters on the drawers, from macOS's own modifier events: ⇧ pressed, then let go of.
   log_mark
   key $KEY_T shift
-  check "⇧ held: capitals on the drawers" wait_for 3 log_since "drawers' keys: capitals"
-  check "let go of: small letters" wait_for 3 log_since "drawers' keys: small"
   check "⇧T shows the Trash" wait_for 3 log_since "showed tab trash"
   log_mark
   key $KEY_TAB alt shift

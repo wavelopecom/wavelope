@@ -431,8 +431,6 @@ pub struct Root {
     /// A flight begun, or one back asked for: whether its drawer comes up is up to the next
     /// frame (`keep_visit`).
     decide_visit: bool,
-    /// ⇧ is held where it opens drawers, as last drawn (`note_opening_drawers`).
-    opening_drawers: bool,
     /// The message `returning` or the flight back is for: hidden in the list or the open sheet
     /// until it lands.
     landing: Landing,
@@ -555,7 +553,6 @@ impl Root {
             returning: None,
             visit: None,
             decide_visit: false,
-            opening_drawers: false,
             landing: Landing::default(),
             moved_on: Vec::new(),
             went_on: None,
@@ -1800,7 +1797,6 @@ impl Render for Root {
         self.pause_reading(cx);
         // A flight's drawer not on the page comes up for it first.
         self.keep_visit(window, cx);
-        self.note_opening_drawers(window);
         self.resolve_return(window, cx);
         let now = crate::now(cx);
         let InFlight {
@@ -1909,13 +1905,7 @@ impl Render for Root {
             .wheel
             .on(div())
             .key_context(context)
-            .on_key_down(cx.listener(Self::number_row))
-            // ⇧ held, or let go of: the drawers' letters.
-            .on_modifiers_changed(cx.listener(|this, _, window, cx| {
-                if this.opening_drawers != crate::keys::opening_drawers(window) {
-                    cx.notify();
-                }
-            }));
+            .on_key_down(cx.listener(Self::number_row));
         on_show_actions(root, cx, Self::set_tab)
             .on_action(cx.listener(|this, _: &ShowWritings, window, cx| {
                 this.show_tab(Tab::Writings, window, cx)

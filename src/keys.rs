@@ -29,8 +29,8 @@ use std::ptr::NonNull;
 
 use block2::RcBlock;
 use gpui::{
-    Action, App, Context, InteractiveElement, KeyBinding, Keystroke, Modifiers, OperatingSystem,
-    Window, actions,
+    Action, App, Context, InteractiveElement, KeyBinding, Keystroke, OperatingSystem, Window,
+    actions,
 };
 use objc2::rc::Retained;
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags, NSEventType};
@@ -379,16 +379,6 @@ fn drawer_bindings() -> Vec<KeyBinding> {
         }
     }
     bindings
-}
-
-/// ⇧ is held, alone, where it and a drawer's key open the drawer (`drawer_bindings`): the drawers
-/// have capitals in their keycaps then. Not while the window's behind another, where letting go
-/// of it goes unseen.
-pub fn opening_drawers(window: &Window) -> bool {
-    window.modifiers() == Modifiers::shift()
-        && (window.is_window_active() || crate::off_screen())
-        && !(window.context_stack().iter())
-            .any(|context| context.contains("TextField") || context.contains("Modal"))
 }
 
 /// A drawer's key with ⇧, as a binding has it (`KeyBinding::new` keeps it for good).

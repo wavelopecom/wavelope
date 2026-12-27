@@ -13,7 +13,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 
 ### Tabs and drawers
 
-- The toolbar has four tabs: Inbox, Writings, News and Contacts. Each tab's pages have drawers along the bottom. The open one is on a pill, as the open tab is. A drawer opens with a click or with `⇧` and the key on it: the keys are small letters, and capitals while `⇧` is held. In the Inbox and News, the key alone moves the thread into that drawer.
+- The toolbar has four tabs: Inbox, Writings, News and Contacts. Each tab's pages have drawers along the bottom. The open one is on a pill, as the open tab is. A drawer opens with a click or with `⇧` and the key on it. In the Inbox and News, the key alone moves the thread into that drawer.
 - **Inbox:** the archive, Sort through (everything in the inbox, read or not, newest first), Get back to, Blocked, Spam and the Trash. They're also under search results and an open message.
 - **Writings:** Sent (where it opens) and Drafts. A new message, a forward or a draft is written here.
 - **News:** News archive, Latest news (where new issues land and the tab opens) and Read later.

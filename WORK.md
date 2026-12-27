@@ -82,13 +82,12 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - Decision: `ios/` is out of the normal development cycle until the operator takes it up again. AGENTS.md says so, and `script/check-core` and CI no longer build the core for an iPhone.
 - Left for then: profile on a device. While a message counts down or the envelope flies, the whole view is built each frame.
 
-### 2026-12-27 — The drawers as the toolbar's tabs, their keys small letters, `t` deletes
+### 2026-12-27 — The drawers as the toolbar's tabs, `t` deletes
 
-- Decisions, from `references/drawers-keys.html`: only the open drawer has a pill, the others are bare and 4 apart, as the tabs. The keycaps have small letters, and capitals while `⇧` is held where it opens drawers (not while typing or under a question).
+- Decisions, from `references/drawers-keys.html`: only the open drawer has a pill, the others are bare and 4 apart, as the tabs. Small letters in the keycaps, capitals while `⇧` is held, were built (322fea6) and taken out again at the operator's word: always capitals.
 - [x] `t` and `⌘T` delete. `⌫`, `⌘⌫` and `⌦` no longer do outside a text field.
 - [x] The drawers were drawn in macOS's font, not the app's: fixed.
-- Small letters are on every drawer, also where the plain key moves nothing into it: Writings' two, and Contacts' but for `s` (`q` and `e` move contacts there).
-- [x] Checks: 634 Rust tests; 2,516 off screen; VM core 250, and `spam`, `contacts`, `search` and `window` 135, 0 failed.
+- [x] Checks: 634 Rust tests; 2,511 off screen; VM core 248, and before the capitals were back `spam`, `contacts`, `search` and `window` 135, 0 failed.
 
 ### 2026-12-26 — The GitHub organization is wavelopecom
 

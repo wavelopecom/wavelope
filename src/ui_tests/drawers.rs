@@ -1,14 +1,12 @@
 //! Going from mailbox to mailbox by keys: Tab and ⇧Tab through the inbox's drawers (and Writings',
 //! Sent and Drafts, an empty Drafts saying 0), ⇧ and a drawer's key, among the section's drawers
-//! only (the letters on them capitals while ⇧ is held), ⌥Tab and ⇧⌥Tab through the toolbar's tabs
-//! (the Inbox, Writings, News, Contacts), and the digits. Escape goes up to the Inbox's Sort
-//! through from any other list or Contacts' index, and no higher.
+//! only, ⌥Tab and ⇧⌥Tab through the toolbar's tabs (the Inbox, Writings, News, Contacts), and the
+//! digits. Escape goes up to the Inbox's Sort through from any other list or Contacts' index, and
+//! no higher.
 //! (That macOS's text system lets ⇧⌥Tab through, `keys::let_shift_option_tab_through`, is the
 //! VM's to check.)
 
 use std::time::Duration;
-
-use gpui::Modifiers;
 
 use super::{Checked, Ui};
 
@@ -51,32 +49,6 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("⇧⌫ opens nothing now: ⇧T is the Trash's", !showed)?;
     ui.key_logs("!", "⇧1 back to the inbox", "showed tab inbox")?;
 
-    ui.step("The drawers' keys are small letters, and capitals while ⇧ is held alone, where it opens them");
-    let capitals = "drawers' keys: capitals";
-    let small = "drawers' keys: small";
-    ui.shot("keys-small");
-    ui.log_mark();
-    ui.hold(Modifiers::shift());
-    let logged = ui.log_since(capitals);
-    ui.check("⇧ held: capitals", logged)?;
-    ui.shot("keys-capitals");
-    ui.log_mark();
-    ui.hold(Modifiers::none());
-    let logged = ui.log_since(small);
-    ui.check("let go of: small again", logged)?;
-    ui.log_mark();
-    ui.hold(Modifiers::command_shift());
-    ui.hold(Modifiers::none());
-    let logged = ui.log_since(capitals);
-    ui.check("with ⌘ too, they stay small", !logged)?;
-    ui.key("/");
-    ui.log_mark();
-    ui.hold(Modifiers::shift());
-    ui.hold(Modifiers::none());
-    let logged = ui.log_since(capitals);
-    ui.check("so they do as ⇧ types a capital in the search", !logged)?;
-    ui.key("escape");
-
     ui.step("t deletes, and ⌫ and ⌦ no longer do");
     ui.log_mark();
     ui.key("backspace delete cmd-backspace");
@@ -84,11 +56,6 @@ pub fn run(ui: &mut Ui) -> Checked {
     let asked = ui.log_since("asked about");
     ui.check("⌫, ⌦ and ⌘⌫ do nothing on a list", !asked)?;
     ui.key_logs("cmd-t", "⌘T asks, as t does", "asked about moving email")?;
-    ui.log_mark();
-    ui.hold(Modifiers::shift());
-    ui.hold(Modifiers::none());
-    let logged = ui.log_since(capitals);
-    ui.check("under the question, ⇧ changes no letters", !logged)?;
     ui.key_logs("escape", "Escape: no", "cancelled moving email")?;
 
     ui.step("⌥Tab and ⇧⌥Tab go from tab to tab of the toolbar's, and around; the digits are the tabs alone");
