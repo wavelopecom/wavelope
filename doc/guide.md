@@ -22,7 +22,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 - Sort through, Get back to, Latest news, Read later and New senders show a count, or a green check when empty. Drafts, Approved and Blocked contacts show a count, 0 included. The others show none. Drawers count threads, and Approved leaves me out.
 - Archiving or moving is the only way out of Sort through: a message read stays where it is.
 - Mail that's moved flies into its drawer. If the page doesn't show that drawer, it comes up alone, stays 3 seconds after the mail arrives and goes back down.
-- An empty list says so in one line, with a drawing.
+- An empty mailbox or drawer is a drawing with one line under it, in the middle of the window, without the name over it. Approved with only me in it keeps its name and my card, the drawing under them.
 - The Dock's badge is the number of unread messages in Sort through, leaving out new senders'. It counts messages, where the drawer counts threads.
 
 ### Lists

@@ -117,8 +117,9 @@ enum Row {
     /// The letter over the contacts whose names start with it.
     Letter(SharedString),
     Contact(usize),
-    /// What an empty index (or search) says, in one line, under its drawer's drawing (none,
-    /// searching); in Approved with only me in it, under my card.
+    /// What a search that finds no one says, in one line; in Approved with only me in it, what
+    /// that says, under its drawing, under my card. A drawer with no one has no rows drawn: its
+    /// drawing's in the middle of the page (`ContactList::is_empty_drawer`).
     Empty {
         words: SharedString,
         drawing: Option<ContactStatus>,
@@ -263,6 +264,11 @@ impl ContactList {
         });
         self.rows = rows(&self.contacts, query, group);
         self.list_state.reset(self.rows.len());
+        // Not drawn while it's empty, so it can't settle: from the top, once there's someone.
+        let scroll_top = match self.is_empty_drawer() {
+            true => ListOffset::default(),
+            false => scroll_top,
+        };
         self.list_state.scroll_to(scroll_top);
         self.glide = None;
         match query {
@@ -284,6 +290,12 @@ impl ContactList {
         self.marks.keep(&self.ids());
         self.note_marks();
         cx.notify();
+    }
+
+    /// The drawer shown has no one in it: the page is its drawing alone, no name over it
+    /// (`mail_list::render_empty_page`). Not until the last card has left (`moving`).
+    fn is_empty_drawer(&self) -> bool {
+        self.query.trim().is_empty() && self.contacts.is_empty()
     }
 
     /// The contacts listed, in order: what `marks` go by.
@@ -1020,20 +1032,28 @@ fn new_contact_button(theme: &Theme) -> gpui::Div {
         )
 }
 
-/// The index's rows: its name, then each letter over its contacts; or, with none, what that
-/// means (searching: `query`), under the drawer's drawing (`empty.rs`). Approved, with only me
-/// in it, has that under my card, allowing for me.
+/// What `group`'s drawer says with no one in it, in one line, under its drawing (`empty.rs`).
+fn empty_words(group: ContactStatus) -> &'static str {
+    match group {
+        ContactStatus::Known => "No one approved yet.",
+        ContactStatus::New => "No new senders.",
+        ContactStatus::Blocked => "No one blocked.",
+        ContactStatus::Spammer => "No spammers.",
+    }
+}
+
+/// The index's rows: its name, then each letter over its contacts; searching (`query`) and
+/// finding none, what says so. Approved, with only me in it, has its drawing under my card,
+/// allowing for me.
 fn rows(contacts: &[Contact], query: &str, group: ContactStatus) -> Vec<Row> {
     let mut rows = vec![Row::Title];
     if contacts.is_empty() {
-        let (words, drawing) = match (query, group) {
-            ("", ContactStatus::Known) => ("No one approved yet.".into(), Some(group)),
-            ("", ContactStatus::New) => ("No new senders.".into(), Some(group)),
-            ("", ContactStatus::Blocked) => ("No one blocked.".into(), Some(group)),
-            ("", ContactStatus::Spammer) => ("No spammers.".into(), Some(group)),
-            (query, _) => (format!("No one matches “{query}”.").into(), None),
-        };
-        rows.push(Row::Empty { words, drawing });
+        if !query.is_empty() {
+            rows.push(Row::Empty {
+                words: format!("No one matches “{query}”.").into(),
+                drawing: None,
+            });
+        }
         return rows;
     }
     let mut letter: Option<String> = None;
@@ -1140,14 +1160,20 @@ impl Render for ContactList {
             .size_full()
             .font_family(theme::SANS)
             .text_color(theme(cx).text)
-            .child(
-                list(
+            .child(match self.is_empty_drawer() {
+                true => mail_list::render_empty_page(
+                    empty_words(self.group).into(),
+                    empty::Drawn::Contacts(self.group),
+                    cx,
+                ),
+                false => list(
                     self.list_state.clone(),
                     cx.processor(|this, index, window, cx| this.render_row(index, window, cx)),
                 )
                 .size_full()
-                .pt(px(ui::PAGE_TOP)),
-            )
+                .pt(px(ui::PAGE_TOP))
+                .into_any_element(),
+            })
     }
 }
 
@@ -1219,16 +1245,15 @@ mod tests {
         // The last card has room under it.
         let last = rows.len() - 1;
         assert!(row_height(&rows, last) > row_height(&rows, last - 1));
-        // Nobody yet: the index says so, in one line, under its drawer's drawing.
+        // Nobody yet: no rows but its name, which isn't drawn (`is_empty_drawer`).
         let known = ContactStatus::Known;
         let empty = |words: &str, drawing| Row::Empty {
             words: words.into(),
             drawing,
         };
-        assert_eq!(
-            super::rows(&[], "", known)[1],
-            empty("No one approved yet.", Some(known))
-        );
+        for group in ContactStatus::DRAWERS {
+            assert_eq!(super::rows(&[], "", group), [Row::Title]);
+        }
         // Searching: none found says so, with no drawing.
         assert_eq!(
             super::rows(&contacts, "a", known)[1],
@@ -1240,11 +1265,6 @@ mod tests {
         );
         let new = super::rows(&contacts, "", ContactStatus::New);
         assert_eq!(new[1], Row::Letter("A".into()));
-        let blocked = ContactStatus::Blocked;
-        assert_eq!(
-            super::rows(&[], "", blocked)[1],
-            empty("No one blocked.", Some(blocked))
-        );
         // Approved with only me in it: the drawing under my card, allowing for me.
         let me = Contact {
             me: true,

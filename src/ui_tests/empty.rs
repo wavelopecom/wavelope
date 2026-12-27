@@ -1,10 +1,27 @@
 //! Every list, empty, says so in one line (`empty.rs`): each drawer's and mailbox's under its
-//! drawing (Contacts' drawers' too, Approved's under my card), a search's alone. On my own
-//! database, as it starts, with nothing in it; a picture of each.
+//! drawing, in the middle of the window with no name over them (Contacts' drawers' too, but
+//! Approved's, under my card), a search's alone. On my own database, as it starts, with nothing in
+//! it; a picture of each.
 
 use std::time::Duration;
 
 use super::{Checked, Ui};
+
+/// The empty `code`'s drawing and its line are in the middle of the window, its name not drawn.
+fn centered(ui: &mut Ui, code: &str) -> Checked {
+    let middle = ui.height() / 2;
+    // The two are centered together: the drawing's own middle is above the window's by half the
+    // line under it and the gap between them.
+    let above = ui
+        .at(&format!("drawing of empty {code}"))
+        .map(|(_, y)| middle - y);
+    ui.check(
+        &format!("{code}'s drawing and its line, in the middle of the window"),
+        above.is_some_and(|above| (15..=30).contains(&above)),
+    )?;
+    let title = ui.log_has(&format!("title {code} at "));
+    ui.check("with no name over them", !title)
+}
 
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
@@ -12,19 +29,14 @@ pub fn run(ui: &mut Ui) -> Checked {
     let drawn = |ui: &mut Ui, key: &str, what: &str, line: &str, code: &str| -> Checked {
         ui.key_logs(key, what, line)?;
         ui.wait(ms(300));
-        let drawing = ui.at(&format!("drawing of empty {code}"));
-        ui.check(
-            &format!("{code}'s drawing, over its line"),
-            drawing.is_some(),
-        )?;
+        centered(ui, code)?;
         ui.shot(&format!("empty-{}", code.replace(' ', "-")));
         Ok(())
     };
 
     ui.step("The Inbox's drawers, each empty: its drawing and its line");
     ui.wait(ms(300));
-    let drawing = ui.at("drawing of empty inbox");
-    ui.check("Sort through: All sorted.", drawing.is_some())?;
+    centered(ui, "inbox")?;
     ui.shot("empty-inbox");
     for (key, what, code) in [
         ("shift-d", "⇧D: Get back to", "later"),

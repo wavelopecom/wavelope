@@ -1,6 +1,7 @@
 //! What an empty drawer's or mailbox's list says: a little drawing of what it's for, with nothing
 //! in it (an in-tray swept clean for Sort through, an alarm clock asleep for Get back to, a box for
-//! the archive…) over a line saying so (`words`). Contacts' drawers have theirs too (`Drawn`): a
+//! the archive…) over a line saying so (`words`), alone in the middle of the page, with no name
+//! over them (`mail_list::render_empty_page`). Contacts' drawers have theirs too (`Drawn`): a
 //! guest list none of whose boxes are ticked for Approved, a name tag left blank for New senders,
 //! a velvet rope with no one behind it for Blocked, and Spam's shield for Spammers
 //! (`references/contacts-empty.html`).

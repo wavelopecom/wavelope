@@ -182,12 +182,9 @@ enum Row {
     /// 2025), small and in capitals, a faint line after it.
     Heading(SharedString),
     Email(usize),
-    /// What an empty list says, in one line: under a drawing of its mailbox's, if it's one's (not
-    /// the search's or a contact's).
-    Empty {
-        words: SharedString,
-        drawing: Option<Mailbox>,
-    },
+    /// What a search or a contact's page with no mail says, in one line. An empty mailbox has no
+    /// rows drawn: its drawing's in the middle of the page (`MailList::empty_mailbox`).
+    Empty(SharedString),
     /// The end of what's loaded, with more to come: showing it loads the next page.
     More,
     /// The Trash's last row, under its mail, in the middle: "Permanently delete all", outlined in
@@ -627,11 +624,27 @@ impl MailList {
         self.unmark(cx);
     }
 
+    /// The mailbox shown, if there's nothing in it: the page is its drawing alone, no name over it
+    /// (`render_empty_page`). Not until the last row has left (`leaving`).
+    fn empty_mailbox(&self) -> Option<Mailbox> {
+        match self.mode {
+            ListMode::Mailbox(mailbox) if self.emails.is_empty() && self.leaving.is_empty() => {
+                Some(mailbox)
+            }
+            _ => None,
+        }
+    }
+
     /// Shows the rows listed with those leaving among them, scrolled as far down as `scroll_top`
     /// says (as gpui's list has it: a row and how far into it).
     fn show_rows(&mut self, scroll_top: ListOffset) {
         self.rows = with_leaving(&self.listed, &self.emails, &self.leaving);
         self.list_state.reset(self.rows.len());
+        // Not drawn while it's empty, so it can't settle: from the top, once there's mail again.
+        let scroll_top = match self.empty_mailbox() {
+            Some(_) => ListOffset::default(),
+            None => scroll_top,
+        };
         self.list_state.scroll_to(scroll_top);
     }
 
@@ -1263,9 +1276,7 @@ impl MailList {
                 render_heading(heading_above(&self.rows, index), title.clone(), cx)
             }
             Row::Email(email) => self.render_email(*email, window, cx),
-            Row::Empty { words, drawing } => {
-                render_empty(words.clone(), drawing.map(empty::Drawn::Mailbox), cx)
-            }
+            Row::Empty(words) => render_empty(words.clone(), None, cx),
             Row::More => {
                 // Shown (or about to be: the list draws ahead of the scroll): load the next page.
                 if !self.loading_more {
@@ -1942,9 +1953,9 @@ pub const SHEET_HEIGHT: f32 =
 /// The room at the bottom of the list, below its last row (at its top it's `ui::PAGE_TOP`): room
 /// for the drawers, which are over every list (`root/drawers.rs`).
 pub const LIST_BOTTOM: f32 = ui::DRAWERS_HEIGHT;
-/// About how tall an empty list's line is (with its drawing, or without, the search's), and
-/// "Loading more…": they're alone at the start or the end, so being out by a little doesn't move
-/// the messages around them.
+/// About how tall an empty list's line is (without a drawing, a search's, or with one, under my
+/// card in Approved), and "Loading more…": they're alone at the start or the end, so being out by
+/// a little doesn't move the messages around them.
 pub const EMPTY_HEIGHT: f32 = 110.;
 pub const EMPTY_DRAWN_HEIGHT: f32 = EMPTY_HEIGHT + empty::HEIGHT + EMPTY_DRAWING_GAP - 20.;
 /// The room between an empty list's drawing and its line.
@@ -1976,8 +1987,7 @@ fn row_height(rows: &[Row], index: usize) -> f32 {
         }
         Row::Title(_) => TITLE_TOP + TITLE_LINE_HEIGHT + TITLE_BOTTOM,
         Row::Card(height) => *height,
-        Row::Empty { drawing: None, .. } => EMPTY_HEIGHT,
-        Row::Empty { .. } => EMPTY_DRAWN_HEIGHT,
+        Row::Empty(_) => EMPTY_HEIGHT,
         Row::More => MORE_HEIGHT,
         Row::DeleteAll => DELETE_ALL_ABOVE + ui::DANGER_BUTTON_HEIGHT,
         // Its room closing up: as good as gone already, for gliding through the list.
@@ -2026,7 +2036,7 @@ fn row_key(row: &Row, emails: &[EmailSummary], leaving: &[Leaving]) -> RowKey {
         Row::Card(_) => RowKey::Card,
         Row::Heading(title) => RowKey::Heading(title.clone()),
         Row::Email(index) => RowKey::Thread(emails[*index].thread_id),
-        Row::Empty { .. } => RowKey::Empty,
+        Row::Empty(_) => RowKey::Empty,
         Row::More => RowKey::More,
         Row::DeleteAll => RowKey::DeleteAll,
         Row::Leaving(index) => RowKey::Leaving(leaving[*index].email.id),
@@ -2186,13 +2196,33 @@ pub fn title(
     )
 }
 
-/// What an empty list says, in one line, under a drawing of its mailbox's or Contacts' drawer's
-/// (`empty.rs`), if it has one.
+/// What a list with nothing in it says, in one line, as a row of its own: under a drawing, if it
+/// has one (Approved's, under my card).
 pub fn render_empty(words: SharedString, drawing: Option<empty::Drawn>, cx: &App) -> AnyElement {
-    let theme = theme(cx);
     div()
         .pt(px(if drawing.is_some() { 30. } else { 50. }))
         .pb(px(30.))
+        .child(empty_words(words, drawing, cx))
+        .into_any_element()
+}
+
+/// An empty mailbox's or Contacts' drawer's whole page: its drawing (`empty.rs`) over its line, in
+/// the middle of the window, with no name over them.
+pub fn render_empty_page(words: SharedString, drawing: empty::Drawn, cx: &App) -> AnyElement {
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .justify_center()
+        // The window's middle, not the page's: as much under it as the toolbar takes over it.
+        .pb(px(ui::TOOLBAR_HEIGHT))
+        .child(empty_words(words, Some(drawing), cx))
+        .into_any_element()
+}
+
+fn empty_words(words: SharedString, drawing: Option<empty::Drawn>, cx: &App) -> gpui::Div {
+    let theme = theme(cx);
+    div()
         .flex()
         .flex_col()
         .items_center()
@@ -2206,7 +2236,6 @@ pub fn render_empty(words: SharedString, drawing: Option<empty::Drawn>, cx: &App
                 .text_color(theme.text)
                 .child(words),
         )
-        .into_any_element()
 }
 
 /// A section's heading: a date, in capitals, small and regular, a little gray; it starts where
@@ -2248,9 +2277,7 @@ fn section_starts(rows: &[Row]) -> Vec<usize> {
     let mut new_section = true;
     for row in rows {
         match row {
-            Row::Title(_) | Row::Card(_) | Row::Heading(_) | Row::Empty { .. } => {
-                new_section = true
-            }
+            Row::Title(_) | Row::Card(_) | Row::Heading(_) | Row::Empty(_) => new_section = true,
             Row::Email(index) => {
                 if new_section {
                     starts.push(*index);
@@ -2328,24 +2355,14 @@ fn load(
 
 /// Sort through (the inbox, the home page) or Get back to: all of it, newest first, read or not,
 /// in one list under the drawer's name, a new sender's mail (not approved yet) like anyone's. A
-/// message stays listed until it's moved out (archived, or put in the other drawer). Empty, it's
-/// the drawer's drawing (inbox zero), and nothing else shows (not the news).
+/// message stays listed until it's moved out (archived, or put in the other drawer). Empty, the
+/// page is the drawer's drawing (inbox zero, `MailList::empty_mailbox`), and nothing else shows
+/// (not the news).
 fn whole_list(store: &Store, mailbox: Mailbox) -> (Vec<EmailSummary>, Vec<Row>) {
     let emails = load(store, &ListMode::Mailbox(mailbox), None, INBOX_LIMIT);
     let mut rows = vec![Row::Title(mailbox)];
-    if emails.is_empty() {
-        rows.push(empty_row(mailbox));
-    }
     rows.extend((0..emails.len()).map(Row::Email));
     (emails, rows)
-}
-
-/// What an empty mailbox's list says, under its drawing (`empty.rs`).
-fn empty_row(mailbox: Mailbox) -> Row {
-    Row::Empty {
-        words: empty::words(mailbox).into(),
-        drawing: Some(mailbox),
-    }
 }
 
 /// The rows of a mailbox other than the inbox: its messages under headings by date, and the
@@ -2356,10 +2373,9 @@ fn mailbox_rows(
     has_more: bool,
     now: DateTime<Local>,
 ) -> Vec<Row> {
-    // Its name heads it.
+    // Its name heads it, over the last row leaving too.
     let mut rows = vec![Row::Title(mailbox)];
     if emails.is_empty() {
-        rows.push(empty_row(mailbox));
         return rows;
     }
     rows.extend(dated_rows(emails, now));
@@ -2388,10 +2404,7 @@ fn contact_rows(
         return rows;
     }
     if emails.is_empty() {
-        rows.push(Row::Empty {
-            words: "Nothing from them yet.".into(),
-            drawing: None,
-        });
+        rows.push(Row::Empty("Nothing from them yet.".into()));
         return rows;
     }
     rows.extend(dated_rows(emails, now));
@@ -2418,23 +2431,16 @@ fn dated_rows(emails: &[EmailSummary], now: DateTime<Local>) -> Vec<Row> {
 
 fn search_rows(store: &Store, query: &str) -> (Vec<EmailSummary>, Vec<Row>) {
     if query.trim().is_empty() {
-        return (
-            Vec::new(),
-            vec![Row::Empty {
-                words: "Search all mail.".into(),
-                drawing: None,
-            }],
-        );
+        return (Vec::new(), vec![Row::Empty("Search all mail.".into())]);
     }
     let emails = store
         .search(query, SEARCH_LIMIT)
         .log_err("search the mail")
         .unwrap_or_default();
     let rows = if emails.is_empty() {
-        vec![Row::Empty {
-            words: format!("Nothing matches “{}”.", query.trim()).into(),
-            drawing: None,
-        }]
+        vec![Row::Empty(
+            format!("Nothing matches “{}”.", query.trim()).into(),
+        )]
     } else {
         let count = emails.len();
         let title = if count == 1 {
@@ -2502,15 +2508,21 @@ impl Render for MailList {
             .size_full()
             .font_family(theme::SANS)
             .text_color(theme(cx).text)
-            .child(
-                list(
+            .child(match self.empty_mailbox() {
+                Some(mailbox) => render_empty_page(
+                    empty::words(mailbox).into(),
+                    empty::Drawn::Mailbox(mailbox),
+                    cx,
+                ),
+                None => list(
                     self.list_state.clone(),
                     cx.processor(|this, index, window, cx| this.render_row(index, window, cx)),
                 )
                 .size_full()
                 .pt(px(ui::PAGE_TOP))
-                .pb(px(LIST_BOTTOM)),
-            )
+                .pb(px(LIST_BOTTOM))
+                .into_any_element(),
+            })
     }
 }
 
@@ -2639,12 +2651,7 @@ mod tests {
         assert!(store.count(Mailbox::News).unwrap() > 0);
         let (zero, zero_rows) = whole_list(&store, Mailbox::Inbox);
         assert!(zero.is_empty());
-        assert_eq!(zero_rows.len(), 2);
-        assert_eq!(zero_rows[0], Row::Title(Mailbox::Inbox));
-        assert!(
-            matches!(&zero_rows[1], Row::Empty { words, drawing: Some(Mailbox::Inbox) }
-                if words.as_ref() == "All sorted.")
-        );
+        assert_eq!(zero_rows, [Row::Title(Mailbox::Inbox)]);
         // All of it is in Get back to now, newest first, under its drawer's name.
         let (later_emails, later_rows) = whole_list(&store, Mailbox::Later);
         assert_eq!(later_rows[0], Row::Title(Mailbox::Later));
@@ -2657,31 +2664,19 @@ mod tests {
     }
 
     #[test]
-    fn get_back_to_empty_says_so_and_nothing_more() {
+    fn an_empty_mailbox_lists_nothing_a_search_says_so() {
+        for mailbox in Mailbox::ALL {
+            // Its name alone, over the last row as it leaves: then the page is its drawing.
+            let rows = mailbox_rows(mailbox, &[], false, Local::now());
+            assert_eq!(rows, [Row::Title(mailbox)]);
+        }
         let store = Store::open_in_memory().unwrap();
         let (emails, rows) = whole_list(&store, Mailbox::Later);
         assert!(emails.is_empty());
-        assert_eq!(rows[0], Row::Title(Mailbox::Later));
-        assert!(matches!(
-            &rows[1],
-            Row::Empty { words, drawing: Some(Mailbox::Later) }
-                if words.as_ref() == "Nothing to get back to."
-        ));
-    }
-
-    #[test]
-    fn an_empty_mailbox_shows_its_drawing_a_search_none() {
-        for mailbox in Mailbox::ALL {
-            let rows = mailbox_rows(mailbox, &[], false, Local::now());
-            assert!(
-                matches!(rows.last(), Some(Row::Empty { drawing: Some(drawn), .. }) if *drawn == mailbox),
-                "{mailbox:?}"
-            );
-        }
-        let store = Store::open_in_memory().unwrap();
+        assert_eq!(rows, [Row::Title(Mailbox::Later)]);
         for query in ["", "nothing like it"] {
             let (_, rows) = search_rows(&store, query);
-            assert!(matches!(rows[..], [Row::Empty { drawing: None, .. }]));
+            assert!(matches!(rows[..], [Row::Empty(_)]));
         }
     }
 
@@ -2783,18 +2778,17 @@ mod tests {
         assert_eq!(shown[at..at + 2], [Row::Leaving(0), Row::Leaving(1)]);
         assert_eq!(shown[at + 2], rest[at]);
 
-        // The last: at the end, though a row of another kind's there now (the Drafts' last
-        // draft, under its title: an empty list's drawing comes in under it).
+        // The last: at the end, though it's the only one (the Drafts' last draft, under its title
+        // till it's gone).
         let last = rows.len() - 1;
         let leaving = Leaving::of(last, &rows, &before, &[], now, false).unwrap();
         let shown = with_leaving(&rows[..last], &before, std::slice::from_ref(&leaving));
         assert_eq!(shown.last(), Some(&Row::Leaving(0)));
         let alone = [Row::Title(Mailbox::Drafts), Row::Email(0)];
         let leaving = Leaving::of(1, &alone, &before, &[], now, false).unwrap();
-        let emptied = [Row::Title(Mailbox::Drafts), empty_row(Mailbox::Drafts)];
+        let emptied = [Row::Title(Mailbox::Drafts)];
         let shown = with_leaving(&emptied, &[], std::slice::from_ref(&leaving));
-        assert_eq!(shown[..2], [Row::Title(Mailbox::Drafts), Row::Leaving(0)]);
-        assert!(matches!(shown[2], Row::Empty { .. }));
+        assert_eq!(shown, [Row::Title(Mailbox::Drafts), Row::Leaving(0)]);
 
         // Its date's heading over it alone goes with it: before the next heading.
         let dated = [
