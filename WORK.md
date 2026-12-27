@@ -6,7 +6,6 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
-- [ ] The empty screens' drawings in a hand-drawn style: `references/empty-drawn.html`, 15 of them, News's archive, Read later and Spammers each with its own. Which go in the app, and how big, is the operator's decision. Each SVG is about 110 KB as drawn, and `empty.rs` would draw the tint under the paper.
 - [ ] The installed app is signed with a certificate now: install a build, choose Always Allow when macOS asks about the token, then install a build from a later commit. It shouldn't ask again.
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui. Its next step, the editor on an iPhone, is paused with the rest of the iPhone work. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Senders HEY had screened out may be among those the import approved, and so be cards in Fastmail's address book: nothing in the export tells them apart.
@@ -77,7 +76,14 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
-### 2026-12-27 — Empty screens centered, without a heading (`centered-empty-screens`)
+### 2026-12-27 — Empty screens' drawings drawn by hand (`centered-empty-screens`, merged)
+
+- [x] All 15 from `references/empty-drawn.html`, in ink and wash at 240 × 180 (they were 160 × 120). News's archive (a magazine file), Read later (glasses and a mug) and Spammers (the shield) have drawings of their own, and Spam is an opened tin.
+- Decision: a change to a drawing is made in the mockup and copied to `assets/empty/`. The files are about 40 KB each. The tint is drawn under the paper now, and the lines in the headings' color.
+- Left as it was: the drawing while the database is vacuumed, in the old style.
+- [x] Checks: 638 Rust tests; 2,576 off screen; VM core and `contacts` 322, 0 failed.
+
+### 2026-12-27 — Empty screens centered, without a heading (`centered-empty-screens`, merged)
 
 - [x] An empty mailbox's or Contacts drawer's drawing and line are in the middle of the window, with no name over them. The Trash's and Spam's note on how long they keep mail goes with the name.
 - Decision: the name stays over the last row as it leaves, and the drawing comes once it's gone.
