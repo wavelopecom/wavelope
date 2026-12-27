@@ -76,6 +76,13 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-27 — A brown dot for Spam (`spam-dot`)
+
+- [x] Inbox has a third dot, Spam's brown, for unread mail that came there since Spam was last open for 3 seconds. It works as News's blue one does: wiped away clockwise meanwhile, filled up again if Spam is left sooner. The two share their code (`Store::to_see` and `see`, `root/dots.rs`).
+- Decisions, defaults not asked about: the dot is on Inbox alone, though Spam is News's drawer too, and Spam open under either tab counts. What was moved to Spam (`x`, or the rest of a spammer's mail) doesn't put it on (`threads.spam_from`). A message `x` holds out of someone else's thread, or takes from Blocked or the Trash, has no `spam_from`: still unread and newer than what was seen, it does.
+- What's been seen in Spam is this Mac's own, as the news's is. After the update the dot is on until Spam has been open once, if anything there is unread.
+- [x] Checks: 644 Rust tests; 2,620 off screen; VM core, `spam` and `toolbar` 272, 0 failed.
+
 ### 2026-12-27 — News's blue dot counts down as it's seen
 
 - [x] From `references/dot-gone.html`, Countdown: with Latest news open, the dot is wiped away clockwise over the 3 seconds, a faint one under it, then the tab closes up. Left sooner, it fills up again. With Reduce Motion it's gone at once after the 3 seconds.
