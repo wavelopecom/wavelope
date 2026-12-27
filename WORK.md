@@ -80,7 +80,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 - [x] All 15 from `references/empty-drawn.html`, in ink and wash at 240 × 180 (they were 160 × 120). News's archive (a magazine file), Read later (glasses and a mug) and Spammers (the shield) have drawings of their own, and Spam is an opened tin.
 - Decision: a change to a drawing is made in the mockup and copied to `assets/empty/`. The files are about 40 KB each. The tint is drawn under the paper now, and the lines in the headings' color.
-- Left as it was: the drawing while the database is vacuumed, in the old style.
+- [x] The drawing while the database is vacuumed too (`assets/vacuum.svg`, from the same mockup): a straw broom sweeping the dust off a stack of drums, moving as before. VM core and `vacuum` 265, 0 failed.
 - [x] Checks: 638 Rust tests; 2,576 off screen; VM core and `contacts` 322, 0 failed.
 
 ### 2026-12-27 — Empty screens centered, without a heading (`centered-empty-screens`, merged)
