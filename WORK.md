@@ -12,6 +12,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] HEY's vCard export has 156 people with no mail in the mbox. They could be made contacts, but approved they'd be Fastmail cards.
 - [ ] Phase 8.3, company logos for approved contacts, is planned in [doc/contact-logos.md](doc/contact-logos.md) and left for later. Decided: BIMI only, no Gravatar.
 - [ ] IMAP, SMTP and several accounts are planned in [doc/imap.md](doc/imap.md). Four decisions at its end are the operator's, and its first phase needs a Gmail account to ask.
+- [ ] News's blue dot going round as it goes is drawn in `references/dot-gone.html`: Countdown, Wipe, Ring or Swirl is the operator's to pick. The app shrinks it still.
 
 ### Sync and Fastmail
 
