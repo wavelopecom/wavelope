@@ -1500,7 +1500,8 @@ scenario_news() {
   log_mark
   key $KEY_T shift
   check "⇧T opens the Trash from News" wait_for 3 log_since "showed tab trash"
-  check "no tab open in it" wait_for 3 log_since "open tab: none"
+  check "its drawer pulled out" wait_for 3 pulled_out_is trash
+  check "News still the tab open" not_logged_since "open tab: "
   sleep 0.8
   shot 10f-trash-from-news
 }

@@ -4,9 +4,8 @@
 //! whose drawers are its archive, the latest news (News itself), Read later, Blocked, Spam and the
 //! Trash; and Contacts, no mailbox's, whose drawers are its groups: the approved, the new senders,
 //! the blocked and the spammers (`ContactStatus::DRAWERS`). Blocked, Spam and the Trash are the
-//! same ones wherever they are, all their mail in them, and stand alone (`Mailbox::stands_alone`):
-//! no tab is open in them, but the drawers on their pages are still those of the tab they were
-//! opened from (`Tab::showing`).
+//! same ones wherever they are, all their mail in them, and show under the tab they're opened from
+//! (`Tab::showing`).
 
 use crate::store::{ContactStatus, Mailbox};
 
@@ -131,8 +130,8 @@ impl Tab {
         }
     }
 
-    /// The tab whose drawers `mailbox`'s pages have, opened from this one's: this one's still if
-    /// it's among them, or else its own's (`Tab::of`).
+    /// The tab `mailbox` shows under, opened from this one: this one still if it's a drawer of
+    /// its, or else its own (`Tab::of`).
     pub fn showing(self, mailbox: Mailbox) -> Tab {
         match self.drawers().contains(&mailbox) {
             true => self,
@@ -242,15 +241,10 @@ impl Mailbox {
         Mailbox::Trash,
     ];
 
-    /// Blocked, Spam and the Trash: whatever tab they're opened from, they're a place of their
-    /// own, none of the toolbar's tabs open.
-    pub fn stands_alone(self) -> bool {
-        matches!(self, Mailbox::Blocked | Mailbox::Junk | Mailbox::Trash)
-    }
-
-    /// Its drawer has its name on it: all but those that stand alone, which have only an icon.
+    /// Its drawer has its name on it: all but Spam, Blocked and the Trash, which have only an
+    /// icon.
     pub fn named_drawer(self) -> bool {
-        !self.stands_alone()
+        !matches!(self, Mailbox::Junk | Mailbox::Blocked | Mailbox::Trash)
     }
 
     /// Its drawer says how many it holds: Sort through and Get back to, which are emptied, News's
@@ -362,12 +356,7 @@ mod tests {
     #[test]
     fn a_drawer_of_several_tabs_opens_under_the_one_it_s_opened_from() {
         use Mailbox::{Archive, Blocked, Drafts, Inbox, Junk, News, Sent, Trash};
-        let alone = Mailbox::ALL
-            .into_iter()
-            .filter(|mailbox| mailbox.stands_alone());
-        assert_eq!(alone.count(), 3);
         for mailbox in [Blocked, Junk, Trash] {
-            assert!(mailbox.stands_alone());
             assert_eq!(Tab::of(mailbox), Tab::Inbox);
             assert_eq!(Tab::Inbox.showing(mailbox), Tab::Inbox);
             assert_eq!(Tab::News.showing(mailbox), Tab::News);

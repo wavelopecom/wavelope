@@ -441,8 +441,8 @@ impl Root {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // Settings, Blocked, Spam and the Trash are under no tab: none has the pill.
-        let open = self.lit_tab(cx);
+        // Settings is under no tab: none has the pill.
+        let open = (!matches!(self.page, Page::Settings { .. })).then(|| self.open_tab(cx));
         let now = crate::now(cx);
         log_open_tab(open);
         if open.is_none() {

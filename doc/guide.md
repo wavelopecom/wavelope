@@ -18,7 +18,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 - **Writings:** Sent (where it opens), Drafts and the Trash. A new message, a forward or a draft is written here.
 - **News:** News archive, Latest news (where new issues land and the tab opens), Read later, Blocked, Spam and the Trash.
 - **Contacts:** Approved (where it opens), New senders, Blocked and Spammers.
-- Blocked, Spam and the Trash are the same from any tab, with all their mail. No tab is open while you're in one, and the drawers stay those of the tab you came from.
+- Blocked, Spam and the Trash are the same from any tab, with all their mail. They open under the tab you're in, its drawers still along the bottom.
 - Sort through, Get back to, Latest news, Read later and New senders show a count, or a green check when empty. Drafts, Approved and Blocked contacts show a count, 0 included. The others show none. Drawers count threads, and Approved leaves me out.
 - Archiving or moving is the only way out of Sort through: a message read stays where it is.
 - Mail that's moved flies into its drawer. If the page doesn't show that drawer, it comes up alone, stays 3 seconds after the mail arrives and goes back down.

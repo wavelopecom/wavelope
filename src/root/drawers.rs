@@ -6,12 +6,11 @@
 //! a bin) and its key (`e`, `x`, `t`). Writings': Sent and Drafts (`s`, `d`: none moves mail into
 //! them), and the Trash at the right end. News's, as the Inbox's: its archive, the latest news and
 //! Read later (`a`, `s`, `d`; on a newsletter, they move it into them, as into the Inbox's), then
-//! the same Blocked, Spam and Trash. Those stand alone, no tab open on the toolbar in them
-//! (`Root::lit_tab`), but have the drawers of the tab they're opened from (`Root::section`).
-//! They're over every page of their tab's with mail, so a message goes into one from there
-//! (`references/drawers-empty.html`): the drawers' lists, search results (the Inbox's), and a
-//! message's page from any of them; not while a message's being written, on a page of its own or at
-//! the bottom of a thread (its band is along the page's bottom). Contacts' are its groups,
+//! the same Blocked, Spam and Trash. Those open under the tab they're opened from
+//! (`Root::section`). They're over every page of their tab's with mail, so a message goes into one
+//! from there (`references/drawers-empty.html`): the drawers' lists, search results (the Inbox's),
+//! and a message's page from any of them; not while a message's being written, on a page of its own
+//! or at the bottom of a thread (its band is along the page's bottom). Contacts' are its groups,
 //! Approved, New senders and Blocked (`a`, `s`, `d`), then Spammers at the right end, as Spam's is,
 //! a shield and its key (`x`): over the index and a contact's page. A message opened from a
 //! contact's page has its thread's tab's drawers instead (the Inbox's, or News's for a newsletter),
@@ -24,8 +23,8 @@
 //! opened from; in Contacts, the group the index shows, or the contact's on their page). The others
 //! are bare, as the tabs are and as far apart, with the toolbar's hover under the mouse
 //! (`references/drawers-keys.html`, "As the toolbar's tabs"). Their own colors are only on how many
-//! they hold, a circle with the number in it: Sort through's yellow, Get back to's red (Read
-//! later's too), the latest news' blue and New senders' purple, Drafts', Approved's and Blocked's
+//! they hold, a circle with the number in it: Sort through's yellow, Get back to's red, the latest
+//! news' blue, Read later's turquoise and New senders' purple, Drafts', Approved's and Blocked's
 //! gray (`Theme::drawer`); Sort through, Get back to, the latest news, Read later and New senders
 //! empty, a green check (`Drawer::tally`, `drawer CODE holds N` as one changes). Spammers say
 //! nothing, as Spam's, nor do the archives. On its right, its key in a keycap (`Drawer::key`): with

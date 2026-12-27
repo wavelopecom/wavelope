@@ -382,8 +382,8 @@ fn answered(kind: ComposeKind, store: &Store) -> Option<EmailId> {
 pub struct Root {
     /// The mailbox whose list is open (or was, before Contacts): a tab's or a drawer's.
     tab: Mailbox,
-    /// The tab whose drawers are on its pages: Blocked, Spam and the Trash are drawers of several,
-    /// opened from any of them (`Tab::showing`).
+    /// The toolbar's tab it's open under: Blocked, Spam and the Trash are drawers of several
+    /// (`Tab::showing`).
     section: Tab,
     /// The Contacts tab is open (its index, or a page of its).
     in_contacts: bool,
@@ -712,22 +712,7 @@ impl Root {
         self.show_list(window, cx);
     }
 
-    /// The tab lit on the toolbar, the one open (`open_tab`); but none in Settings, nor where
-    /// the drawer pulled out stands alone (`Mailbox::stands_alone`): Blocked's, Spam's or the
-    /// Trash's list, or a message in one.
-    fn lit_tab(&self, cx: &App) -> Option<Tab> {
-        let alone = || {
-            let out = (self.drawers_over_mail(cx)).and_then(|tab| self.pulled_out(tab, cx));
-            matches!(out, Some(Drawer::Mail(mailbox)) if mailbox.stands_alone())
-        };
-        match self.page {
-            Page::Settings { .. } => None,
-            _ if alone() => None,
-            _ => Some(self.open_tab(cx)),
-        }
-    }
-
-    /// The tab open: the one the list open is under (from drawer to drawer, the
+    /// The toolbar's tab open: the one the list open is under (from drawer to drawer, the
     /// same), Contacts, or Writings, for a message being written on a page of its own; for a
     /// message opened from a contact's page, the one its thread is under (`contact_message_tab`).
     fn open_tab(&self, cx: &App) -> Tab {

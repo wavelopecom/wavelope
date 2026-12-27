@@ -191,13 +191,14 @@ pub struct Theme {
     /// fifths of the way there from the page.
     pub compose_band: Hsla,
     /// The drawers along the bottom of the page (`root/drawers.rs`): their colors are on how many
-    /// each holds, a circle, Sort through's yellow, Get back to's red (and Read later's), the
-    /// latest news' blue and New senders' purple; the others' that count (Drafts, Approved,
+    /// each holds, a circle, Sort through's yellow, Get back to's red, the latest news' blue, Read
+    /// later's turquoise and New senders' purple; the others' that count (Drafts, Approved,
     /// Blocked) gray (`drawer_count`, its number `drawer_count_text`). Empty, Sort through, Get
     /// back to and theirs have a green check (`drawer_check`), as the list of one does. Each has
     /// its line under its name too (`Theme::drawer`, `Theme::contacts_drawer`).
     pub sort_through: DrawerColors,
     pub latest_news: DrawerColors,
+    pub read_later: DrawerColors,
     pub new_senders: DrawerColors,
     pub get_back_to: DrawerColors,
     pub drawer_count: Hsla,
@@ -248,9 +249,9 @@ pub struct Theme {
 
 impl Global for Theme {}
 
-/// A drawer's colors (`references/drawers-tabs.html`): its own (yellow, red, blue, purple, or a
-/// gray), on the circle round how many it holds (`front`), and the number in it (`text`); and the
-/// line under its name over its list.
+/// A drawer's colors (`references/drawers-tabs.html`): its own (yellow, red, blue, turquoise,
+/// purple, or a gray), on the circle round how many it holds (`front`), and the number in it
+/// (`text`); and the line under its name over its list.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawerColors {
     pub front: Hsla,
@@ -286,13 +287,14 @@ fn drawer(front: (f32, f32, f32), text: (f32, f32, f32), stroke: (f32, f32, f32)
 
 impl Theme {
     /// A list's own color: the line under its name over it, and its empty drawing's (`empty.rs`).
-    /// The named drawers' is their line's (News's archive gray and Read later red, as the
-    /// inbox's, the latest news blue); the others' their own (`Sections`).
+    /// The named drawers' is their line's (News's archive gray as the inbox's, the
+    /// latest news blue, Read later turquoise); the others' their own (`Sections`).
     pub fn section(&self, mailbox: Mailbox) -> Hsla {
         match mailbox {
             Mailbox::Inbox => self.sort_through.stroke,
             Mailbox::News => self.latest_news.stroke,
-            Mailbox::Later | Mailbox::ReadLater => self.get_back_to.stroke,
+            Mailbox::ReadLater => self.read_later.stroke,
+            Mailbox::Later => self.get_back_to.stroke,
             Mailbox::Archive | Mailbox::NewsArchive => self.gray.stroke,
             Mailbox::Sent => self.sections.sent,
             Mailbox::Drafts => self.sections.drafts,
@@ -303,13 +305,14 @@ impl Theme {
     }
 
     /// The colors of a drawer (`navigation::Tab::drawers`): Sort through's yellow, Get back to's
-    /// red (and Read later the same), the latest news' blue; the others gray, the line under the
+    /// red, the latest news' blue, Read later's turquoise; the others gray, the line under the
     /// archives' names gray too, Sent's and Drafts' their own.
     pub fn drawer(&self, mailbox: Mailbox) -> DrawerColors {
         match mailbox {
             Mailbox::Inbox => self.sort_through,
             Mailbox::News => self.latest_news,
-            Mailbox::Later | Mailbox::ReadLater => self.get_back_to,
+            Mailbox::ReadLater => self.read_later,
+            Mailbox::Later => self.get_back_to,
             Mailbox::Sent => self.plain_drawer(self.sections.sent),
             Mailbox::Drafts => self.plain_drawer(self.sections.drafts),
             Mailbox::Archive
@@ -422,6 +425,12 @@ impl Theme {
                 (0.580, 0.150, 245.),
                 (0.990, 0.008, 245.),
                 (0.580, 0.150, 245.),
+            ),
+            // The count deeper than the line, for its number to be read on it.
+            read_later: drawer(
+                (0.600, 0.107, 192.),
+                (0.990, 0.008, 192.),
+                (0.700, 0.125, 192.),
             ),
             new_senders: drawer(
                 (0.560, 0.190, 305.),
@@ -554,6 +563,11 @@ impl Theme {
                 (0.560, 0.120, 243.),
                 (0.975, 0.008, 243.),
                 (0.690, 0.125, 243.),
+            ),
+            read_later: drawer(
+                (0.540, 0.090, 192.),
+                (0.975, 0.008, 192.),
+                (0.740, 0.115, 192.),
             ),
             new_senders: drawer(
                 (0.560, 0.150, 305.),
@@ -871,18 +885,13 @@ mod tests {
                     assert!(!colors[..index].contains(color), "{:?}", lists[index]);
                 }
             }
-            // The named drawers' lines are theirs; News's are the inbox's, but the latest news'.
+            // The named drawers' lines are theirs; News's archive's is the inbox's.
             for mailbox in [Mailbox::Later, Mailbox::ReadLater, Mailbox::News] {
                 assert_eq!(theme.section(mailbox), theme.drawer(mailbox).stroke);
             }
-            let pairs = [
-                (Mailbox::NewsArchive, Mailbox::Archive),
-                (Mailbox::ReadLater, Mailbox::Later),
-            ];
-            for (news, inbox) in pairs {
-                assert_eq!(theme.drawer(news), theme.drawer(inbox), "{news:?}");
-                assert_eq!(theme.section(news), theme.section(inbox), "{news:?}");
-            }
+            let (news, inbox) = (Mailbox::NewsArchive, Mailbox::Archive);
+            assert_eq!(theme.drawer(news), theme.drawer(inbox));
+            assert_eq!(theme.section(news), theme.section(inbox));
             // Writings' drawers, and Contacts' Approved and Blocked, have no color of their
             // own: their counts gray, the line under each name its own. Drafts' is charcoal in
             // the light. New senders is purple, its count and its line.
@@ -942,13 +951,14 @@ mod tests {
     #[test]
     fn the_drawers_colors_are_on_their_counts_gray_without_their_own_the_check_green() {
         for theme in [Theme::light(ThemeMode::Light), Theme::dark(ThemeMode::Dark)] {
-            // Sort through's yellow, Get back to's red and Read later the same, the latest news'
-            // blue.
+            // Sort through's yellow, Get back to's red, the latest news' blue, Read later's
+            // turquoise.
             let yellow = theme.drawer(Mailbox::Inbox);
             let red = theme.drawer(Mailbox::Later);
             let blue = theme.drawer(Mailbox::News).front.h * 360.;
             assert!((195. ..225.).contains(&blue), "blue: {blue}");
-            assert_eq!(theme.drawer(Mailbox::ReadLater).front, red.front);
+            let turquoise = theme.drawer(Mailbox::ReadLater).front.h * 360.;
+            assert!((165. ..190.).contains(&turquoise), "{turquoise}");
             assert!(yellow.front.s > 0.3 && red.front.s > 0.3);
             // The archives, Spam, Blocked and the Trash, a gray count if any; the line under the
             // archives' names stays gray.

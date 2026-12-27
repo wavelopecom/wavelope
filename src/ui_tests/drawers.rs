@@ -1,7 +1,7 @@
 //! Going from mailbox to mailbox by keys: Tab and ⇧Tab through the inbox's drawers (and Writings',
 //! Sent, Drafts and the Trash, an empty Drafts saying 0), ⇧ and a drawer's key, among the section's
-//! drawers only (Blocked, Spam and the Trash News's as well, the Trash Writings' too: no tab open
-//! in them, the drawers still those of the one they're opened from), ⌥Tab and ⇧⌥Tab through the
+//! drawers only (Blocked, Spam and the Trash News's as well, the Trash Writings' too, each under
+//! the tab it's opened from), ⌥Tab and ⇧⌥Tab through the
 //! toolbar's tabs (the Inbox, Writings, News, Contacts), and the digits. Escape goes up to the
 //! Inbox's Sort through from any other list or Contacts' index, and no higher. (That macOS's text
 //! system lets ⇧⌥Tab through, `keys::let_shift_option_tab_through`, is the VM's to check.)
@@ -158,7 +158,7 @@ pub fn run(ui: &mut Ui) -> Checked {
 
     ui.step(
         "The Trash is Writings' too: t on Sent sends the envelope into it on the page, and ⇧T \
-         opens it, Writings' drawers still along the bottom, no tab open",
+         opens it there, Writings still the tab open",
     );
     let ms = Duration::from_millis;
     ui.key_logs("@", "⇧2: Sent", "showed tab sent")?;
@@ -184,14 +184,18 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("no drawer comes up: the Trash's is on the page", !came)?;
     ui.key_logs("shift-t", "⇧T opens the Trash", "showed tab trash")?;
     ui.equals("its drawer pulled out", ui.pulled_out().as_str(), "trash")?;
-    let none = ui.log_since("open tab: none");
-    ui.check("no tab open", none)?;
+    let left = ui.log_since("open tab: ");
+    ui.check("Writings still the tab open", !left)?;
     ui.wait(ms(700));
     ui.shot("writings-trash");
     ui.key_logs("tab", "Tab from it: around to Sent", "showed tab sent")?;
     ui.key_logs("shift-tab", "⇧Tab: the Trash again", "showed tab trash")?;
     ui.key_logs("alt-tab", "⌥Tab: News, after Writings", "showed tab news")?;
-    ui.key_logs("cmd-[", "⌘[ goes back to Writings' Trash", "open tab: none")?;
+    ui.key_logs(
+        "cmd-[",
+        "⌘[ goes back to Writings' Trash",
+        "open tab: writings",
+    )?;
     ui.equals("its drawer pulled out", ui.pulled_out().as_str(), "trash")?;
     ui.key_logs(
         "cmd-z",
@@ -201,11 +205,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(1_400));
     let place = ui.mailbox_of(sent);
     ui.equals("back in Sent", place.as_str(), "sent")?;
-    ui.key_logs("shift-s", "⇧S: Sent, Writings' still", "open tab: writings")?;
+    ui.key_logs("shift-s", "⇧S: Sent, Writings' still", "showed tab sent")?;
 
     ui.step(
-        "Blocked, Spam and the Trash are News's too: ⇧E ⇧X ⇧T open them, News's drawers still \
-         along the bottom, no tab open, nor on a message's page from one; from the Inbox, its",
+        "Blocked, Spam and the Trash are News's too: ⇧E ⇧X ⇧T open them with News still open, \
+         a message's page from one under it too; from the Inbox, they're the Inbox's",
     );
     ui.key_logs("#", "⇧3: News", "showed tab news")?;
     for (keys, code) in [
@@ -219,11 +223,11 @@ pub fn run(ui: &mut Ui) -> Checked {
             &format!("showed tab {code}"),
         )?;
         ui.equals("its drawer pulled out", ui.pulled_out().as_str(), code)?;
+        let left = ui.log_since("open tab: ");
+        ui.check("News still the tab open", !left)?;
         ui.key_logs("shift-s", "⇧S from it: the latest news", "showed tab news")?;
-        let open = ui.log_since("open tab: news");
-        ui.check("News open again", open)?;
     }
-    ui.key_logs("shift-x", "⇧X: Spam", "open tab: none")?;
+    ui.key_logs("shift-x", "⇧X: Spam", "showed tab junk")?;
     ui.wait(ms(700));
     ui.shot("news-spam");
     ui.log_mark();
@@ -233,9 +237,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("Spam pulled out over it", ui.pulled_out().as_str(), "junk")?;
     ui.key("escape");
     let left = ui.log_since("open tab: ");
-    ui.check("no tab open all along", !left)?;
+    ui.check("News the tab open all along", !left)?;
     ui.key_logs("!", "⇧1: the Inbox", "open tab: inbox")?;
     ui.key_logs("shift-x", "⇧X there shows Spam", "showed tab junk")?;
+    let left = ui.log_since("open tab: ");
+    ui.check("under the Inbox", !left)?;
     ui.key_logs("shift-s", "⇧S from it: Sort through", "showed tab inbox")?;
 
     ui.step(
