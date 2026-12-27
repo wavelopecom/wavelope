@@ -12,7 +12,6 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] HEY's vCard export has 156 people with no mail in the mbox. They could be made contacts, but approved they'd be Fastmail cards.
 - [ ] Phase 8.3, company logos for approved contacts, is planned in [doc/contact-logos.md](doc/contact-logos.md) and left for later. Decided: BIMI only, no Gravatar.
 - [ ] IMAP, SMTP and several accounts are planned in [doc/imap.md](doc/imap.md). Four decisions at its end are the operator's, and its first phase needs a Gmail account to ask.
-- [ ] Dots beside the toolbar's tabs (TASK.md, Top menu badges/dots) are drawn in `references/tab-dots.html`: Beside, Raised or Stacked is the operator's to pick. Building them is for a new branch. Decided after the brief: Inbox's yellow one is on while anything is in Sort through, read or not, and News has a second one, turquoise, while anything is in Read later. The line under Latest news is blue already.
 
 ### Sync and Fastmail
 
@@ -76,6 +75,15 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Another project's copy of the e2e kit may not have the `log_since` fix (94ae2f9): vendor it there with the skill's `bin/vendor`, then run its suite.
 
 ## Done
+
+### 2026-12-27 — Dots beside the toolbar's tabs (`tab-dots`, merged)
+
+- [x] Inbox has a yellow dot while anything is in Sort through and a red one while anything is in Get back to. News has a turquoise one while anything is in Read later, and a blue one for an unread issue that came since Latest news was last open for 3 seconds. Which are on is the core's (`store/dots.rs`), drawing them `root/dots.rs`.
+- Decisions, after the brief: yellow goes by anything in Sort through, not only unread mail, and Read later has a dot too.
+- Decisions, defaults from `references/tab-dots.html`: Beside, on the name's line, the tab growing by them. Only the Latest news list counts as opening News, with the window in front. The dots have the colors of the lines under the drawers' names.
+- What's been seen in the news is kept as the last message's id, in this Mac's settings: another Mac has its own. After the update the blue dot is on until Latest news has been open once, if anything there is unread.
+- The line under Latest news was blue already.
+- [x] Checks: 641 Rust tests; 2,600 off screen; VM core and `toolbar` 258, 0 failed.
 
 ### 2026-12-27 — Empty screens' drawings drawn by hand (`centered-empty-screens`, merged)
 
