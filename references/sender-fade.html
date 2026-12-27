@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wavelope: a new sender's thread, faded in from the top</title>
+<!--
+  A new sender's thread, and one in Blocked or Spam, without the band (email_view/band.rs). The
+  operator's ask:
+
+  - Purple fades in from the top of the window, behind the toolbar.
+  - Under the subject, a plain line, "New sender > address", with no icon.
+  - Under that, the two buttons, Approve and Block.
+  - Blocked and Spam in a similar style. They keep the colors and buttons they have today: Blocked is
+    gray with Approve alone, Spam is red with Not spam alone.
+
+  The fade belongs to the window: it stays as the page scrolls, so a thread scrolled down still says
+  what it is. It's a straight line between two colors, which gpui's linear_gradient draws as it is.
+  The band's note ("Nothing remote loads from their mail until you approve them.") is gone.
+  "Wrote in", for a message held out of its thread, is a second line.
+
+  What's real: theme.rs's colors, sizes in points (the interface's x 1.05), the window 1280 x 900,
+  the toolbar 56, the column 880, the subject on its way into the toolbar. New here: the three fades'
+  colors and the words' on them (`fade`, `line-tone` in THEMES). Made up: the mail.
+
+  Keys: 1 2 3 (New sender, Blocked, Spam), N now or new, D dark, L long, W wrote in, Q approves (and
+  again, back), Space scrolls. In the link too, for pictures: #case=spam&theme=dark&style=now&long=1
+  &wrote=1&strength=100&reach=340&at=200.
+-->
+<style>
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.900 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.450 0 0); --card: oklch(0.995 0 0); --line: oklch(0.800 0 0);
+    font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  }
+  body.dark { color-scheme: dark; --bg: oklch(0.140 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.660 0 0); --card: oklch(0.200 0 0); --line: oklch(0.320 0 0); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; justify-content: center; gap: 10px 18px; flex-wrap: wrap; padding: 14px 24px; font-size: 12.5px; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--card); }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; padding: 5px 11px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .segmented button:disabled { opacity: 0.35; cursor: default; }
+  header label { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
+  header label.off { opacity: 0.35; }
+  header input { width: 110px; }
+  header output { min-width: 34px; font-variant-numeric: tabular-nums; color: var(--ink); }
+  #stage { width: min(1280px, 100% - 48px); margin: 4px auto 0; }
+  #caption { width: min(1280px, 100% - 48px); margin: 16px auto 40px; font-size: 13px; line-height: 1.55; color: var(--muted); }
+
+  /* The window */
+  .win {
+    position: relative; width: 1280px; height: 900px; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
+    background: var(--background); color: var(--text); font-family: 'Wavelope Sans', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28);
+  }
+  .fade { position: absolute; left: 0; right: 0; top: 0; background: linear-gradient(in oklab, var(--fade), var(--background)); transition: opacity 260ms ease-out; }
+  .bar { position: absolute; left: 0; right: 0; top: 0; height: 56px; z-index: 3; display: flex; align-items: center; justify-content: center; color: var(--heading); }
+  .lights { position: absolute; left: 20px; top: 22px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; }
+  .back { position: absolute; left: 88px; display: flex; align-items: center; gap: 2px; font-size: 16.8px; font-weight: 500; }
+  .back svg { width: 21px; height: 21px; }
+  .tabs { display: flex; gap: 7px; }
+  .tab { height: 33.6px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; font-size: 16.8px; font-weight: 600; }
+  .open { background: var(--button); color: var(--text); box-shadow: var(--pill-sh); }
+  .icons { position: absolute; right: 12px; display: flex; gap: 4px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .icons svg { width: 19px; height: 19px; }
+
+  /* What's under the toolbar and the drawers fades out itself: no strip of the page's color is
+     painted over the fade. */
+  .scroll {
+    position: absolute; left: 0; right: 0; top: 56px; bottom: 56px; overflow-y: auto; scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 22px), transparent);
+    mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 22px), transparent);
+  }
+  .scroll::-webkit-scrollbar { display: none; }
+  .col { width: 880px; margin: 0 auto; padding: 21px 0 90px; }
+  .title { margin: 0; text-align: center; font-size: 31.5px; line-height: 39.9px; font-weight: 700; text-wrap: balance; }
+  .title.small { position: absolute; z-index: 4; left: 50%; top: 28px; max-width: 800px; transform: translate(-50%, -50%); font-size: 16.8px; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+
+  /* The new style: a line and the buttons, on the fade */
+  .sender { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 260ms ease-out, opacity 160ms ease-out; }
+  .sender > div { min-height: 0; padding-top: 7px; display: flex; flex-direction: column; align-items: center; }
+  .sender .line { margin: 0; max-width: 100%; text-align: center; font-size: 16.8px; line-height: 24px; overflow-wrap: anywhere; }
+  .sender .line b { font-weight: 600; color: var(--line-tone); }
+  .sender .line i { font-style: normal; margin: 0 5px; color: var(--line-tone); }
+  .wrote { margin: 2px 0 0; font-size: 14.7px; line-height: 21px; color: var(--heading); text-align: center; }
+  .wrote u { color: var(--text); text-underline-offset: 2px; }
+  .buttons { display: flex; gap: 8px; margin-top: 14px; }
+  .gone .sender { grid-template-rows: 0fr; opacity: 0; }
+  .gone .sender > div { overflow: hidden; }
+  .gone .fade { opacity: 0 !important; }
+  .btn { height: 35.7px; padding: 0 7px 0 17px; display: inline-flex; align-items: center; gap: 9px; border: 0; border-radius: 999px; background: var(--button); color: var(--text); box-shadow: var(--pill-sh); font: 500 15.75px/21px 'Wavelope Sans', sans-serif; cursor: pointer; }
+  .btn:hover { background: var(--button-hover); }
+  .btn:active { background: var(--button-pressed); box-shadow: 0 0 0 0.5px var(--border); }
+  .btn kbd { min-width: 22px; height: 22px; padding: 0 5px; display: grid; place-items: center; border-radius: 6px; border: 1px solid var(--border); color: var(--secondary); font: 600 12.6px/1 'Wavelope Sans', sans-serif; }
+  .btn.danger { color: var(--danger); }
+  .btn.danger kbd { color: var(--danger); border-color: var(--danger-ring); }
+
+  /* Now: the band */
+  .band { margin-top: 20px; min-height: 74px; padding: 14px 16px 14px 18px; border-radius: 12px; display: flex; align-items: center; gap: 14px; background: var(--band); box-shadow: inset 0 0 0 1px var(--band-line); }
+  .band > svg { flex: none; width: 23px; height: 23px; color: var(--tone); }
+  .band .what { flex: 1; min-width: 0; font-size: 14.7px; line-height: 21px; color: var(--secondary); }
+  .band .what div { font-size: 16.8px; line-height: 23px; overflow-wrap: anywhere; }
+  .band .what b { font-weight: 600; color: var(--tone); }
+  .band .what a { color: var(--link); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+  .band .buttons { margin: 0; flex: none; }
+  .gone .band { display: none; }
+
+  .message { position: relative; margin-top: 24px; }
+  .who { position: absolute; top: 11px; right: calc(100% + 20px); width: 130px; text-align: right; font-size: 16.8px; line-height: 22px; font-weight: 600; }
+  .who svg { display: block; width: 52px; height: 52px; margin: 0 0 10px auto; border-radius: 50%; }
+  .who span { display: block; margin-top: 2px; font-size: 14.7px; font-weight: 400; color: var(--secondary); }
+  .sheet { min-height: 860px; padding: 24px 44px 40px; background: var(--sheet); box-shadow: var(--sheet-sh); font-size: 20px; line-height: 31px; }
+  .sheet p { margin: 0 0 16px; }
+  .memo { display: flex; align-items: center; gap: 25px; height: 25px; margin-bottom: 41px; position: relative; font-size: 16.8px; font-weight: 600; }
+  .memo span { font-size: 14.7px; font-weight: 400; color: var(--secondary); }
+  .memo::after { content: ""; position: absolute; left: 0; right: 0; bottom: -17px; height: 1px; background: linear-gradient(90deg, transparent, var(--border) 15%, var(--border) 85%, transparent); }
+
+  .drawers { position: absolute; left: 0; right: 0; bottom: 0; height: 56px; display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--heading); }
+  .drawers .right { position: absolute; right: 12px; display: flex; gap: 4px; }
+  .dw { height: 33.6px; padding: 0 7px 0 14px; display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; font-size: 16.8px; font-weight: 600; }
+  .dw svg { width: 19px; height: 19px; }
+  .right .dw { padding-left: 11px; }
+  .dw em { min-width: 22px; height: 22px; display: grid; place-items: center; border-radius: 999px; font: 700 12.3px/1 'Wavelope Sans', sans-serif; }
+  .dw kbd { min-width: 20px; height: 20px; display: grid; place-items: center; border-radius: 5px; font: 600 11.55px/1 'Wavelope Sans', sans-serif; border: 1px solid color-mix(in oklab, currentColor 35%, transparent); background: color-mix(in oklab, currentColor 6%, transparent); }
+  @media (prefers-reduced-motion: reduce) { .fade, .sender { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="segmented" data-key="case"><button value="new">New sender</button><button value="blocked">Blocked</button><button value="spam">Spam</button></div>
+  <div class="segmented" data-key="style"><button value="fade">Fade</button><button value="now">Now</button></div>
+  <div class="segmented" data-key="theme"><button value="light">Light</button><button value="dark">Dark</button></div>
+  <div class="segmented"><button id="long">Long subject and address</button><button id="wrote">Wrote in a thread</button></div>
+  <label class="tune">Strength <input type="range" id="strength" min="20" max="160" step="5"><output></output></label>
+  <label class="tune">Reach <input type="range" id="reach" min="120" max="900" step="10"><output></output></label>
+</header>
+<div id="stage"></div>
+<p id="caption"></p>
+<script>
+const ICONS = {
+  left: '<path d="m15 18-6-6 6-6"/>',
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  person: '<circle cx="10" cy="8" r="5"/><path d="M2 21a8 8 0 0 1 10.434-7.62"/><circle cx="18" cy="18" r="3"/><path d="m22 22-1.9-1.9"/>',
+};
+const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+
+// theme.rs, and for each case: its color (`tone`), its band today, the fade's color at the top, and the
+// line's first words on it (darker than `tone` in light, to read on the fade).
+const THEMES = {
+  light: {
+    background: 'oklch(0.973 0.008 88)', sheet: 'oklch(0.996 0.002 88)', text: 'oklch(0.250 0.011 78)', heading: 'oklch(0.440 0.011 78)',
+    secondary: 'oklch(0.520 0.011 78)', border: 'oklch(0.875 0.014 88)', link: 'oklch(0.455 0.155 264)',
+    button: 'oklch(0.996 0.002 88)', 'button-hover': 'oklch(1 0 0)', 'button-pressed': 'oklch(0.925 0.014 88)',
+    danger: 'oklch(0.560 0.190 25)', 'danger-ring': 'oklch(0.700 0.140 25)', shadow: ['0.300 0.040 88', 0.11],
+    cases: {
+      new: { tone: 'oklch(0.540 0.200 305)', band: 'oklch(0.955 0.035 305)', 'band-line': 'oklch(0.760 0.120 305)', fade: 'oklch(0.850 0.095 305)', 'line-tone': 'oklch(0.470 0.200 305)' },
+      blocked: { tone: 'oklch(0.520 0.011 78)', band: 'oklch(0.945 0.012 88)', 'band-line': 'transparent', fade: 'oklch(0.830 0.012 78)', 'line-tone': 'oklch(0.440 0.011 78)' },
+      spam: { tone: 'oklch(0.560 0.190 25)', band: 'oklch(0.955 0.025 25)', 'band-line': 'oklch(0.780 0.100 25)', fade: 'oklch(0.850 0.085 25)', 'line-tone': 'oklch(0.490 0.180 25)' },
+    },
+  },
+  dark: {
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', text: 'oklch(0.880 0.010 85)', heading: 'oklch(0.770 0.010 80)',
+    secondary: 'oklch(0.705 0.011 75)', border: 'oklch(0.355 0.007 70)', link: 'oklch(0.800 0.090 262)',
+    button: 'oklch(0.290 0.008 70)', 'button-hover': 'oklch(0.315 0.008 70)', 'button-pressed': 'oklch(0.300 0.007 70)',
+    danger: 'oklch(0.720 0.165 25)', 'danger-ring': 'oklch(0.560 0.140 25)', shadow: ['0 0 0', 0.45],
+    cases: {
+      new: { tone: 'oklch(0.740 0.150 305)', band: 'oklch(0.300 0.060 305)', 'band-line': 'oklch(0.440 0.110 305)', fade: 'oklch(0.370 0.120 305)', 'line-tone': 'oklch(0.740 0.150 305)' },
+      blocked: { tone: 'oklch(0.705 0.011 75)', band: 'oklch(0.265 0.006 70)', 'band-line': 'transparent', fade: 'oklch(0.370 0.008 75)', 'line-tone': 'oklch(0.770 0.010 80)' },
+      spam: { tone: 'oklch(0.720 0.165 25)', band: 'oklch(0.300 0.050 25)', 'band-line': 'oklch(0.450 0.110 25)', fade: 'oklch(0.360 0.095 25)', 'line-tone': 'oklch(0.720 0.165 25)' },
+    },
+  },
+};
+const PILL_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 6, 0], [0.4, 3, 16, -2]];
+const SHEET_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 6, 0], [0.5, 8, 48, -4], [0.35, 24, 96, -12]];
+const shadow = (layers, [color, alpha]) => layers.map(([a, y, blur, spread]) => `0 ${y}px ${blur}px ${spread}px oklch(${color} / ${(a * alpha).toFixed(3)})`).join(', ');
+
+const APPROVE = ['Approve', 'Q'], BLOCK = ['Block', 'E', 'danger'], NOT_SPAM = ['Not spam', 'Q'];
+const CASES = {
+  new: {
+    what: 'New sender', symbol: 'person', back: 'Inbox', buttons: [APPROVE, BLOCK], note: 'Nothing remote loads from their mail until you approve them.',
+    name: 'Emma from TalentHub', when: '9 hours ago', email: 'emma@talenthub.example', coat: ['#8fc3a4', '#3f8f8c', '#3f4a6b'],
+    subject: '5 Rust roles that match your profile', text: ['Hi there!', 'We found 5 new Rust roles that match your profile, three of them remote and two in Vienna.', 'Click through to see the salaries, or reply with what you’re looking for and I’ll narrow it down.', 'Emma'],
+  },
+  blocked: {
+    what: 'Blocked', symbol: 'ban', back: 'Blocked', buttons: [APPROVE], note: 'Nothing remote loads from their mail: they’re blocked.',
+    name: 'Kevin from GrowthLoop', when: '20 hours ago', email: 'kevin@growthloop.example', coat: ['#8dc0de', '#5a80bd', '#544a26'],
+    subject: 'Quick question about your signups', text: ['Hi,', 'I came across your project and had to ask: who handles your growth? We help indie apps triple their signups in 90 days, or you don’t pay.', 'Worth a 15-minute call this week?', 'Kevin'],
+  },
+  spam: {
+    what: 'Spam', symbol: 'shield', back: 'Spam', buttons: [NOT_SPAM], note: 'Nothing remote loads from mail in Spam.',
+    name: 'Parcel Desk', when: 'Yesterday', email: 'notice@parcel-desk.example', coat: ['#e0b08c', '#b0653f', '#4b3a35'],
+    subject: 'Your parcel is waiting for a small fee', text: ['Dear customer,', 'Your parcel couldn’t be delivered. Pay the remaining customs fee of 1.99 within 24 hours, or it goes back to the sender.', 'You can pay by card through the link below.', 'Parcel Desk'],
+  },
+};
+const LONG = {
+  subject: ' and a few more things we thought you’d want to hear about before the end of the year',
+  email: (email) => email.replace('@', '.notifications+weekly-digest-2026@mailer.eu-central.campaigns.'),
+};
+
+const state = { case: 'new', style: 'fade', theme: 'light', long: 0, wrote: 0, strength: 100, reach: 340 };
+let gone = false, at = 0;
+for (const [key, value] of new URLSearchParams(location.hash.slice(1))) {
+  if (key === 'at') at = +value;
+  else if (key === 'case' ? value in CASES : key === 'theme' ? value in THEMES : key === 'style' ? ['fade', 'now'].includes(value) : key in state && value !== '' && isFinite(value)) {
+    state[key] = typeof state[key] === 'number' ? +value : value;
+  }
+}
+
+const $ = (query) => document.querySelector(query);
+function render() {
+  const c = CASES[state.case], t = THEMES[state.theme], now = state.style === 'now';
+  const subject = c.subject + (state.long ? LONG.subject : ''), email = state.long ? LONG.email(c.email) : c.email;
+  // Only a blocked sender's or a spammer's message is held out of the thread it was written in.
+  const wrote = state.wrote && state.case !== 'new' ? 'Wrote in <u>Saturday in the Tatras</u>' : '';
+  const buttons = `<div class="buttons">${c.buttons.map(([name, key, kind = '']) => `<button class="btn ${kind}" data-act="${key}">${name}<kbd>${key}</kbd></button>`).join('')}</div>`;
+  const sender = now
+    ? `<div class="band">${icon(c.symbol)}<div class="what"><div><b>${c.what}</b> &nbsp;·&nbsp; <a>${email}</a></div>${c.note}${wrote && `<br>${wrote}`}</div>${buttons}</div>`
+    : `<div class="sender"><div><p class="line"><b>${c.what}</b><i>&gt;</i>${email}</p>${wrote && `<p class="wrote">${wrote}</p>`}${buttons}</div></div>`;
+  const drawer = (name, key, open, count = '') => `<span class="dw ${open ? 'open' : ''}">${name}${count}<kbd>${key}</kbd></span>`;
+  $('#stage').innerHTML = `<div class="win ${gone ? 'gone' : ''}">
+    ${now ? '' : '<div class="fade"></div>'}
+    <div class="scroll"><div class="col"><h1 class="title">${subject}</h1>${sender}
+      <div class="message"><div class="who"><svg viewBox="0 0 52 52"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="${c.coat[0]}"/><stop offset="1" stop-color="${c.coat[1]}"/></linearGradient></defs><path fill="url(#g)" d="M0 0h52v52H0z"/><circle cx="26" cy="20" r="9" fill="#ecd9cb"/><ellipse cx="26" cy="50" rx="23" ry="18" fill="${c.coat[2]}"/></svg>${c.name}<span>${c.when}</span></div>
+        <div class="sheet"><div class="memo"><span>To</span>you</div>${c.text.map(p => `<p>${p}</p>`).join('')}</div></div></div></div>
+    <div class="title small" aria-hidden="true">${subject}</div>
+    <div class="bar"><div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div><span class="back">${icon('left')}${c.back}</span>
+      <div class="tabs"><span class="tab open">Inbox</span><span class="tab">Writings</span><span class="tab">News</span><span class="tab">Contacts</span></div>
+      <div class="icons"><span>${icon('search')}</span><span>${icon('pen')}</span><span>${icon('more')}</span></div></div>
+    <div class="drawers">${drawer('Archive', 'A')}${drawer('Sort through', 'S', state.case === 'new', '<em style="background:oklch(0.880 0.155 93);color:oklch(0.360 0.080 75)">10</em>')}${drawer('Get back to', 'D', false, '<em style="background:oklch(0.635 0.195 27);color:#fff">1</em>')}
+      <div class="right">${drawer(icon('ban'), 'E', state.case === 'blocked')}${drawer(icon('shield'), 'X', state.case === 'spam')}${drawer(icon('trash'), 'T')}</div></div>
+  </div>`;
+  const win = $('.win'), { cases, shadow: dark, ...colors } = t;
+  for (const [name, value] of Object.entries({ ...colors, ...cases[state.case] })) win.style.setProperty(`--${name}`, value);
+  win.style.setProperty('--pill-sh', shadow(PILL_SHADOW, dark));
+  win.style.setProperty('--sheet-sh', shadow(SHEET_SHADOW, dark));
+  win.querySelectorAll('[data-act="Q"]').forEach(b => { b.onclick = answer; });
+  $('.scroll').onscroll = place;
+  $('.scroll').scrollTop = at;
+
+  document.body.classList.toggle('dark', state.theme === 'dark');
+  document.querySelectorAll('.segmented[data-key] button').forEach(b => b.classList.toggle('on', state[b.parentNode.dataset.key] === b.value));
+  $('#long').classList.toggle('on', !!state.long);
+  $('#wrote').classList.toggle('on', !!wrote);
+  $('#wrote').disabled = state.case === 'new';
+  document.querySelectorAll('.tune').forEach(l => l.classList.toggle('off', now));
+  $('#caption').textContent = now ? 'Now: the band under the subject, as the app draws it today.'
+    : `The fade stays at the top of the window as the page scrolls. ${c.buttons[0][0]} (Q) takes the fade, the line and the buttons away; Q again brings them back.`;
+  tune(); fit(); place();
+}
+// Over 100 the color itself gets stronger: the page's color taken out of it.
+function tune() {
+  const fade = $('.fade');
+  for (const key of ['strength', 'reach']) {
+    $(`#${key}`).value = state[key];
+    $(`#${key}`).nextElementSibling.value = key === 'strength' ? `${state[key]}%` : state[key];
+  }
+  if (!fade) return;
+  fade.style.height = `${state.reach}px`;
+  fade.style.opacity = Math.min(1, state.strength / 100);
+  const [l, c, h] = THEMES[state.theme].cases[state.case].fade.match(/[\d.]+/g).map(Number), more = Math.max(1, state.strength / 100);
+  const page = parseFloat(THEMES[state.theme].background.match(/[\d.]+/)[0]);
+  $('.win').style.setProperty('--fade', `oklch(${(page + (l - page) * more).toFixed(3)} ${(c * more).toFixed(3)} ${h})`);
+}
+// The subject on its way into the toolbar, in the tabs' place (email_view/subject.rs).
+function place() {
+  const scroll = $('.scroll'), title = $('h1.title'), small = $('.title.small');
+  at = scroll.scrollTop;
+  const p = Math.max(0, Math.min(1, at / (title.offsetHeight + 21)));
+  title.style.opacity = 1 - Math.max(0, (p - 0.5) / 0.4);
+  small.style.opacity = Math.max(0, (p - 0.7) / 0.3);
+  $('.tabs').style.opacity = 1 - Math.min(1, p / 0.6);
+}
+function fit() {
+  const scale = Math.min(1, $('#stage').clientWidth / 1280);
+  $('.win').style.transform = `scale(${scale})`;
+  $('#stage').style.height = `${900 * scale}px`;
+}
+function answer() { gone = !gone; $('.win').classList.toggle('gone', gone); }
+function set(change) {
+  if ('case' in change) { gone = false; at = 0; }
+  Object.assign(state, change);
+  history.replaceState(null, '', '#' + new URLSearchParams(state));
+  render();
+}
+
+document.querySelectorAll('.segmented[data-key]').forEach(s => { s.onclick = (e) => { if (e.target.value) set({ [s.dataset.key]: e.target.value }); }; });
+$('#long').onclick = () => set({ long: +!state.long });
+$('#wrote').onclick = () => set({ wrote: +!state.wrote });
+for (const key of ['strength', 'reach']) {
+  $(`#${key}`).oninput = (e) => { state[key] = +e.target.value; tune(); };
+  $(`#${key}`).onchange = () => set({});
+}
+addEventListener('resize', fit);
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const keys = {
+    1: () => set({ case: 'new' }), 2: () => set({ case: 'blocked' }), 3: () => set({ case: 'spam' }),
+    n: () => set({ style: state.style === 'now' ? 'fade' : 'now' }), d: () => set({ theme: state.theme === 'dark' ? 'light' : 'dark' }),
+    l: () => set({ long: +!state.long }), w: () => { if (state.case !== 'new') set({ wrote: +!state.wrote }); }, q: answer,
+    ' ': () => $('.scroll').scrollTo({ top: at > 10 ? 0 : 1e4, behavior: 'smooth' }),
+  };
+  const act = keys[e.key.toLowerCase()];
+  if (act) { e.preventDefault(); act(); }
+});
+render();
+document.fonts.ready.then(() => { fit(); place(); });
+</script>
+</body>
+</html>
