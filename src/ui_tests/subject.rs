@@ -49,7 +49,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("enter", "Return opens it", &format!("opened email {id}"))?;
     ui.wait(Duration::from_millis(300));
     ui.shot("at-rest");
-    asks_at(ui, "backspace", &trash, "the subject", "asked-at-rest")?;
+    asks_at(ui, "t", &trash, "the subject", "asked-at-rest")?;
     let bubble = ui.at("question").expect("the question's place");
     ui.check("the question under it", bubble.1 > 130)?;
 
@@ -77,18 +77,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     // Over its letters: the toolbar's own color.
     let beside = (beside.0, beside.1 - 12);
     let lit = ui.color_at(beside);
-    ui.key("backspace");
+    ui.key("t");
     ui.wait(Duration::from_millis(300));
     let asked = ui.color_at(beside);
     ui.equals("under a question, the toolbar isn't dimmed", asked, lit)?;
     ui.key("escape");
-    asks_at(
-        ui,
-        "backspace",
-        &trash,
-        "the subject",
-        "asked-in-the-toolbar",
-    )?;
+    asks_at(ui, "t", &trash, "the subject", "asked-in-the-toolbar")?;
     let bubble = ui.at("question").expect("the question's place");
     ui.check("the question's in the window's middle", {
         (bubble.0 - middle.0).abs() <= 1
@@ -116,7 +110,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("the open tab's pill is there: {tabs:?}, not {gone:?}"),
         tabs != gone,
     )?;
-    asks_at(ui, "backspace", &trash, "the subject", "asked-over-tabs")?;
+    asks_at(ui, "t", &trash, "the subject", "asked-over-tabs")?;
     ui.mouse_to((30, 400));
     ui.wait(Duration::from_millis(300));
     let again = ui.color_at(pill);
@@ -199,5 +193,5 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("130 down, it is", up)?;
     ui.shot("two-lines-in-the-toolbar");
     let trash = format!("moving email {two_lines} to trash");
-    asks_at(ui, "backspace", &trash, "the subject", "two-lines-asked")
+    asks_at(ui, "t", &trash, "the subject", "two-lines-asked")
 }

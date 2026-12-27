@@ -260,18 +260,18 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("escape");
     on_it(ui, "Escape from the menu")?;
     ui.log_mark();
-    ui.key("backspace");
+    ui.key("t");
     let asked = ui.log_since(&format!("asked about moving email {first} to trash"));
-    ui.check("⌫ asks", asked)?;
+    ui.check("t asks", asked)?;
     ui.wait(ms(300));
     ui.log_mark();
     ui.key("escape");
     let cancelled = ui.log_since(&format!("cancelled moving email {first} to trash"));
     ui.check("Escape: no", cancelled)?;
     on_it(ui, "answered")?;
-    ui.key("backspace enter");
+    ui.key("t enter");
     let mailbox = ui.mailbox_of(first);
-    ui.equals("⌫ and Return: to the Trash", mailbox.as_str(), "trash")?;
+    ui.equals("t and Return: to the Trash", mailbox.as_str(), "trash")?;
     ui.key_logs(
         "j",
         "j goes on to another result, not typed",

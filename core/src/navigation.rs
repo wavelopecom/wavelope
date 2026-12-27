@@ -36,7 +36,7 @@ impl Drawer {
     /// keycap. Along the keyboard's left as the drawers are along the page: `a`, `s`, `d` the
     /// first three of the Inbox's, News's and Contacts', Writings' `s` and `d`; the Inbox's
     /// Blocked `e`, Spam `x` (Contacts' Spammers too) and the Trash `t`. Plain, the Inbox's move a
-    /// message into them (all but the Trash's: ⌫ deletes), and News's a newsletter.
+    /// message into them, and News's a newsletter.
     pub fn key(self) -> char {
         match self {
             Drawer::Mail(Mailbox::Archive | Mailbox::NewsArchive)

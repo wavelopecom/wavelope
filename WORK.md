@@ -6,9 +6,8 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
-- [ ] The drawers' keys and look, a mockup to pick from: `references/drawers-keys.html`. Asked for: small letters in the keycaps, capitals while `⇧` is held; `t` deletes in place of `⌫`; every drawer on the open one's pill, the open one with a darker outline 2 wide and no shadow, perhaps with a triangle on top, or pressed in with no outline; or only the open one on a pill, as the toolbar's tabs are. Open: what the keycaps say where the plain key moves nothing into that drawer (Writings', and Contacts' but for `s`).
 - [ ] The installed app is signed with a certificate now: install a build, choose Always Allow when macOS asks about the token, then install a build from a later commit. It shouldn't ask again.
-- [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui and trying the editor on an iPhone in Rune next. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
+- [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui. Its next step, the editor on an iPhone, is paused with the rest of the iPhone work. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Rune's answers to [#11725](https://github.com/anomalyco/rune/issues/11725) (nested quotes and tables) and [#9625](https://github.com/anomalyco/rune/issues/9625) (where a range of text is drawn): add them to the comparison.
 - [ ] Senders HEY had screened out may be among those the import approved, and so be cards in Fastmail's address book: nothing in the export tells them apart.
 - [ ] HEY's vCard export has 156 people with no mail in the mbox. They could be made contacts, but approved they'd be Fastmail cards.
@@ -73,11 +72,23 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 ### Tests and other projects
 
 - [ ] Not covered: a drop from Finder in the VM (off screen, gpui's own events are used), the Downloads stack's bounce, and going straight from one link onto the next.
-- [ ] iPhone: profile on a device. While a message counts down or the envelope flies, the whole view is built each frame.
 - [ ] The `window_state.rs` in another project, which Wavelope's came from, likely has the two faults fixed here: a move to another display saved under the old one, and macOS's own moves remembered as displays come and go.
 - [ ] Another project's copy of the e2e kit may not have the `log_since` fix (94ae2f9): vendor it there with the skill's `bin/vendor`, then run its suite.
 
 ## Done
+
+### 2026-12-27 — The iPhone proof of concept paused
+
+- Decision: `ios/` is out of the normal development cycle until the operator takes it up again. AGENTS.md says so, and `script/check-core` and CI no longer build the core for an iPhone.
+- Left for then: profile on a device. While a message counts down or the envelope flies, the whole view is built each frame.
+
+### 2026-12-27 — The drawers as the toolbar's tabs, their keys small letters, `t` deletes
+
+- Decisions, from `references/drawers-keys.html`: only the open drawer has a pill, the others are bare and 4 apart, as the tabs. The keycaps have small letters, and capitals while `⇧` is held where it opens drawers (not while typing or under a question).
+- [x] `t` and `⌘T` delete. `⌫`, `⌘⌫` and `⌦` no longer do outside a text field.
+- [x] The drawers were drawn in macOS's font, not the app's: fixed.
+- Small letters are on every drawer, also where the plain key moves nothing into it: Writings' two, and Contacts' but for `s` (`q` and `e` move contacts there).
+- [x] Checks: 634 Rust tests; 2,516 off screen; VM core 250, and `spam`, `contacts`, `search` and `window` 135, 0 failed.
 
 ### 2026-12-26 — The GitHub organization is wavelopecom
 

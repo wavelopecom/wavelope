@@ -262,7 +262,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let homes: Vec<_> = picked.iter().map(|&id| ui.at(&row(id))).collect();
     let apart = |ui: &Ui, n: usize| ui.apart("envelope flying", &format!("envelope {n} flying"));
     ui.key("v j v j j v v");
-    ui.key("backspace");
+    ui.key("t");
     ui.log_mark();
     ui.key("enter");
     for &id in &picked {
@@ -336,7 +336,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     }
 
     ui.step("⌘Z while they're still folding: each row is there once, where it was");
-    ui.key("g v j v j j v v backspace enter");
+    ui.key("g v j v j j v v t enter");
     ui.wait(ms(150));
     ui.key("cmd-z");
     ui.wait(ms(200));

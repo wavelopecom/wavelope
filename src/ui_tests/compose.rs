@@ -4,7 +4,7 @@
 //! the page landing on the drafts' list); going on with the draft, written as rich text (a list,
 //! bold), sent back to Drafts' list; the band's buttons and menus, and the band staying at the
 //! page's bottom while the sheet runs past it, in light and dark; Writings' drawers over the
-//! drafts, ⌫ deleting a draft for good (nothing flies: it goes nowhere) and ⌘Z bringing it back;
+//! drafts, t deleting a draft for good (nothing flies: it goes nowhere) and ⌘Z bringing it back;
 //! a message being written discarded, deleted for good too; my signature a sign-off (—Ja),
 //! shown and sent without `-- `. Bcc, hidden till asked for, shown with ⌥⌘B (`copies` has the
 //! rest). The keyboard switched to the message's language and back, typing through macOS's text
@@ -315,7 +315,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(600));
     ui.shot("new-message-sent");
 
-    ui.step("⌫ deletes a draft for good, not to the Trash: nothing flies; ⌘Z brings it back");
+    ui.step("t deletes a draft for good, not to the Trash: nothing flies; ⌘Z brings it back");
     let draft = ui.selected().expect("a draft selected");
     let mailbox = ui.mailbox_of(draft);
     ui.equals(
@@ -333,10 +333,10 @@ pub fn run(ui: &mut Ui) -> Checked {
         "select count(*) from {MAIL} where mailbox = 'trash'"
     ));
     ui.log_mark();
-    ui.key("backspace");
+    ui.key("t");
     ui.wait(ms(350));
     let asked = ui.log_since(&format!("asked about discarding draft {draft}"));
-    ui.check("⌫ asks first", asked)?;
+    ui.check("t asks first", asked)?;
     ui.shot("discard-in-drafts");
     ui.key("enter");
     ui.wait(ms(350));

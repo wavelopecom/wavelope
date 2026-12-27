@@ -2,15 +2,14 @@
 //!
 //! One key does each thing to a message. Sorting it into a drawer is a key on the left of the
 //! keyboard each, as its drawer shows: `a` the archive, `s` Sort through, `d` Get back to, `e`
-//! Blocked (blocking its sender), `x` Spam, and ⌫ the Trash. In News's drawers, `a`, `s` and `d`
+//! Blocked (blocking its sender), `x` Spam, and `t` the Trash. In News's drawers, `a`, `s` and `d`
 //! sort a newsletter into its archive, the latest news and Read later. ⇧ and a drawer's key
 //! (`Drawer::key`, on it in a keycap) opens it, among the drawers of the section the page is in
-//! (`drawers = CODE` in the main window's key context): ⇧A, ⇧S, ⇧D, ⇧E, ⇧X and ⇧T the Inbox's
-//! (the Trash's is `t`: ⌫ deletes); ⇧S and ⇧D Writings' Sent and Drafts; ⇧A, ⇧S and ⇧D News's;
-//! ⇧A, ⇧S, ⇧D and ⇧X Contacts' Approved, New senders, Blocked and Spammers. Moving an
-//! approved sender's mail to Spam, or blocking them, asks first. `q` approves a
-//! new sender, `w` writes a new message (⌘N anywhere), `⇧N` moves the sender's mail to News,
-//! after asking (and in News, takes them out of it).
+//! (`drawers = CODE` in the main window's key context): ⇧A, ⇧S, ⇧D, ⇧E, ⇧X and ⇧T the Inbox's; ⇧S
+//! and ⇧D Writings' Sent and Drafts; ⇧A, ⇧S and ⇧D News's; ⇧A, ⇧S, ⇧D and ⇧X Contacts' Approved,
+//! New senders, Blocked and Spammers. Moving an approved sender's mail to Spam, or blocking them,
+//! asks first. `q` approves a new sender, `w` writes a new message (⌘N anywhere), `⇧N` moves the
+//! sender's mail to News, after asking (and in News, takes them out of it).
 //!
 //! Plain letters work wherever the keyboard isn't in a text field. In a text field the letters
 //! type, so there the same keys with ⌘ do it (⌘S, ⌘D, …), except where the field uses that
@@ -19,8 +18,7 @@
 //! minimizes, ⌘F searches; nor does `e` (⌘E is monospaced while writing).
 //!
 //! None of the one-key actions are in the menu bar: a menu item shows its first key, and a
-//! plain letter there would take that letter from every text field. ⌫ outside a text field (⌘⌫
-//! too: a text field keeps its own, deleting to the start of the line).
+//! plain letter there would take that letter from every text field.
 //!
 //! While a message is being written (in its `Compose` context), none of them act on the message
 //! open: ⌘S there isn't Sort through, ⌘Z undoes typing, Escape closes what's being written. Nor
@@ -31,8 +29,8 @@ use std::ptr::NonNull;
 
 use block2::RcBlock;
 use gpui::{
-    Action, App, Context, InteractiveElement, KeyBinding, Keystroke, OperatingSystem, Window,
-    actions,
+    Action, App, Context, InteractiveElement, KeyBinding, Keystroke, Modifiers, OperatingSystem,
+    Window, actions,
 };
 use objc2::rc::Retained;
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags, NSEventType};
@@ -241,7 +239,7 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         // ⌘ versions first: the first key bound to an action is the one a menu would show.
         // Sorting, into the drawers along the bottom, left to right: A the archive, S Sort
-        // through, D Get back to, X Spam, E Blocked, ⌫ the Trash.
+        // through, D Get back to, X Spam, E Blocked, T the Trash.
         KeyBinding::new("cmd-a", Archive, any),
         KeyBinding::new("a", Archive, plain),
         KeyBinding::new("cmd-s", SortThrough, any),
@@ -252,9 +250,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("x", Spam, plain),
         // No ⌘E: in a text field, that's monospaced.
         KeyBinding::new("e", Block, plain),
-        KeyBinding::new("cmd-backspace", Delete, any),
-        KeyBinding::new("backspace", Delete, plain),
-        KeyBinding::new("delete", Delete, plain),
+        KeyBinding::new("cmd-t", Delete, any),
+        KeyBinding::new("t", Delete, plain),
         KeyBinding::new("m", ToggleRead, plain),
         // No ⌘Q: that quits.
         KeyBinding::new("q", ApproveSender, plain),
@@ -382,6 +379,16 @@ fn drawer_bindings() -> Vec<KeyBinding> {
         }
     }
     bindings
+}
+
+/// ⇧ is held, alone, where it and a drawer's key open the drawer (`drawer_bindings`): the drawers
+/// have capitals in their keycaps then. Not while the window's behind another, where letting go
+/// of it goes unseen.
+pub fn opening_drawers(window: &Window) -> bool {
+    window.modifiers() == Modifiers::shift()
+        && (window.is_window_active() || crate::off_screen())
+        && !(window.context_stack().iter())
+            .any(|context| context.contains("TextField") || context.contains("Modal"))
 }
 
 /// A drawer's key with ⇧, as a binding has it (`KeyBinding::new` keeps it for good).

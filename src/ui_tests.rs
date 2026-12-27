@@ -74,9 +74,10 @@ use std::{
 };
 
 use gpui::{
-    Action, AnyWindowHandle, Bounds, ExternalPaths, FileDropEvent, Modifiers, MouseButton,
-    MouseDownEvent, MouseUpEvent, NavigationDirection, ScrollDelta, ScrollEvent, ScrollSource,
-    TouchPhase, VisualTestAppContext, WindowBounds, point, px, size,
+    Action, AnyWindowHandle, Bounds, Capslock, ExternalPaths, FileDropEvent, Modifiers,
+    ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseUpEvent, NavigationDirection,
+    ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, VisualTestAppContext, WindowBounds, point,
+    px, size,
 };
 
 use crate::store::StoreContext as _;
@@ -604,6 +605,16 @@ impl Ui {
         self.key(keys);
         let logged = self.log_since(line);
         self.check(what, logged)
+    }
+
+    /// Holds down `modifiers` alone, or lets go of them (`Modifiers::none()`).
+    pub fn hold(&mut self, modifiers: Modifiers) {
+        let event = ModifiersChangedEvent {
+            modifiers,
+            capslock: Capslock::default(),
+        };
+        self.cx.simulate_event(self.window, event);
+        self.settle();
     }
 
     /// Presses `keys`, which asks first (`asked about ASKED`), then Return: checked that it asks,

@@ -1,12 +1,14 @@
-//! Going from mailbox to mailbox by keys: Tab and ⇧Tab through the inbox's drawers (and
-//! Writings', Sent and Drafts, an empty Drafts saying 0), ⇧ and a drawer's key, among the
-//! section's drawers only, ⌥Tab and ⇧⌥Tab through the toolbar's tabs (the Inbox, Writings, News,
-//! Contacts), and the digits. Escape goes up to the Inbox's Sort through from any other list or
-//! Contacts' index, and no higher.
+//! Going from mailbox to mailbox by keys: Tab and ⇧Tab through the inbox's drawers (and Writings',
+//! Sent and Drafts, an empty Drafts saying 0), ⇧ and a drawer's key, among the section's drawers
+//! only (the letters on them capitals while ⇧ is held), ⌥Tab and ⇧⌥Tab through the toolbar's tabs
+//! (the Inbox, Writings, News, Contacts), and the digits. Escape goes up to the Inbox's Sort
+//! through from any other list or Contacts' index, and no higher.
 //! (That macOS's text system lets ⇧⌥Tab through, `keys::let_shift_option_tab_through`, is the
 //! VM's to check.)
 
 use std::time::Duration;
+
+use gpui::Modifiers;
 
 use super::{Checked, Ui};
 
@@ -48,6 +50,46 @@ pub fn run(ui: &mut Ui) -> Checked {
     let showed = ui.log_since("showed tab");
     ui.check("⇧⌫ opens nothing now: ⇧T is the Trash's", !showed)?;
     ui.key_logs("!", "⇧1 back to the inbox", "showed tab inbox")?;
+
+    ui.step("The drawers' keys are small letters, and capitals while ⇧ is held alone, where it opens them");
+    let capitals = "drawers' keys: capitals";
+    let small = "drawers' keys: small";
+    ui.shot("keys-small");
+    ui.log_mark();
+    ui.hold(Modifiers::shift());
+    let logged = ui.log_since(capitals);
+    ui.check("⇧ held: capitals", logged)?;
+    ui.shot("keys-capitals");
+    ui.log_mark();
+    ui.hold(Modifiers::none());
+    let logged = ui.log_since(small);
+    ui.check("let go of: small again", logged)?;
+    ui.log_mark();
+    ui.hold(Modifiers::command_shift());
+    ui.hold(Modifiers::none());
+    let logged = ui.log_since(capitals);
+    ui.check("with ⌘ too, they stay small", !logged)?;
+    ui.key("/");
+    ui.log_mark();
+    ui.hold(Modifiers::shift());
+    ui.hold(Modifiers::none());
+    let logged = ui.log_since(capitals);
+    ui.check("so they do as ⇧ types a capital in the search", !logged)?;
+    ui.key("escape");
+
+    ui.step("t deletes, and ⌫ and ⌦ no longer do");
+    ui.log_mark();
+    ui.key("backspace delete cmd-backspace");
+    ui.wait(Duration::from_millis(300));
+    let asked = ui.log_since("asked about");
+    ui.check("⌫, ⌦ and ⌘⌫ do nothing on a list", !asked)?;
+    ui.key_logs("cmd-t", "⌘T asks, as t does", "asked about moving email")?;
+    ui.log_mark();
+    ui.hold(Modifiers::shift());
+    ui.hold(Modifiers::none());
+    let logged = ui.log_since(capitals);
+    ui.check("under the question, ⇧ changes no letters", !logged)?;
+    ui.key_logs("escape", "Escape: no", "cancelled moving email")?;
 
     ui.step("⌥Tab and ⇧⌥Tab go from tab to tab of the toolbar's, and around; the digits are the tabs alone");
     ui.key_logs(
@@ -130,8 +172,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step("Drafts empty says 0 (no check: that's Sort through's and Get back to's)");
     let draft = ui.selected().expect("a draft selected");
     ui.key_logs(
-        "backspace enter",
-        "⌫ deletes the only draft",
+        "t enter",
+        "t deletes the only draft",
         &format!("deleted draft {draft} for good"),
     )?;
     let empty = ui.log_since("drawer drafts holds 0");
@@ -158,9 +200,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     let sent = ui.selected().expect("a message selected");
     let home = ui.at("drawer sent").expect("Sent's drawer");
     ui.key_asked(
-        "backspace",
+        "t",
         &format!("moving email {sent} to trash"),
-        "⌫ moves it to the Trash",
+        "t moves it to the Trash",
         &format!("moved email {sent} to trash"),
     )?;
     let flew = ui.log_since(&format!("flew email {sent} to trash"));
@@ -217,9 +259,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(300));
     let sent = ui.selected().expect("a message selected");
     ui.key_asked(
-        "backspace",
+        "t",
         &format!("moving email {sent} to trash"),
-        "⌫ moves it to the Trash again",
+        "t moves it to the Trash again",
         &format!("moved email {sent} to trash"),
     )?;
     ui.wait(ms(560));
@@ -237,9 +279,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("#", "⇧3: News", "showed tab news")?;
     let newsletter = ui.selected().expect("a newsletter selected");
     ui.key_asked(
-        "backspace",
+        "t",
         &format!("moving email {newsletter} to trash"),
-        "⌫ moves a newsletter to the Trash",
+        "t moves a newsletter to the Trash",
         "drawer trash came up",
     )?;
     ui.wait(ms(400));

@@ -381,9 +381,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     let selected = ui.selected();
     ui.equals("it's the first in Sent", selected, Some(second))?;
     ui.key_asked(
-        "backspace",
+        "t",
         &format!("moving email {second} to trash"),
-        "⌫ puts it in the Trash",
+        "t puts it in the Trash",
         &format!("moved email {second} to trash"),
     )?;
     let held = ui.cx.update(|cx| {

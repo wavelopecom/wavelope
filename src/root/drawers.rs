@@ -20,17 +20,17 @@
 //! drawer's list, and on a message's page the one the message is in (a thread's newest message in
 //! one: `EmailView::drawer`), wherever it was opened from (under Writings, Sent, where it was
 //! opened from; in Contacts, the group the index shows, or the contact's on their page). The others
-//! are on a ghost of it (`Theme::drawer_field`, `theme::ghost_pill_shadow`:
-//! `references/drawers-faint-pills.html`, "Ghosts of the open one", tuned, then softer), two fifths
-//! of the way from the page to the pill with two fifths of its shadow, the pill itself under the
-//! mouse, 12 apart. Their own colors are only on how many they hold, a circle with the number in
-//! it: Sort through's yellow and Get back to's red (the latest news and New senders the yellow,
-//! Read later the red), Drafts', Approved's and Blocked's gray (`Theme::drawer`); Sort through, Get
-//! back to, the latest news, Read later and New senders empty, a green check (`Drawer::tally`,
-//! `drawer CODE holds N` as one changes). Spammers say nothing, as Spam's, nor do the archives. On
-//! its right, its key in a keycap (`Drawer::key`): with ⇧, it opens it from a page of its section
-//! (`keys.rs`); plain, the Inbox's (but the Trash's: ⌫ deletes) and News's move a message into it.
-//! A click opens it (Tab and ⇧Tab go from one to the next too).
+//! are bare, as the tabs are and as far apart, with the toolbar's hover under the mouse
+//! (`references/drawers-keys.html`, "As the toolbar's tabs"). Their own colors are only on how many
+//! they hold, a circle with the number in it: Sort through's yellow and Get back to's red (the
+//! latest news and New senders the yellow, Read later the red), Drafts', Approved's and Blocked's
+//! gray (`Theme::drawer`); Sort through, Get back to, the latest news, Read later and New senders
+//! empty, a green check (`Drawer::tally`, `drawer CODE holds N` as one changes). Spammers say
+//! nothing, as Spam's, nor do the archives. On its right, its key in a keycap (`Drawer::key`),
+//! small: plain, the Inbox's and News's move a message into it. While ⇧ is held, a capital: with
+//! it, the key opens the drawer from a page of its section (`keys::opening_drawers`; `drawers'
+//! keys: capitals`, or `small`, as that changes). A click opens it (Tab and ⇧Tab go from one to the
+//! next too).
 //!
 //! They stand on the page's own color along its bottom, the list fading into it over them where
 //! it scrolls under, as it does under the toolbar; it stops there for the mouse but for
@@ -56,6 +56,7 @@ use super::{Anchor, Page, Root};
 use crate::debug_log;
 use crate::flight::{self, ease_in_out, ease_out};
 use crate::format;
+use crate::keys;
 use crate::layout;
 use crate::navigation::{Drawer, Tab, Tally};
 use crate::store::{Contact, Mailbox};
@@ -63,11 +64,11 @@ use crate::theme::{self, Theme, ui_px};
 use crate::ui::{self, icon};
 
 /// The row of drawers: as tall as the toolbar, along the page's bottom, this far in from its
-/// sides (the icons' drawers ending where the toolbar's icons end above), the drawers further
-/// apart than the tabs, each on a pill of its own.
+/// sides (the icons' drawers ending where the toolbar's icons end above), the drawers as far
+/// apart as the tabs.
 const ROW_HEIGHT: f32 = ui::TOOLBAR_HEIGHT;
 const SIDE: f32 = 12.;
-const GAP: f32 = 12.;
+const GAP: f32 = 4.;
 /// How far up from the page's bottom edge the drawers' row reaches.
 pub(super) const ROW_TOP: f32 = ROW_HEIGHT;
 /// Over the row, the page fades in as it does under the toolbar (`theme::toolbar_fade`), over
@@ -83,14 +84,21 @@ const INSIDE_GAP: f32 = 8.;
 /// How many it holds, in a circle this wide (and wider with more digits), and its check empty.
 const COUNT: f32 = 22.;
 const CHECK: f32 = 17.;
-/// A keycap, in the interface's scale: square.
+/// A keycap, in the interface's scale: square, the same with either letter in it. The small
+/// letter's size, and the capital's: apart enough to tell `s` and `x` from theirs.
 const KEYCAP: f32 = 19.;
+const SMALL_LETTER: f32 = 11.4;
+const CAPITAL: f32 = 12.4;
 
-/// What's in a drawer's keycap: its key (`Drawer::key`), as a keyboard has it. With ⇧, it opens the
-/// drawer from a page of its section; plain, the Inbox's (but the Trash's) and News's move a
-/// message into it.
-fn keycap(drawer: Drawer) -> String {
-    drawer.key().to_ascii_uppercase().to_string()
+/// What's in a drawer's keycap: its key (`Drawer::key`), as it's typed. Plain, the Inbox's and
+/// News's move a message into it; while ⇧ is held (`opening`), a capital: it opens the drawer.
+fn keycap(drawer: Drawer, opening: bool) -> char {
+    let key = drawer.key();
+    if opening {
+        key.to_ascii_uppercase()
+    } else {
+        key
+    }
 }
 
 /// What's on a drawer in place of its name (`Drawer::named`): Spam's shield (and Contacts'
@@ -242,6 +250,17 @@ pub(super) fn log_pulled_out(out: Option<Drawer>) {
 }
 
 impl Root {
+    /// Capitals in the drawers' keycaps while ⇧ is held (`keys::opening_drawers`), said as it
+    /// changes.
+    pub(super) fn note_opening_drawers(&mut self, window: &Window) {
+        let opening = keys::opening_drawers(window);
+        if self.opening_drawers != opening {
+            self.opening_drawers = opening;
+            let letters = if opening { "capitals" } else { "small" };
+            debug_log(format_args!("drawers' keys: {letters}"));
+        }
+    }
+
     /// The tab whose drawers are over a list or a message's page here: the Inbox's over the
     /// search's; Contacts' over a contact's page, and over a message opened from it its thread's
     /// tab's (`contact_message_tab`); else the tab it's under.
@@ -491,6 +510,7 @@ impl Root {
             .right_0()
             .bottom_0()
             .h(px(FADE + ROW_HEIGHT))
+            .font_family(theme::SANS)
             // The list scrolls on under it; clicks stop at it.
             .when(id == "drawers", |this| this.block_mouse_except_scroll())
             .bg(fade)
@@ -561,7 +581,13 @@ impl Root {
                     .into_any_element()
             }
         });
-        // Its key, in a keycap: with ⇧, it opens it.
+        // Its key, in a keycap: small, or with ⇧ held, when it opens it, a capital. The small one
+        // is up a little, its middle being lower than a capital's.
+        let (size, up) = if self.opening_drawers {
+            (CAPITAL, 0.)
+        } else {
+            (SMALL_LETTER, 0.5)
+        };
         let keycap = div()
             .flex_none()
             .min_w(ui_px(KEYCAP * s))
@@ -575,9 +601,14 @@ impl Root {
             .border_color(text.opacity(0.30))
             .bg(text.opacity(0.06))
             .text_color(text.opacity(0.80))
-            .text_size(ui_px(11. * s))
+            .text_size(ui_px(size * s))
             .font_weight(gpui::FontWeight::SEMIBOLD)
-            .child(keycap(drawer));
+            .child(
+                div()
+                    .relative()
+                    .top(px(-up * s))
+                    .child(keycap(drawer, self.opening_drawers).to_string()),
+            );
         let named = drawer.named();
         let name = |name: &'static str| div().flex_none().child(name);
         let pill = div()
@@ -589,15 +620,12 @@ impl Root {
             .pl(px(if named { NAME_LEFT } else { ICON_LEFT } * s))
             .pr(px(RIGHT * s))
             .rounded_full()
-            // Open, on the tab's pill; not, on a ghost of it, and on the pill itself under the
-            // mouse.
+            // Open, on the tab's pill; not, bare.
             .map(|this| {
                 if open {
                     this.bg(theme.tab_pill).shadow(theme::pill_shadow(theme))
                 } else {
-                    this.bg(theme.drawer_field)
-                        .shadow(theme::ghost_pill_shadow(theme))
-                        .hover(|this| this.bg(theme.drawer_field_hover))
+                    this.hover(|this| this.bg(theme.toolbar_hover))
                 }
             })
             .text_color(text)
@@ -671,12 +699,17 @@ mod tests {
     }
 
     #[test]
-    fn each_drawer_shows_its_key_in_a_keycap() {
-        let caps = |tab: Tab| tab.drawer_row().into_iter().map(keycap).collect::<Vec<_>>();
-        assert_eq!(caps(Tab::Inbox), ["A", "S", "D", "E", "X", "T"]);
-        assert_eq!(caps(Tab::Writings), ["S", "D"]);
-        assert_eq!(caps(Tab::News), ["A", "S", "D"]);
-        assert_eq!(caps(Tab::Contacts), ["A", "S", "D", "X"]);
+    fn each_drawer_shows_its_key_in_a_keycap_a_capital_with_shift() {
+        let caps = |tab: Tab, opening| -> String {
+            (tab.drawer_row().into_iter())
+                .map(|drawer| keycap(drawer, opening))
+                .collect()
+        };
+        assert_eq!(caps(Tab::Inbox, false), "asdext");
+        assert_eq!(caps(Tab::Writings, false), "sd");
+        assert_eq!(caps(Tab::News, false), "asd");
+        assert_eq!(caps(Tab::Contacts, false), "asdx");
+        assert_eq!(caps(Tab::Inbox, true), "ASDEXT");
     }
 
     #[test]

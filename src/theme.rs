@@ -162,7 +162,7 @@ pub struct Theme {
     pub toolbar_placeholder: Hsla,
     /// The search field's fill.
     pub toolbar_field: Hsla,
-    /// A toolbar button under the mouse.
+    /// A toolbar button under the mouse, and a drawer that isn't open.
     pub toolbar_hover: Hsla,
     /// A button (`references/buttons.html`, Pills, raised; the colours reviewed): Plain and
     /// Danger the open tab's paper with its shadow, lit under the mouse, pressed down flat;
@@ -187,12 +187,9 @@ pub struct Theme {
     /// sheet's in a list (`pill_shadow`), the text on it.
     pub tab_pill: Hsla,
     pub tab_pill_text: Hsla,
-    /// A drawer that isn't open: a ghost of the open one's pill, a sheet's color two fifths of
-    /// the way there from the page (`references/drawers-faint-pills.html`, Ghosts of the open
-    /// one, tuned, then softer), with two fifths of its shadow (`ghost_pill_shadow`); under the
-    /// mouse, a sheet's color itself.
-    pub drawer_field: Hsla,
-    pub drawer_field_hover: Hsla,
+    /// The band at the foot of a sheet being written (`compose/band.rs`): a sheet's color two
+    /// fifths of the way there from the page.
+    pub compose_band: Hsla,
     /// The drawers along the bottom of the page (`root/drawers.rs`): their colors are on how
     /// many each holds, a circle, Sort through's yellow and Get back to's red (and the latest
     /// news and Read later, in theirs, and New senders, yellow in Contacts); the others' that
@@ -423,8 +420,7 @@ impl Theme {
             destructive_text: oklch(1., 0., 0.).into(),
             tab_pill: oklch(0.996, 0.002, 88.).into(),
             tab_pill_text: oklch(0.250, 0.011, 78.).into(),
-            drawer_field: oklch(0.982, 0.006, 88.).into(),
-            drawer_field_hover: oklch(0.996, 0.002, 88.).into(),
+            compose_band: oklch(0.982, 0.006, 88.).into(),
             // From `references/inbox-mist.html`.
             sort_through: drawer(
                 (0.880, 0.155, 93.),
@@ -548,8 +544,7 @@ impl Theme {
             destructive_text: oklch(0.200, 0.040, 25.).into(),
             tab_pill: oklch(0.290, 0.008, 70.).into(),
             tab_pill_text: oklch(0.880, 0.010, 85.).into(),
-            drawer_field: oklch(0.229, 0.005, 70.).into(),
-            drawer_field_hover: oklch(0.250, 0.006, 70.).into(),
+            compose_band: oklch(0.229, 0.005, 70.).into(),
             // The mockup's, toned down: a little darker and less bright on the dark page.
             sort_through: drawer(
                 (0.760, 0.125, 90.),
@@ -703,13 +698,11 @@ pub fn card_shadow(theme: &Theme) -> Vec<BoxShadow> {
     shadow(theme, &CARD_SHADOW)
 }
 
-/// The open tab's pill: a list's sheet's hairline and close shadow, flatter still.
+/// The open tab's pill, and the open drawer's: a list's sheet's hairline and close shadow,
+/// flatter still.
 pub fn pill_shadow(theme: &Theme) -> Vec<BoxShadow> {
     shadow(theme, &CARD_SHADOW[..2])
 }
-
-/// How much of the open pill's shadow a drawer that isn't open has.
-const GHOST_SHADOW: f32 = 0.4;
 
 /// A question's bubble, beside what it's about: a hairline at its edge, and a soft shadow
 /// under it, as if it floated a little above the page.
@@ -718,15 +711,6 @@ pub fn bubble_shadow(theme: &Theme) -> Vec<BoxShadow> {
         theme,
         &[(2.2, 0., 0., 0.5), (1.1, 6., 5., 0.), (0.9, 16., 12., 0.)],
     )
-}
-
-/// A drawer that isn't open (`Theme::drawer_field`): the open pill's shadow, faint.
-pub fn ghost_pill_shadow(theme: &Theme) -> Vec<BoxShadow> {
-    let mut shadow = pill_shadow(theme);
-    for layer in &mut shadow {
-        layer.color = layer.color.opacity(GHOST_SHADOW);
-    }
-    shadow
 }
 
 /// A list's sheet lifting off the page, `lifted` of the way (0 to 1) from its own shadow

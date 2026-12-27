@@ -21,7 +21,7 @@ use crate::store::{
 /// What's done to a message: a move is its whole thread's (`Store::set_thread_state`), from any
 /// of its messages, mine too, wherever the thread is.
 ///
-/// A move goes one way: to where a thread is already (archiving what's archived, ⌫ in the
+/// A move goes one way: to where a thread is already (archiving what's archived, `t` in the
 /// Trash), or one it can't make (a draft to the archive), does nothing (`apply` returns `None`),
 /// and the window shakes the message. Out of a place is into another: `s` takes a
 /// thread out of the archive, Spam, Blocked or the Trash.
@@ -66,7 +66,7 @@ pub enum MailAction {
     /// News already; their messages in someone else's there are held out into Blocked. (`q` lets
     /// them in again.)
     Block,
-    /// `⌫`: moves a message's thread to the Trash, mine too; a draft is a thread of its own.
+    /// `t`: moves a message's thread to the Trash, mine too; a draft is a thread of its own.
     Delete,
 }
 
@@ -2211,7 +2211,7 @@ mod tests {
         revert(&store, &spam).unwrap();
         assert_eq!(store.thread_of(invoice).unwrap(), Some(thread));
         assert_eq!(store.thread(contract).unwrap().len(), 4);
-        // ⌫ takes the whole thread to the Trash, the lookalike's too; held out into the Trash on
+        // t takes the whole thread to the Trash, the lookalike's too; held out into the Trash on
         // its own instead, s puts it back.
         let spam = apply(&store, MailAction::Spam, invoice).unwrap().unwrap();
         apply(&store, MailAction::Delete, invoice).unwrap().unwrap();
@@ -3063,7 +3063,7 @@ mod tests {
         assert!(!seen(&store, id));
         revert(&store, &done).unwrap();
         assert_eq!(place(&store, id), Mailbox::Inbox);
-        // In the Trash, ⌫ does nothing (it doesn't put it back); s takes it to the inbox.
+        // In the Trash, t does nothing (it doesn't put it back); s takes it to the inbox.
         apply(&store, MailAction::Delete, id).unwrap().unwrap();
         assert!(apply(&store, MailAction::Delete, id).unwrap().is_none());
         assert_eq!(place(&store, id), Mailbox::Trash);
@@ -3075,7 +3075,7 @@ mod tests {
         assert_eq!(place(&store, id), Mailbox::Inbox);
         assert!(!seen(&store, id));
 
-        // A draft (a thread of its own) can't be archived or marked as spam; ⌫ deletes it for
+        // A draft (a thread of its own) can't be archived or marked as spam; t deletes it for
         // good, nothing of the thread it answers moving, and ⌘Z puts it back as it was.
         let draft = first(&store, Mailbox::Drafts, |_| true);
         let before = store.email(draft).unwrap().unwrap();

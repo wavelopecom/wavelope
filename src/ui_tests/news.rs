@@ -192,15 +192,15 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("read as it was", seen(ui), unread)?;
 
     ui.step(
-        "⌫ on a newsletter: the Trash's drawer comes up for it, News's sinking first, and goes back down 3 s after; ⌘Z brings it up again; ⇧N on another, its sender out of the news, has Sort through's come up once the Trash's has sunk",
+        "t on a newsletter: the Trash's drawer comes up for it, News's sinking first, and goes back down 3 s after; ⌘Z brings it up again; ⇧N on another, its sender out of the news, has Sort through's come up once the Trash's has sunk",
     );
     ui.key_logs("#", "⇧3 shows the news", "showed tab news")?;
     let selected = ui.selected();
     ui.equals("the newsletter selected", selected, Some(byte))?;
     ui.key_asked(
-        "backspace",
+        "t",
         &format!("moving email {byte} to trash"),
-        "⌫ deletes it",
+        "t deletes it",
         "drawer trash came up",
     )?;
     ui.wait(Duration::from_millis(700));
@@ -223,9 +223,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(Duration::from_millis(1_600));
     ui.equals("it's in the latest news again", place(ui).as_str(), "news")?;
     ui.key_asked(
-        "backspace",
+        "t",
         &format!("moving email {byte} to trash"),
-        "⌫ deletes it again, into the Trash's drawer still up",
+        "t deletes it again, into the Trash's drawer still up",
         &format!("flew email {byte} to trash"),
     )?;
     ui.wait(Duration::from_millis(400));

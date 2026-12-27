@@ -170,7 +170,7 @@ impl ComposeView {
             .flex()
             .items_center()
             .gap(px(6.))
-            .bg(theme.drawer_field)
+            .bg(theme.compose_band)
             .border_t_1()
             .border_color(theme.separator)
             // Over the text when it's stuck: the text under it takes no clicks, and the sheet

@@ -1,4 +1,4 @@
-//! Deleting: ⌫ to the Trash (a drawer, clicked), ⌫ there refused, `s` taking it out; and the
+//! Deleting: t to the Trash (a drawer, clicked), t there refused, `s` taking it out; and the
 //! questions: ⇧N moving a sender to News, `x` on an approved sender's message, `e` blocking them,
 //! each asking first (Escape, then Return, then ⌘Z); Edit → Undo greyed out under a question.
 
@@ -16,8 +16,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     let selected = ui.selected();
     ui.equals("the build is selected, the newest", selected, Some(build))?;
     ui.key_logs(
-        "backspace",
-        "⌫ asks first",
+        "t",
+        "t asks first",
         &format!("asked about moving email {build} to trash"),
     )?;
     ui.wait(Duration::from_millis(300));
@@ -32,9 +32,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     let mailbox = ui.mailbox_of(build);
     ui.equals("still in the inbox", mailbox.as_str(), "inbox")?;
     ui.key_asked(
-        "backspace",
+        "t",
         &format!("moving email {build} to trash"),
-        "⌫ moves the message to the Trash",
+        "t moves the message to the Trash",
         &format!("moved email {build} to trash"),
     )?;
     let flew = ui.log_since(&format!("flew email {build} to trash"));
@@ -78,10 +78,10 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("escape", "Escape: the Trash's list again", "showed list")?;
     let selected = ui.selected();
     ui.equals("and the message still selected", selected, Some(build))?;
-    // In the Trash, ⌫ does nothing (it doesn't put it back): the row shakes. s takes it out.
+    // In the Trash, t does nothing (it doesn't put it back): the row shakes. s takes it out.
     ui.key_logs(
-        "backspace",
-        "⌫ in the Trash does nothing",
+        "t",
+        "t in the Trash does nothing",
         &format!("refused delete of email {build}"),
     )?;
     let shook = ui.log_since(&format!("shook email {build}"));
@@ -231,8 +231,8 @@ pub fn run(ui: &mut Ui) -> Checked {
 
     ui.step("Moved away on another device while it's asked about: the question's a no");
     ui.key_logs(
-        "backspace",
-        "⌫ asks",
+        "t",
+        "t asks",
         &format!("asked about moving email {build} to trash"),
     )?;
     ui.wait(Duration::from_millis(400));
@@ -250,11 +250,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     let next = ui.selected().filter(|&id| id != build);
     ui.check("the row that took its place selected", next.is_some())?;
     ui.log_mark();
-    ui.key("backspace");
+    ui.key("t");
     ui.wait(Duration::from_millis(400));
     let asked = format!("asked about moving email {} to trash", next.unwrap());
     ui.check(
-        "the keyboard is on the list: ⌫ asks about it",
+        "the keyboard is on the list: t asks about it",
         ui.log_since(&asked),
     )?;
 
