@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wavelope: News's blue dot, going round as it goes</title>
+<!--
+  News's blue dot (root/dots.rs) goes once Latest news has been open for 3 seconds. Today it shrinks
+  away in 220 ms. The operator's ask: that it disappears in a circular motion. Four ways:
+
+  - Countdown: wiped away clockwise, from the top, over the 3 seconds themselves, a faint dot left
+    under it. Left sooner, it fills up again.
+  - Wipe: whole for the 3 seconds, then wiped away clockwise in half a second.
+  - Ring: it opens into a ring, which unwinds clockwise over the 3 seconds.
+  - Swirl: whole for the 3 seconds, then it circles inwards, getting smaller, till it's gone.
+
+  In all of them the room it had closes after it, in 220 ms as now, and the turquoise dot moves
+  over. With Reduce Motion it's just gone after 3 seconds, as now.
+
+  What's real: theme.rs's colors, sizes in points, the dot 8 (it was 7), 7 after the name and 3 between, the
+  3 seconds. The cards show the tab 5 times its size, all at the same moment.
+
+  Keys: 1 2 3 4 the ways, 5 as it is now, Space plays or stops, L leaves at 1.5 seconds, S slower,
+  T light or dark. In the link too, for pictures: #way=ring&theme=dark&at=1.2 (stopped there).
+-->
+<style>
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.900 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.450 0 0); --card: oklch(0.995 0 0); --line: oklch(0.800 0 0);
+    font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  }
+  body.dark { color-scheme: dark; --bg: oklch(0.140 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.660 0 0); --card: oklch(0.200 0 0); --line: oklch(0.320 0 0); }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    --page: oklch(0.973 0.008 88); --sheet: oklch(0.996 0.002 88); --text: oklch(0.250 0.011 78); --heading: oklch(0.440 0.011 78); --secondary: oklch(0.520 0.011 78); --pill: oklch(0.996 0.002 88);
+    --sort: oklch(0.840 0.165 88); --later: oklch(0.635 0.195 27); --news: oklch(0.580 0.150 245); --readlater: oklch(0.700 0.125 192); --sh: 0.300 0.040 88; --a: 0.11;
+    --fold-light: oklch(0.780 0.100 240); --fold: oklch(0.580 0.160 250);
+  }
+  body.dark {
+    --page: oklch(0.215 0.005 70); --sheet: oklch(0.250 0.006 70); --text: oklch(0.880 0.010 85); --heading: oklch(0.770 0.010 80); --secondary: oklch(0.705 0.011 75); --pill: oklch(0.290 0.008 70);
+    --sort: oklch(0.740 0.120 90); --later: oklch(0.600 0.145 27); --news: oklch(0.690 0.125 243); --readlater: oklch(0.740 0.115 192); --sh: 0 0 0; --a: 0.45;
+    --fold-light: oklch(0.800 0.090 235); --fold: oklch(0.620 0.130 245);
+  }
+  header { display: flex; align-items: center; justify-content: center; gap: 10px 18px; flex-wrap: wrap; padding: 14px 24px; font-size: 12.5px; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--card); }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; padding: 5px 11px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  #time { display: flex; align-items: center; gap: 12px; width: min(1280px, 100% - 48px); margin: 14px auto 0; font-size: 13px; color: var(--muted); }
+  #time input { flex: 1; }
+  #time output { min-width: 250px; font-variant-numeric: tabular-nums; }
+
+  .win { position: relative; width: min(1280px, 100% - 48px); height: 330px; margin: 0 auto; overflow: hidden; border-radius: 12px 12px 0 0; background: var(--page); color: var(--text); font-family: 'Wavelope Sans', sans-serif; box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 10px 30px oklch(0 0 0 / 0.2); }
+  .lights { position: absolute; left: 20px; top: 22px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; }
+  .tabs { height: 56px; display: flex; align-items: center; justify-content: center; gap: 4px; }
+  .tab { height: 33.6px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; font: 500 16.8px 'Wavelope Sans', sans-serif; color: var(--heading); white-space: nowrap; }
+  .tab.open { background: var(--pill); color: var(--text); box-shadow: 0 0 0 0.5px oklch(var(--sh) / calc(var(--a) * 0.55)), 0 1px 3px oklch(var(--sh) / calc(var(--a) * 0.6)); }
+  .dot { flex: none; display: block; height: 8px; overflow: visible; }
+  .title { margin: 38px 0 28px; text-align: center; font-size: 33.6px; line-height: 42px; font-weight: 700; color: var(--heading); }
+  .title span { position: relative; }
+  .title svg { position: absolute; left: -8px; bottom: -4px; width: calc(100% + 16px); height: 7px; transform: rotate(-0.6deg); }
+  .row { position: relative; width: min(880px, 100% - 48px); margin: 0 auto 8px; padding: 16px 28px 15px; background: var(--sheet); box-shadow: 0 0 0 0.5px oklch(var(--sh) / calc(var(--a) * 0.55)), 0 1px 3px oklch(var(--sh) / calc(var(--a) * 0.6)); clip-path: polygon(-4px -4px, calc(100% - 20px) -4px, calc(100% - 20px) 0, 100% 20px, calc(100% + 4px) 20px, calc(100% + 4px) calc(100% + 4px), -4px calc(100% + 4px)); }
+  .row::after { content: ""; position: absolute; right: 0; top: 0; width: 20px; height: 20px; clip-path: polygon(0 0, 0 100%, 100% 100%); background: linear-gradient(225deg in oklab, var(--fold-light), var(--fold)); }
+  .row b { display: block; font-size: 19.95px; line-height: 28.35px; font-weight: 600; }
+  .row span { font-size: 17.85px; line-height: 26.25px; color: var(--secondary); }
+
+  #ways { width: min(1280px, 100% - 48px); margin: 20px auto 44px; display: grid; grid-template-columns: repeat(auto-fit, minmax(225px, 1fr)); gap: 14px; }
+  .way { display: flex; flex-direction: column; align-items: stretch; padding: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .way.on { border-color: var(--news); box-shadow: 0 0 0 1.5px var(--news); }
+  .lens { flex: none; height: 190px; overflow: hidden; background: var(--page); display: flex; align-items: center; justify-content: flex-end; padding-right: 34px; }
+  .lens .tab { zoom: 5; }
+  .way p { margin: 0; padding: 11px 14px 13px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+  .way p b { display: block; font-size: 14px; color: var(--ink); }
+</style>
+</head>
+<body>
+<header>
+  <div class="segmented" id="pick"></div>
+  <div class="segmented"><button id="play"></button><button id="slow">Slower, a quarter</button><button id="leave">Leave at 1.5 s</button></div>
+  <div class="segmented"><button id="theme">Dark</button></div>
+</header>
+<div class="win">
+  <div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+  <div class="tabs">
+    <span class="tab" id="inbox">Inbox<svg class="dot" width="8" style="margin-left:7px"><circle cx="4" cy="4" r="4" fill="var(--sort)"/></svg><svg class="dot" width="8" style="margin-left:3px"><circle cx="4" cy="4" r="4" fill="var(--later)"/></svg></span>
+    <span class="tab">Writings</span><span id="news"></span><span class="tab">Contacts</span>
+  </div>
+  <div class="title"><span id="name"></span></div>
+  <div class="row"><b>Issue #212: Local-first software, five years on</b><span>The Weekly Byte › What local-first apps got right, and where sync still hurts.</span></div>
+  <div class="row"><b>This week in Rust: GPU-rendered UIs</b><span>Rust Digest › A look at immediate-mode versus retained UI frameworks.</span></div>
+</div>
+<div id="time"><input type="range" min="0" step="0.01" aria-label="Time"><output></output></div>
+<div id="ways"></div>
+<script>
+const SIZE = 8, R = SIZE / 2, SEEN = 3, CLOSE = 0.22, LEFT = 1.5, REST = 1.2;
+const clamp = (p) => Math.max(0, Math.min(1, p));
+// flight.rs, `ease_in_out`.
+const ease = (p) => { p = clamp(p); return p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2; };
+
+// Each way: how long it takes after the 3 seconds, and the dot `t` seconds after the list opened:
+// `left`, how much of it is left, going round; `hole`, how far it's open as a ring; `x`, `y`, how
+// far it's off its place, and `size`; `under`, the faint dot under it.
+const WHOLE = { left: 1, hole: 0, x: 0, y: 0, size: 1, under: 0 };
+const WAYS = {
+  countdown: { name: 'Countdown', after: 0, text: 'Wiped away clockwise over the 3 seconds themselves, a faint dot under it. You see it being seen, as the pill does on a message being read.',
+    at: (t) => ({ ...WHOLE, left: 1 - clamp(t / SEEN), under: clamp(t / 0.15) }) },
+  wipe: { name: 'Wipe', after: 0.5, text: 'Whole for the 3 seconds, then wiped away clockwise in half a second.',
+    at: (t) => ({ ...WHOLE, left: 1 - ease((t - SEEN) / 0.5) }) },
+  ring: { name: 'Ring', after: 0, text: 'Opens into a ring as the list opens, and unwinds clockwise over the 3 seconds.',
+    at: (t) => ({ ...WHOLE, left: 1 - clamp(t / SEEN), hole: ease(t / 0.3), under: clamp(t / 0.3) }) },
+  swirl: { name: 'Swirl', after: 0.75, text: 'Whole for the 3 seconds, then it circles inwards a turn and a half, getting smaller, till it’s gone.',
+    at: (t) => {
+      const p = clamp((t - SEEN) / 0.75), turn = (p * 1.5 - 0.25) * 2 * Math.PI, out = 3.2 * Math.sin(Math.PI * Math.min(1, p * 1.15));
+      return { ...WHOLE, x: out * Math.cos(turn), y: out * Math.sin(turn), size: 1 - p ** 1.6 };
+    } },
+  now: { name: 'Now', after: 0, text: 'As it is: whole for the 3 seconds, then it shrinks as its room closes.', at: () => WHOLE },
+};
+
+const state = { way: 'countdown', dark: false, slow: false, leave: false, playing: true, t: 0 };
+for (const [key, value] of new URLSearchParams(location.hash.slice(1))) {
+  if (key === 'way' && value in WAYS) state.way = value;
+  if (key === 'theme') state.dark = value === 'dark';
+  if (key === 'leave') state.leave = value === '1';
+  if (key === 'at' && isFinite(value)) { state.t = +value; state.playing = false; }
+}
+const $ = (query) => document.querySelector(query);
+const end = () => SEEN + 0.75 + CLOSE;
+
+// How the dot is in `way`, and how much of its room is there. Left at 1.5 seconds, it's whole
+// again in as long as a dot takes to grow.
+function moment(way, t) {
+  if (state.leave && t > LEFT) {
+    const from = way.at(LEFT), back = ease((t - LEFT) / CLOSE);
+    return { look: Object.fromEntries(Object.entries(WHOLE).map(([key, whole]) => [key, from[key] + (whole - from[key]) * back])), room: 1 };
+  }
+  const room = 1 - ease((t - SEEN - way.after) / CLOSE);
+  const look = { ...way.at(t) };
+  if (way === WAYS.now) look.size = room;
+  look.under *= room;
+  return { look, room };
+}
+
+// The part of the dot that's left, from where the hand is, clockwise to the top.
+function shape({ left, hole, size, x, y, under }) {
+  const at = `transform="translate(${R + x} ${R + y}) scale(${size})"`, inner = R * 0.5 * hole, middle = (R + inner) / 2, wide = R - inner;
+  const point = (r, turn) => `${(r * Math.sin(turn)).toFixed(3)} ${(-r * Math.cos(turn)).toFixed(3)}`;
+  const from = (1 - left) * 2 * Math.PI, large = left > 0.5 ? 1 : 0;
+  const ring = (alpha) => `<circle r="${middle}" fill="none" stroke="var(--news)" stroke-opacity="${alpha}" stroke-width="${wide}"/>`;
+  const part = left > 0.999 ? ring(1) : left < 0.002 ? ''
+    : `<path fill="var(--news)" d="M${point(R, from)}A${R} ${R} 0 ${large} 1 0 ${-R}L0 ${-inner}A${inner} ${inner} 0 ${large} 0 ${point(inner, from)}Z"/>`;
+  return `<g ${at}>${under > 0 ? ring(0.22 * under) : ''}${part}</g>`;
+}
+function news(way, t) {
+  const { look, room } = moment(way, t), open = !(state.leave && t > LEFT);
+  return `<span class="tab ${open ? 'open' : ''}">News<svg class="dot" width="${SIZE * room}" style="margin-left:${7 * room}px">${room > 0.01 ? shape(look) : ''}</svg>`
+    + `<svg class="dot" width="${SIZE}" style="margin-left:${7 - 4 * room}px"><circle cx="${R}" cy="${R}" r="${R}" fill="var(--readlater)"/></svg></span>`;
+}
+
+const LINE = (color) => `<svg viewBox="0 0 100 7" preserveAspectRatio="none"><defs><linearGradient id="u"><stop offset="0" stop-color="${color}" stop-opacity="0"/><stop offset="0.22" stop-color="${color}"/><stop offset="0.78" stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs><path fill="url(#u)" d="M0 3.2Q50-1.2 100 3.2V6.2Q50 3.8 0 6.2Z"/></svg>`;
+let heading = null;
+function draw() {
+  const t = Math.min(state.t, end()), away = state.leave && t > LEFT;
+  $('#news').innerHTML = news(WAYS[state.way], t);
+  document.querySelectorAll('.way').forEach((card) => { card.querySelector('.lens').innerHTML = news(WAYS[card.dataset.way], t); });
+  $('#inbox').classList.toggle('open', away);
+  if (heading !== away) {
+    heading = away;
+    $('#name').innerHTML = away ? `Sort through${LINE('var(--sort)')}` : `Latest news${LINE('var(--news)')}`;
+    document.querySelectorAll('.row').forEach((row) => { row.style.visibility = away ? 'hidden' : ''; });
+  }
+  $('#time input').value = t;
+  $('#time output').value = `${t.toFixed(2)} s · ${away ? 'left before 3 seconds: not seen' : t < SEEN ? 'Latest news is open' : 'seen'}`;
+}
+function controls() {
+  document.body.classList.toggle('dark', state.dark);
+  document.querySelectorAll('[data-way]').forEach((el) => el.classList.toggle('on', el.dataset.way === state.way));
+  $('#play').textContent = state.playing ? 'Stop' : 'Play';
+  for (const [id, on] of [['slow', state.slow], ['leave', state.leave], ['theme', state.dark]]) $(`#${id}`).classList.toggle('on', on);
+  draw();
+}
+$('#pick').innerHTML = Object.entries(WAYS).map(([id, way]) => `<button data-way="${id}">${way.name}</button>`).join('');
+$('#ways').innerHTML = Object.entries(WAYS).map(([id, way]) => `<button class="way" data-way="${id}"><div class="lens"></div><p><b>${way.name}</b>${way.text}</p></button>`).join('');
+$('#time input').max = end();
+
+const actions = {
+  way: (way) => { Object.assign(state, { way, t: 0, playing: true }); },
+  play: () => { if (!state.playing && state.t >= end()) state.t = 0; state.playing = !state.playing; },
+  slow: () => { state.slow = !state.slow; },
+  leave: () => { Object.assign(state, { leave: !state.leave, t: 0, playing: true }); },
+  theme: () => { state.dark = !state.dark; },
+};
+const act = (name, value) => { actions[name](value); controls(); };
+document.onclick = (e) => {
+  const way = e.target.closest('[data-way]');
+  if (way) act('way', way.dataset.way);
+  else if (e.target.id in actions) act(e.target.id);
+  if (e.target.closest('button')) e.target.closest('button').blur();
+};
+$('#time input').oninput = (e) => { state.t = +e.target.value; state.playing = false; controls(); };
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const way = Object.keys(WAYS)[+e.key - 1], name = { ' ': 'play', s: 'slow', l: 'leave', t: 'theme' }[e.key.toLowerCase()];
+  if (way) act('way', way); else if (name) act(name); else return;
+  e.preventDefault();
+});
+let last = performance.now();
+function tick(now) {
+  if (state.playing) {
+    state.t += (now - last) / 1000 / (state.slow ? 4 : 1);
+    if (state.t > end() + REST) state.t = 0;
+    draw();
+  }
+  last = now;
+  requestAnimationFrame(tick);
+}
+controls();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
