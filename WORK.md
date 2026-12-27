@@ -76,6 +76,12 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-27 — A tab's two dots, one over the other
+
+- [x] From `references/dots-overlap.html`, Cut, the first in front: it lies 2 over the second, which is cut out 1.25 around it, see-through. The dot behind is a whole one again as the one in front goes.
+- `script/ui-test` clears `target/ui-tests/` as it starts and runs several scenarios at once itself: two runs of it together delete each other's folders.
+- [x] Checks: 645 Rust tests; 2,624 off screen; VM core and `toolbar` 258, 0 failed.
+
 ### 2026-12-27 — A brown dot on Spam's drawer (`spam-dot`, merged)
 
 - [x] Spam's drawer has a brown dot between its shield and its keycap, for unread mail that came there since Spam was last open for 3 seconds. It works as News's blue one does: wiped away clockwise meanwhile, filled up again if Spam is left sooner. The two share their code (`Store::to_see` and `see`, `root/dots.rs`).
