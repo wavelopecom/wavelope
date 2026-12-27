@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wavelope: a tab's dots, one over the other</title>
+<!--
+  A tab with two dots (root/dots.rs) has them 3 apart. The operator's ask: that they lie over each
+  other. Four ways:
+
+  - Cut: the one behind is cut out around the one in front, as pictures of people in a stack are.
+  - Over: one lies on the other, nothing between them.
+  - Mixed: where they cross, a color between the two.
+  - Eclipse: only a crescent of the one behind.
+
+  The overlap and which one's in front can be changed. News's blue dot is wiped away over the 3
+  seconds Latest news is open for, as now, to see each way with it, and the turquoise one moves
+  into its place after. Spam's dot, on its drawer, is alone: nothing changes there.
+
+  What's real: theme.rs's colors, sizes in points, the dots 8 across and 7 after the name, the 3
+  seconds. The cut is see-through, so it fits the pill, the page and the hover. The cards show the
+  tabs 4 times their size.
+
+  Keys: 1 2 3 4 the ways, 5 as it is now, F which is in front, Left and Right the overlap, Space
+  plays or stops the 3 seconds, T light or dark. In the link too, for pictures:
+  #way=cut&theme=dark&front=last&overlap=3&at=1.2 (stopped there).
+-->
+<style>
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.900 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.450 0 0); --card: oklch(0.995 0 0); --line: oklch(0.800 0 0);
+    font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  }
+  body.dark { color-scheme: dark; --bg: oklch(0.140 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.660 0 0); --card: oklch(0.200 0 0); --line: oklch(0.320 0 0); }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    --page: oklch(0.973 0.008 88); --sheet: oklch(0.996 0.002 88); --text: oklch(0.250 0.011 78); --heading: oklch(0.440 0.011 78); --secondary: oklch(0.520 0.011 78); --pill: oklch(0.996 0.002 88);
+    --sort: oklch(0.840 0.165 88); --later: oklch(0.635 0.195 27); --news: oklch(0.580 0.150 245); --readlater: oklch(0.700 0.125 192); --sh: 0.300 0.040 88; --a: 0.11;
+    --fold-light: oklch(0.780 0.100 240); --fold: oklch(0.580 0.160 250);
+  }
+  body.dark {
+    --page: oklch(0.215 0.005 70); --sheet: oklch(0.250 0.006 70); --text: oklch(0.880 0.010 85); --heading: oklch(0.770 0.010 80); --secondary: oklch(0.705 0.011 75); --pill: oklch(0.290 0.008 70);
+    --sort: oklch(0.740 0.120 90); --later: oklch(0.600 0.145 27); --news: oklch(0.690 0.125 243); --readlater: oklch(0.740 0.115 192); --sh: 0 0 0; --a: 0.45;
+    --fold-light: oklch(0.800 0.090 235); --fold: oklch(0.620 0.130 245);
+  }
+  header { display: flex; align-items: center; justify-content: center; gap: 10px 18px; flex-wrap: wrap; padding: 14px 24px; font-size: 12.5px; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--card); }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; padding: 5px 11px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .win { position: relative; width: min(1280px, 100% - 48px); height: 300px; margin: 0 auto; overflow: hidden; border-radius: 12px 12px 0 0; background: var(--page); color: var(--text); font-family: 'Wavelope Sans', sans-serif; box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 10px 30px oklch(0 0 0 / 0.2); }
+  .lights { position: absolute; left: 20px; top: 22px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; }
+  .tabs { height: 56px; display: flex; align-items: center; justify-content: center; gap: 4px; }
+  .tab { height: 33.6px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; font: 500 16.8px 'Wavelope Sans', sans-serif; color: var(--heading); white-space: nowrap; }
+  .tab.open { background: var(--pill); color: var(--text); box-shadow: 0 0 0 0.5px oklch(var(--sh) / calc(var(--a) * 0.55)), 0 1px 3px oklch(var(--sh) / calc(var(--a) * 0.6)); }
+  .dot { flex: none; display: block; height: 8px; overflow: visible; }
+  .title { margin: 38px 0 28px; text-align: center; font-size: 33.6px; line-height: 42px; font-weight: 700; color: var(--heading); }
+  .title span { position: relative; }
+  .title svg { position: absolute; left: -8px; bottom: -4px; width: calc(100% + 16px); height: 7px; transform: rotate(-0.6deg); }
+  .row { position: relative; width: min(880px, 100% - 48px); margin: 0 auto 8px; padding: 16px 28px 15px; background: var(--sheet); box-shadow: 0 0 0 0.5px oklch(var(--sh) / calc(var(--a) * 0.55)), 0 1px 3px oklch(var(--sh) / calc(var(--a) * 0.6)); clip-path: polygon(-4px -4px, calc(100% - 20px) -4px, calc(100% - 20px) 0, 100% 20px, calc(100% + 4px) 20px, calc(100% + 4px) calc(100% + 4px), -4px calc(100% + 4px)); }
+  .row::after { content: ""; position: absolute; right: 0; top: 0; width: 20px; height: 20px; clip-path: polygon(0 0, 0 100%, 100% 100%); background: linear-gradient(225deg in oklab, var(--fold-light), var(--fold)); }
+  .row b { display: block; font-size: 19.95px; line-height: 28.35px; font-weight: 600; }
+  .row span { font-size: 17.85px; line-height: 26.25px; color: var(--secondary); }
+
+  #ways { width: min(1280px, 100% - 48px); margin: 20px auto 44px; display: grid; grid-template-columns: repeat(auto-fit, minmax(225px, 1fr)); gap: 14px; }
+  .way { display: flex; flex-direction: column; align-items: stretch; padding: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .way.on { border-color: var(--news); box-shadow: 0 0 0 1.5px var(--news); }
+  .lens { flex: none; height: 300px; overflow: hidden; background: var(--page); display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 10px; padding-right: 26px; }
+  .lens .tab { zoom: 4; }
+  .way p { margin: 0; padding: 11px 14px 13px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+  .way p b { display: block; font-size: 14px; color: var(--ink); }
+  label { display: inline-flex; align-items: center; gap: 8px; }
+  label output { min-width: 34px; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<header>
+  <div class="segmented" id="pick"></div>
+  <label>Overlap <input id="overlap" type="range" min="0" max="7" step="0.5"><output></output></label>
+  <div class="segmented"><button data-front="first">First in front</button><button data-front="last">Last in front</button></div>
+  <div class="segmented"><button id="play"></button><button id="theme">Dark</button></div>
+</header>
+<div class="win">
+  <div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+  <div class="tabs" id="tabs"></div>
+  <div class="title"><span>Latest news<svg viewBox="0 0 100 7" preserveAspectRatio="none"><defs><linearGradient id="u"><stop offset="0" stop-color="var(--news)" stop-opacity="0"/><stop offset="0.22" stop-color="var(--news)"/><stop offset="0.78" stop-color="var(--news)"/><stop offset="1" stop-color="var(--news)" stop-opacity="0"/></linearGradient></defs><path fill="url(#u)" d="M0 3.2Q50-1.2 100 3.2V6.2Q50 3.8 0 6.2Z"/></svg></span></div>
+  <div class="row"><b>Issue #212: Local-first software, five years on</b><span>The Weekly Byte › What local-first apps got right, and where sync still hurts.</span></div>
+</div>
+<div id="ways"></div>
+<script>
+const SIZE = 8, R = SIZE / 2, AFTER_NAME = 7, SEEN = 3, CLOSE = 0.22, REST = 1.2, END = SEEN + CLOSE;
+const clamp = (p) => Math.max(0, Math.min(1, p));
+// flight.rs, `ease_in_out`.
+const ease = (p) => { p = clamp(p); return p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2; };
+
+// Each way: how far the dots lie over each other (less than 0, apart), how wide the cut around the
+// one in front is, and whether they mix where they cross.
+const WAYS = {
+  cut: { name: 'Cut', overlap: 2, cut: 1.25, text: 'The one behind is cut out around the one in front, so each keeps its edge, whatever their colors.' },
+  over: { name: 'Over', overlap: 3, cut: 0, text: 'One lies on the other, nothing between them. The two read as one mark.' },
+  mixed: { name: 'Mixed', overlap: 3, cut: 0, mix: true, text: 'Where they cross, a color between the two: neither is in front.' },
+  eclipse: { name: 'Eclipse', overlap: 4.5, cut: 1, text: 'Only a crescent of the one behind. The narrowest: the two are 11.5 across, from 19 now.' },
+  now: { name: 'Now', overlap: -3, cut: 0, fixed: true, text: 'As it is: 3 apart.' },
+};
+const TABS = { Inbox: ['--sort', '--later'], Writings: [], News: ['--news', '--readlater'], Contacts: [] };
+
+const state = { way: 'cut', front: 'first', overlap: null, dark: false, playing: false, t: 0 };
+for (const [key, value] of new URLSearchParams(location.hash.slice(1))) {
+  if (key === 'way' && value in WAYS) state.way = value;
+  if (key === 'theme') state.dark = value === 'dark';
+  if (key === 'front' && ['first', 'last'].includes(value)) state.front = value;
+  if (key === 'overlap' && isFinite(value)) state.overlap = clamp(value / 7) * 7;
+  if (key === 'at' && isFinite(value)) state.t = +value;
+}
+const $ = (query) => document.querySelector(query);
+const $$ = (query) => document.querySelectorAll(query);
+const overlapOf = (way) => way.fixed || state.overlap === null ? way.overlap : state.overlap;
+
+// What's left of a dot wiped clockwise from its top, as root/dots.rs has it (`sector`).
+function sector(x, gone) {
+  if (gone <= 0) return `<circle cx="${x}" cy="${R}" r="${R}"/>`;
+  if (gone >= 0.999) return '';
+  const turn = gone * 2 * Math.PI;
+  return `<path d="M${x} ${R}L${x + R * Math.sin(turn)} ${R - R * Math.cos(turn)}A${R} ${R} 0 ${gone < 0.5 ? 1 : 0} 1 ${x} 0Z"/>`;
+}
+
+// A tab's two dots in `way`. The first is `gone` that much of, and `there` as much as its room is:
+// the second moves into its place as it closes.
+let ids = 0;
+function dots(way, [first, second], gone, there) {
+  const step = SIZE - overlapOf(way), id = `d${ids++}`;
+  const a = R, b = R + step * there, width = b + R;
+  const one = `<g fill="var(${first})">${gone > 0 ? `<circle cx="${a}" cy="${R}" r="${R}" opacity="${0.22 * Math.min(1, gone / 0.05) * there}"/>` : ''}${sector(a, gone)}</g>`;
+  const two = `<circle cx="${b}" cy="${R}" r="${R}" fill="var(${second})"/>`;
+  const around = (x, much) => `<mask id="${id}" maskUnits="userSpaceOnUse" x="-2" y="-2" width="30" height="12"><rect x="-2" y="-2" width="30" height="12" fill="#fff"/><circle cx="${x}" cy="${R}" r="${(R + way.cut) * much}" fill="#000"/></mask>`;
+  let drawn;
+  if (way.mix) {
+    // The part of the first that's left, again where the second is, in between the two.
+    drawn = two + one + `<clipPath id="${id}"><circle cx="${b}" cy="${R}" r="${R}"/></clipPath><g clip-path="url(#${id})" fill="color-mix(in oklab, var(${first}), var(${second}))">${sector(a, gone)}</g>`;
+  } else if (state.front === 'first') {
+    // The cut closes with the room of the one it's around.
+    drawn = way.cut ? `${around(a, there)}<g mask="url(#${id})">${two}</g>${one}` : two + one;
+  } else {
+    drawn = way.cut ? `${around(b, 1)}<g mask="url(#${id})">${one}</g>${two}` : one + two;
+  }
+  return `<svg class="dot" width="${width}" style="margin-left:${AFTER_NAME}px">${drawn}</svg>`;
+}
+function tab(name, way) {
+  const news = name === 'News', gone = news ? clamp(state.t / SEEN) : 0, there = news ? 1 - ease((state.t - SEEN) / CLOSE) : 1;
+  return `<span class="tab ${news ? 'open' : ''}">${name}${TABS[name].length ? dots(way, TABS[name], gone, there) : ''}</span>`;
+}
+
+function draw() {
+  $('#tabs').innerHTML = Object.keys(TABS).map((name) => tab(name, WAYS[state.way])).join('');
+  $$('.way').forEach((card) => { card.querySelector('.lens').innerHTML = tab('Inbox', WAYS[card.dataset.way]) + tab('News', WAYS[card.dataset.way]); });
+}
+function controls() {
+  const way = WAYS[state.way];
+  document.body.classList.toggle('dark', state.dark);
+  $$('[data-way]').forEach((el) => el.classList.toggle('on', el.dataset.way === state.way));
+  $$('[data-front]').forEach((el) => { el.classList.toggle('on', el.dataset.front === state.front); el.disabled = !!(way.mix || way.fixed); });
+  $('#overlap').value = Math.max(0, overlapOf(way));
+  $('#overlap').disabled = !!way.fixed;
+  $('label output').value = way.fixed ? 'none' : `${overlapOf(way)} pt`;
+  $('#play').textContent = state.playing ? 'Stop' : 'Play the 3 seconds';
+  $('#theme').classList.toggle('on', state.dark);
+  draw();
+}
+$('#pick').innerHTML = Object.entries(WAYS).map(([id, way]) => `<button data-way="${id}">${way.name}</button>`).join('');
+$('#ways').innerHTML = Object.entries(WAYS).map(([id, way]) => `<button class="way" data-way="${id}"><div class="lens"></div><p><b>${way.name}</b>${way.text}</p></button>`).join('');
+
+const actions = {
+  // Each way has an overlap of its own until it's changed.
+  way: (way) => { Object.assign(state, { way, overlap: null }); },
+  front: (front) => { state.front = front ?? (state.front === 'first' ? 'last' : 'first'); },
+  overlap: (overlap) => { if (!WAYS[state.way].fixed) state.overlap = Math.max(0, Math.min(7, overlap)); },
+  play: () => { state.playing = !state.playing; state.t = 0; },
+  theme: () => { state.dark = !state.dark; },
+};
+const act = (name, value) => { actions[name](value); controls(); };
+document.onclick = (e) => {
+  const button = e.target.closest('button');
+  if (!button) return;
+  if (button.dataset.way) act('way', button.dataset.way);
+  else if (button.dataset.front) act('front', button.dataset.front);
+  else if (button.id in actions) act(button.id);
+  button.blur();
+};
+$('#overlap').oninput = (e) => act('overlap', +e.target.value);
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const way = Object.keys(WAYS)[+e.key - 1], name = { ' ': 'play', f: 'front', t: 'theme' }[e.key.toLowerCase()];
+  const by = { ArrowLeft: -0.5, ArrowRight: 0.5 }[e.key];
+  if (way) act('way', way); else if (name) act(name); else if (by) act('overlap', overlapOf(WAYS[state.way]) + by); else return;
+  e.preventDefault();
+});
+let last = performance.now();
+function tick(now) {
+  if (state.playing) {
+    state.t += (now - last) / 1000;
+    if (state.t > END + REST) state.t = 0;
+    draw();
+  }
+  last = now;
+  requestAnimationFrame(tick);
+}
+controls();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

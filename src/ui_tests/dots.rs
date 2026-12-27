@@ -31,6 +31,14 @@ pub fn run(ui: &mut Ui) -> Checked {
     .collect();
     let in_order = row.iter().all(Option::is_some) && row.is_sorted_by_key(|at| at.map(|at| at.0));
     ui.check(&format!("in their places: {row:?}"), in_order)?;
+    for (first, second) in [("inbox", "later"), ("news", "read_later")] {
+        let [first, second] = [first, second].map(|dot| ui.at(&format!("dot {dot}")).unwrap());
+        // 8 across, 6 between their middles (each rounded to a point).
+        ui.check(
+            &format!("the first over the second: {first:?}, {second:?}"),
+            (5..=7).contains(&(second.0 - first.0)) && first.1 == second.1,
+        )?;
+    }
     let on_drawer = ["drawer junk's left", "dot junk", "drawer junk's right"].map(|at| ui.at(at));
     let inside = on_drawer.iter().all(Option::is_some)
         && on_drawer.is_sorted_by_key(|at| at.map(|at| at.0))

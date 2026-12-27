@@ -1,11 +1,12 @@
 //! The dots beside the toolbar's tabs (`references/tab-dots.html`, Beside), and Spam's on its
 //! drawer, after its shield: which are on is the core's (`Store::has_dot`), here they're drawn,
-//! growing in after the tab's name and shrinking away. The latest news, and Spam, is seen once its list has been open for `SEEN_AFTER`: its dot
+//! growing in after the tab's name and shrinking away. Of a tab's two, the first lies over the second,
+//! which is cut out around it (`references/dots-overlap.html`, Cut). The latest news, and Spam, is seen once its list has been open for `SEEN_AFTER`: its dot
 //! is wiped away clockwise meanwhile, a faint one under it (`references/dot-gone.html`,
 //! Countdown), and fills up again if the list is left sooner.
 
 use std::collections::HashMap;
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -24,9 +25,11 @@ use crate::theme::Theme;
 
 /// Across.
 const SIZE: f32 = 8.;
-/// Between the name and the first, and between two.
+/// Between the name and the first.
 const AFTER_NAME: f32 = 7.;
-const APART: f32 = 3.;
+/// How far the first of two lies over the second, and how far around it that one's cut out.
+const OVERLAP: f32 = 2.;
+const CUT: f32 = 1.25;
 /// How long one takes to grow in, or to go.
 const GROW: Duration = Duration::from_millis(220);
 /// How strong the faint dot is under one being wiped away, and how much of it is by then.
@@ -189,9 +192,53 @@ fn sector(radius: f32, gone: f32) -> Vec<(f32, f32)> {
     std::iter::once((0., 0.)).chain(edge).collect()
 }
 
-fn paint_sector(bounds: Bounds<Pixels>, gone: f32, color: Hsla, window: &mut Window) {
+/// The dot in front of another: how far left of that one's middle its own is, and the radius the
+/// other's cut out to around it.
+#[derive(Clone, Copy)]
+struct Front {
+    away: f32,
+    radius: f32,
+}
+
+/// What shows of a dot `radius` in radius behind `front`, its outline from its middle: round its
+/// own edge from where the cut leaves it, above, to where it comes to it again, below, and back
+/// along the cut. Whole where they don't meet; nothing (`None`), all of it in the cut.
+fn crescent(radius: f32, front: Front) -> Option<Vec<(f32, f32)>> {
+    let Front { away, radius: cut } = front;
+    if away + radius <= cut {
+        return None;
+    }
+    let arc = |middle: f32, radius: f32, from: f32, to: f32| {
+        let steps = ((to - from).abs() / TAU * STEPS).ceil().max(1.) as usize;
+        (0..=steps).map(move |step| {
+            let angle = from + (to - from) * step as f32 / steps as f32;
+            (middle + radius * angle.cos(), radius * angle.sin())
+        })
+    };
+    if away >= cut + radius {
+        return Some(arc(0., radius, 0., TAU).collect());
+    }
+    // Half of what the cut takes of the dot's edge, and half the cut's own arc in it, as angles
+    // from the line between their middles.
+    let half = |own: f32, other: f32| {
+        ((away * away + own * own - other * other) / (2. * away * own))
+            .clamp(-1., 1.)
+            .acos()
+    };
+    let (taken, inside) = (half(radius, cut), half(cut, radius));
+    let edge = arc(0., radius, PI + taken, 3. * PI - taken);
+    Some(edge.chain(arc(-away, cut, inside, -inside)).collect())
+}
+
+/// Fills the outline `points`, from the middle of `bounds`.
+fn paint_outline(
+    bounds: Bounds<Pixels>,
+    points: Vec<(f32, f32)>,
+    color: Hsla,
+    window: &mut Window,
+) {
     let center = bounds.center();
-    let points: Vec<_> = sector(bounds.size.width.as_f32() / 2., gone)
+    let points: Vec<_> = points
         .into_iter()
         .map(|(x, y)| center + point(px(x), px(y)))
         .collect();
@@ -203,9 +250,10 @@ fn paint_sector(bounds: Bounds<Pixels>, gone: f32, color: Hsla, window: &mut Win
 }
 
 /// A tab's dots after its name, or a drawer's after its icon, in a row, `scale` times their size as
-/// the tab or drawer is.
+/// the tab or drawer is. Only the first in a row is ever wiped away (`Tab::dots`): one behind it is
+/// cut out, whole but for that.
 pub(super) fn render(dots: &[Dot], scale: f32, theme: &Theme) -> Vec<impl IntoElement + use<>> {
-    // As much nearer the one before as that's there.
+    // As far over the one before as that's there.
     let mut before = 0.;
     dots.iter()
         .map(|dot| {
@@ -214,22 +262,36 @@ pub(super) fn render(dots: &[Dot], scale: f32, theme: &Theme) -> Vec<impl IntoEl
                 part,
                 gone,
             } = dot;
-            let gap = AFTER_NAME + (APART - AFTER_NAME) * before;
+            let gap = AFTER_NAME - (OVERLAP + AFTER_NAME) * before;
+            let radius = SIZE / 2. * part * scale;
+            let front = (before > 0.).then_some(Front {
+                away: (SIZE / 2. * before + gap * part) * scale + radius,
+                radius: (SIZE / 2. + CUT) * before * scale,
+            });
             before = part;
             let color = theme.section(mailbox);
             // The faint one's there a moment after it starts, and goes with the dot.
             let under = color.opacity(UNDER * (gone / UNDER_BY).min(1.) * part);
+            // What isn't a plain circle: cut out around the one in front, or partly wiped away.
+            let outline = match front {
+                Some(front) => crescent(radius, front),
+                None => (gone > 0. && gone < 1.).then(|| sector(radius, gone)),
+            };
             div()
                 .relative()
                 .flex_none()
                 .ml(px(gap * part * scale))
                 .size(px(SIZE * part * scale))
                 .rounded_full()
-                .bg(if gone > 0. { under } else { color })
-                .children((gone > 0. && gone < 1.).then(|| {
+                .map(|this| match (front, gone > 0.) {
+                    (Some(_), _) => this,
+                    (None, true) => this.bg(under),
+                    (None, false) => this.bg(color),
+                })
+                .children(outline.map(|points| {
                     canvas(
                         |_, _, _| {},
-                        move |bounds, _, window, _| paint_sector(bounds, gone, color, window),
+                        move |bounds, _, window, _| paint_outline(bounds, points, color, window),
                     )
                     .size_full()
                 }))
@@ -351,5 +413,31 @@ mod tests {
         assert!(!gone, "{left:?}");
         // Nearly all gone, there's still an outline to fill.
         assert_eq!(sector(4., 0.999).len(), 3);
+    }
+
+    #[test]
+    fn a_dot_behind_another_is_cut_out_around_it() {
+        let from_front = |(x, y): (f32, f32), away: f32| (x + away).hypot(y);
+        // As two whole ones lie: every point's on the dot's own edge, outside the cut, or on it.
+        let front = Front {
+            away: SIZE - OVERLAP,
+            radius: SIZE / 2. + CUT,
+        };
+        let shows = crescent(4., front).unwrap();
+        for &(x, y) in &shows {
+            let (own, cut) = (x.hypot(y), from_front((x, y), front.away));
+            assert!(own < 4.001 && cut > front.radius - 0.001, "{x}, {y}");
+            let on_edge = (own - 4.).abs() < 0.001 || (cut - front.radius).abs() < 0.001;
+            assert!(on_edge, "{x}, {y}");
+        }
+        // Its far side's there, the near one isn't: the cut's edge is, 0.75 before its middle.
+        let reaches = |x: f32| shows.iter().any(|at| (at.0 - x).hypot(at.1) < 0.4);
+        assert!(reaches(4.) && reaches(-0.75) && !reaches(-4.), "{shows:?}");
+        // Too far to meet, it's whole; so small it's all in the cut, there's nothing of it.
+        let far = Front { away: 10., ..front };
+        let whole = crescent(4., far).unwrap();
+        assert!(whole.iter().all(|at| (at.0.hypot(at.1) - 4.).abs() < 0.001));
+        let near = Front { away: 4.2, ..front };
+        assert!(crescent(0.4, near).is_none());
     }
 }
