@@ -1,7 +1,7 @@
 //! A right-click on a link in a message's text: its menu, at the mouse, Copy URL alone, which
 //! puts the link's URL on the pasteboard. Nothing on the text around it; a key closes it and
 //! does nothing else (`a` archives nothing, Escape doesn't leave the message). A new sender's
-//! image in a link is a chip: Copy URL there copies the link, and nothing loads. The band's
+//! image in a link is a chip: Copy URL there copies the link, and nothing loads. The sender's
 //! address, a link to its contact's page and no URL, has no menu.
 //!
 //! The mouse resting on a link shows its URL in a little popup under it (`LinkTip`), not at once;
@@ -137,7 +137,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("the menu's gone: a archives the message again", archived)?;
 
     ui.step(
-        "A new sender's image in a link is a chip: Copy URL copies the link; the band's address has no menu",
+        "A new sender's image in a link is a chip: Copy URL copies the link; the sender's address has no menu",
     );
     ui.key_logs("escape", "Escape: the list", "showed list")?;
     let (offer, _) = ui.deliver_html("someone@new-sender.example", "Spring sale", OFFER, &[]);
@@ -161,7 +161,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let loaded = ui.log_has("drew image https://new-sender.example/banner.png");
     ui.check("the image not loaded", !loaded)?;
     let address = ui.at(&format!("address of email {offer}"));
-    ui.check("the band's address is on the page", address.is_some())?;
+    ui.check("the sender's address is on the page", address.is_some())?;
     ui.log_mark();
     ui.right_click(address.unwrap());
     let opened = ui.log_since("opened the menu of");

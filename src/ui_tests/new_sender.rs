@@ -1,7 +1,8 @@
-//! A new sender's message: the band over it, its images chips until the sender's approved,
+//! A new sender's message: the window's top fading in purple and what it says of them under the
+//! subject, both gone once they're approved; its images chips until the sender's approved,
 //! marked read 3 seconds (on gpui's clock) after its end is on the page, its corner unfolding; its
 //! date in the margin, a click showing it in full and back; approving the sender by key and by the
-//! band's button, ⌘Z after each; `x` moving it to Spam without asking, the page going on to the
+//! button there, ⌘Z after each; `x` moving it to Spam without asking, the page going on to the
 //! message under it, its sender a spammer; `q` on the row of a thread replied to (my reply, once
 //! it's read) approving its new sender; and one left before its 3 seconds are up, still unread.
 //! Selecting a word with a double-click (macOS counts the clicks) and copying it to the pasteboard
@@ -13,13 +14,14 @@ use super::{Checked, MAIL, Ui};
 
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
+    let ui_height = ui.height();
     let recruiter = ui.id_of("5 Rust roles that match your profile");
     let approved = "select c.approved from contacts c
          join contact_addresses a on a.contact_id = c.id where a.address = 'emma@talenthub.io'";
     let full_dates = "select value from settings where key = 'full_dates'";
 
     ui.step(
-        "A message from a new sender: a band over it says so, with the address; remote content is blocked until it's approved, and its images are chips",
+        "A message from a new sender: a line under its subject says so, with the address and the buttons, the window's top purple; remote content is blocked until it's approved, and its images are chips",
     );
     ui.key("g j j j");
     let selected = ui.selected();
@@ -41,7 +43,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let band = format!("band of email {recruiter}");
     let shown = ui.at(&band).is_some();
-    ui.check("a band about the new sender is on the page", shown)?;
+    ui.check("what's said of the new sender is on the page", shown)?;
     let above = ui.above(&band, recruiter);
     ui.check("over the message, under its subject", above)?;
     ui.wait(ms(300));
@@ -72,6 +74,18 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.shot("new-sender-unfolding");
     ui.wait(ms(600));
     ui.shot("new-sender");
+    let purple = |[r, g, b]: [u8; 3]| b > r && r > g && b - g > 20;
+    let (top, bottom) = (ui.color_at((400, 4)), ui.color_at((20, ui_height / 2)));
+    ui.check(
+        &format!("purple at the window's top edge, {top:?}, and not further down, {bottom:?}"),
+        purple(top) && !purple(bottom),
+    )?;
+    // Where the page starts under the toolbar, the fade goes on as it was: no edge.
+    let (over, under) = (ui.color_at((20, 54)), ui.color_at((20, 58)));
+    ui.check(
+        &format!("no edge between the toolbar and the page: {over:?}, {under:?}"),
+        (0..3).all(|i| over[i].abs_diff(under[i]) <= 3),
+    )?;
 
     ui.step(
         "Who wrote it is beside the sheet, on the left, and when, as how long ago; a click shows it in full",
@@ -96,7 +110,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("remembered too", remembered.as_str(), "0")?;
 
     ui.step(
-        "q approves the sender, and the band's button does too, ⌘Z taking each back; x moves a new sender's message to Spam without asking",
+        "q approves the sender, and its button does too, ⌘Z taking each back; x moves a new sender's message to Spam without asking",
     );
     ui.key_logs(
         "q",
@@ -105,7 +119,17 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let flag = ui.sql(approved);
     ui.equals("in the database", flag.as_str(), "1")?;
-    ui.wait(ms(400));
+    let (_, before) = ui.at(&format!("date of email {recruiter}")).unwrap();
+    ui.wait(ms(100));
+    ui.shot("approving");
+    ui.wait(ms(300));
+    let (_, after) = ui.at(&format!("date of email {recruiter}")).unwrap();
+    ui.check(
+        &format!("the line and the buttons fold away, the sheet coming up: {before}, {after}"),
+        after < before - 60,
+    )?;
+    let top = ui.color_at((400, 4));
+    ui.check(&format!("no purple left: {top:?}"), !purple(top))?;
     let logo = ui.log_since("drew image cid:logo@talenthub.io");
     ui.check("its logo is drawn now, in its text", logo)?;
     ui.shot("approved");
@@ -116,8 +140,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let flag = ui.sql(approved);
     ui.equals("in the database too", flag.as_str(), "0")?;
+    ui.wait(ms(400));
+    let top = ui.color_at((400, 4));
+    ui.check(&format!("purple again: {top:?}"), purple(top))?;
     let button = ui.at("approve button");
-    ui.check("the band's Approve button is on the page", button.is_some())?;
+    ui.check("the Approve button is on the page", button.is_some())?;
     ui.log_mark();
     ui.click(button.unwrap());
     let clicked = ui.log_since("approved sender emma@talenthub.io");

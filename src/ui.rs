@@ -87,15 +87,16 @@ pub fn icon(path: &'static str, size: f32, color: Hsla) -> impl IntoElement {
 }
 
 /// The page fading into the toolbar along its top, where it scrolls under it: over what's on
-/// the page, under the drawers, menus and questions. It takes no clicks.
-pub fn toolbar_fade(theme: &Theme) -> Div {
+/// the page, under the drawers, menus and questions. `color` is the page's there
+/// (`sender_fade::Fade::under_toolbar`). It takes no clicks.
+pub fn toolbar_fade(color: Hsla) -> Div {
     div()
         .absolute()
         .top_0()
         .left_0()
         .right_0()
         .h(px(TOOLBAR_FADE))
-        .bg(theme::toolbar_fade(theme))
+        .bg(theme::toolbar_fade(color))
 }
 
 /// A button on the toolbar, lit up under the mouse. A click on it isn't the start of a window
@@ -396,7 +397,7 @@ pub fn button_key(key: &'static str, kind: ButtonKind, small: bool, theme: &Them
 }
 
 /// A button with its label, then the key that does the same at its right end: a message being
-/// written has them along the bottom of its sheet, a new sender's band its Approve and Block.
+/// written has them along the bottom of its sheet, a new sender's thread its Approve and Block.
 pub fn key_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,

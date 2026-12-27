@@ -801,7 +801,7 @@ fn buttons(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
             .child(layout::logged(format!("{id} button")))
     };
     let approve = button("approve contact", "Approve", "Q", ButtonKind::Plain, false);
-    // Blocked, Approve lets them in (as the band has it).
+    // Blocked, Approve lets them in, approved (`q` on their mail only stops blocking them).
     let block =
         (!contact.blocked).then(|| button("block contact", "Block", "E", ButtonKind::Danger, true));
     row.child(approve).children(block).into_any_element()

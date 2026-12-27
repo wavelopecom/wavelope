@@ -88,10 +88,10 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 
 ### Senders
 
-- **There's no screener.** A new sender's mail lands in the inbox, their name in purple with a question mark, until they're approved (`q`) or blocked (`e`). A band over their message shows their whole address, with Approve and Block.
-- **Spam** goes before a sender being new. The band is red and offers only Not spam, which `q` does there too: the thread goes back to the drawer `x` took it from, or to Sort through, or to Latest news for a news sender. It approves no one. `e` still blocks.
+- **There's no screener.** A new sender's mail lands in the inbox, their name in purple with a question mark, until they're approved (`q`) or blocked (`e`). With their message open, purple fades in from the top of the window, and under the subject a line shows their whole address, over Approve and Block. A click on the address shows their page.
+- **Spam** goes before a sender being new. The fade is red and the only button is Not spam, which `q` does there too: the thread goes back to the drawer `x` took it from, or to Sort through, or to Latest news for a news sender. It approves no one. `e` still blocks.
 - **A spammer** is a new sender whose mail was marked as spam, by `x`, the server's filter or another app. The rest of their mail in Sort through goes to Spam, and so does their later mail. They stay one until their mail is taken out of Spam or they're approved, blocked or made a new sender in Contacts. Deleting their spam changes nothing. An approved sender stays approved.
-- **Blocking** moves all of a sender's mail to Blocked, except what's in the Trash, and later mail goes there too. `q` lets them in as approved, each thread back where it was (but never into the Trash). `s` lets them in as a new sender and takes that thread to Sort through. Nothing is sent to anyone blocked: Send is refused until they're taken out or let in, and a reply leaves them out.
+- **Blocking** moves all of a sender's mail to Blocked, except what's in the Trash, and later mail goes there too. With their message open, the fade is gray and the only button is Stop blocking, which `q` does too: they're a new sender again, even if they were approved before, and each thread goes back where it was (but never into the Trash). `s` does the same and takes that thread to Sort through. In Contacts, `q` lets them in as approved. Nothing is sent to anyone blocked: Send is refused until they're taken out or let in, and a reply leaves them out.
 - **News** (`⇧N`) sends a sender's mail to the News tab from now on, approving them. Taking them out moves their latest news to Sort through; News archive and Read later keep theirs. In News's drawers, `a`, `s` and `d` go to News's drawers.
 
 ### Threads
@@ -99,7 +99,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 - A thread is in one place. A draft is a thread of its own until it's sent, then joins the thread it answers.
 - A thread of only mine is in no drawer until it's put in one.
 - New mail brings an archived, deleted or mine-only thread to Sort through, or to where its sender's mail goes. A thread in Get back to or Read later stays. One in Spam stays unless the sender is approved.
-- A spammer's or blocked sender's message in someone else's thread is held out of it, on a thread of its own. The band links to where it was written. `s`, or letting the sender in, puts it back, unless that thread is in the Trash: then it's filed on its own.
+- A spammer's or blocked sender's message in someone else's thread is held out of it, on a thread of its own. A line under the subject links to where it was written. `s`, or letting the sender in, puts it back, unless that thread is in the Trash: then it's filed on its own.
 - A message deleted alone in another app is a thread of its own in the Trash. Older mail and mine don't follow it there.
 
 ### Trash and emptying Spam
@@ -171,7 +171,7 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 | `s` / `⌘S` | Sort through (in News's drawers: Latest news); a message held out of a thread, back in it |
 | `d` / `⌘D` | Get back to (in News's drawers: Read later) |
 | `x` / `⌘X` | Spam (asks for an approved sender) |
-| `q` | Approve the sender; in Spam, Not spam. On my own message, the newest sender's in the thread |
+| `q` | Approve the sender; in Blocked, Stop blocking; in Spam, Not spam. On my own message, the newest sender's in the thread |
 | `e` | Block the sender (asks for an approved one) |
 | `t` / `⌘T` | To the Trash (asks); a draft, deleted |
 | `m` | Mark read or unread |

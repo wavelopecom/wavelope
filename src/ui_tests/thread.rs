@@ -206,7 +206,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("opened email {partnership}"),
     )?;
     let band = ui.at(&format!("band of email {partnership}"));
-    ui.check("a band over it says it's from a new sender", band.is_some())?;
+    ui.check("it says it's from a new sender", band.is_some())?;
     ui.wait(ms(400));
     ui.shot("new-sender-next");
     ui.key_logs(

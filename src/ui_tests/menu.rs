@@ -95,7 +95,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("shift-x", "⇧X: Spam", "showed tab junk")?;
     ui.key_logs(
         "enter",
-        "Return opens its newest, Spam's band red in the dark too",
+        "Return opens its newest, the window's top red in the dark too",
         "opened email",
     )?;
     ui.wait(Duration::from_millis(600));

@@ -4,7 +4,7 @@
 //! page); a contact's page (their card, the switch between the Inbox and News, `q`, `s` and `e`
 //! moving them to another drawer, their picture flying there as their card folds, a new sender's
 //! Approve, their mail under it, their group's drawer pulled out, `h` and `l` to the one before
-//! and after), opened from the index and from a message (its name, picture and band's address),
+//! and after), opened from the index and from a message (its name, picture and address),
 //! and back from it; the search there, which finds anyone (`OR`, in capitals, either), no card
 //! selected until Return or ↓.
 
@@ -605,11 +605,14 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let address = ui
         .at(&format!("address of email {recruiter}"))
-        .expect("the band's address");
+        .expect("the address under the subject");
     ui.log_mark();
     ui.click(address);
     let shown = ui.log_since(&format!("showed contact {emma}"));
-    ui.check("a click on the band's address shows their page too", shown)?;
+    ui.check(
+        "a click on the address under the subject shows their page too",
+        shown,
+    )?;
     ui.key("escape");
     let picture = ui
         .at(&format!("picture of email {recruiter}"))

@@ -4,10 +4,10 @@
 //! its first message's, above them all: the sheets don't repeat it), which goes up into the toolbar
 //! as the page scrolls (`subject.rs`). When it came is under the
 //! name, "3 hours ago" (a click shows the date in full, everywhere, until clicked again). A new or
-//! blocked sender's whole address is in a band under the subject, with Approve and Block; in Spam,
-//! anyone's, in a red band, with Not spam alone (`render_band`). What's done to a message is
-//! done with the keys (⌘/ lists them): there are no buttons beside it. In the main window or a
-//! window of its own.
+//! blocked sender's whole address is in a line under the subject, and in Spam anyone's, over the
+//! buttons, Approve and Block, Stop blocking, or Not spam (`sender_line.rs`), the window's top in
+//! that color (`sender_fade.rs`). Anything else done to a message is done with the keys (⌘/ lists
+//! them): there are no buttons beside it. In the main window or a window of its own.
 //!
 //! A message in a thread shows with the others, oldest first, each in full on a sheet of its
 //! own, one under the other (`GAP` apart).
@@ -94,11 +94,13 @@ mod finding;
 mod image_menu;
 mod reading;
 mod scrolling;
+mod sender_line;
 mod subject;
 mod texts;
 
 use reading::{Fading, PILL_FADE, PILL_HEIGHT, Reading};
 use scrolling::{Destination, JustSent, ToReply};
+use sender_line::SenderLine;
 pub use subject::{Rising, tabs_gone};
 use texts::{ForwardText, Texts, images_load};
 
@@ -123,7 +125,8 @@ pub const MARK_READ_AFTER: Duration = Duration::from_secs(3);
 pub const SHEET_PADDING: f32 = 44.;
 const SHEET_PADDING_TOP: f32 = 34.;
 const SHEET_PADDING_BOTTOM: f32 = SHEET_PADDING_TOP;
-/// Under the band about a sender who isn't approved, before the first sheet.
+/// Under what's said of who wrote a message, before its sheet: a band, or the line and the
+/// buttons under the subject (`sender_line.rs`).
 const BAND_GAP: f32 = 24.;
 /// An unread message's folded corner, along each edge (a list's is a little smaller).
 const FOLD: f32 = 24.;
@@ -254,6 +257,7 @@ impl Message {
         log_unsent(&email, None);
         let mut texts = Texts::new(cx);
         let has_quote = texts.show(&email, false, cx);
+        texts.say_address(doubt.is_some(), cx);
         Self {
             email,
             sender,
@@ -275,6 +279,7 @@ impl Message {
     fn update(&mut self, email: Email, cx: &mut App) {
         self.sender = sender_of(cx.store(), &email);
         self.doubt = cx.store().doubt(&email);
+        self.texts.say_address(self.doubt.is_some(), cx);
         // A contact's name edited, say.
         self.memo = read_memo(&email, self.memo.as_ref(), cx);
         // Sent meanwhile, or refused.
@@ -340,6 +345,8 @@ pub struct EmailView {
     /// logged (`subject.rs`).
     heading: subject::Heading,
     subject_up: Cell<bool>,
+    /// Under it, what the thread says of its sender: new, blocked, or that it's spam.
+    sender_line: SenderLine,
     /// The message the keys act on, by its place in `messages`: the one opened,
     /// until j, k, g, G or a click picks another.
     current: usize,
@@ -481,6 +488,7 @@ impl EmailView {
                 subject,
                 heading: Rc::default(),
                 subject_up: Cell::new(false),
+                sender_line: SenderLine::default(),
                 current,
                 scroll: ScrollHandle::new(),
                 landing: None,
@@ -1109,7 +1117,7 @@ impl EmailView {
     }
 
     /// A message in the column: the room above it (the first: the subject, the thread's
-    /// heading, and the band about a sender who isn't approved, or about spam; the others: the gap
+    /// heading, and what it says of a sender who isn't approved, or of spam; the others: the gap
     /// after the sheet before), and its sheet, with who wrote it beside it.
     fn render_message(
         &self,
@@ -1122,10 +1130,15 @@ impl EmailView {
         let width = layout.sheet_width;
         let first = index == 0;
         let sheet = self.render_sheet(index, style, theme, cx);
-        // Held out of a thread, with no band (an approved sender's), it says so on its own.
-        let band = if first {
-            self.render_band(theme, cx).or_else(|| {
-                self.render_written_in(theme).map(|line| {
+        // Held out of a thread, with nothing said of its sender (approved), it says so on its own.
+        let sender_line = first.then(|| self.render_sender_line(theme, cx)).flatten();
+        let heading_gap = match &sender_line {
+            Some(_) => 0.,
+            None => HEADING_GAP,
+        };
+        let sender_line = if first {
+            sender_line.or_else(|| {
+                (self.render_written_in(theme.secondary_text, theme)).map(|line| {
                     div()
                         .mb(px(BAND_GAP))
                         .px(px(18.))
@@ -1141,7 +1154,7 @@ impl EmailView {
         let heading = first.then(|| {
             div()
                 .pt(px(TOP))
-                .pb(px(HEADING_GAP))
+                .pb(px(heading_gap))
                 .flex()
                 .justify_center()
                 .text_size(px(HEADING_SIZE))
@@ -1174,7 +1187,7 @@ impl EmailView {
                     .flex_col()
                     .when(!first, |this| this.pt(px(GAP)))
                     .children(heading)
-                    .children(band)
+                    .children(sender_line)
                     .children(self.render_doubt(index, theme, cx))
                     .child(sheet),
             )
@@ -1419,6 +1432,7 @@ impl Render for EmailView {
             Some(_) if self.reply.is_none() => self.to_reply = None,
             _ => {}
         }
+        self.follow_sender_line(window, cx);
         self.follow_found(cx);
         if self.settle() || self.keep_gliding(crate::now(cx)) {
             window.request_animation_frame();

@@ -26,7 +26,8 @@ use super::image_menu;
 type Coming = Rc<RefCell<HashSet<(EmailId, String)>>>;
 
 pub(super) struct Texts {
-    /// The sender's address, in the band over a new or blocked sender's mail.
+    /// The sender's address, under the subject of a new or blocked sender's mail, or of spam
+    /// (`sender_line.rs`), and in the band over a message that may not be theirs.
     pub(super) address: Entity<TextField>,
     pub(super) body: Entity<TextField>,
     /// The message the body is: a click on one of its inline images' chips opens its attachment.
@@ -98,7 +99,7 @@ impl ForwardText {
     }
 }
 
-/// What the band's address links to: its contact's page, by the address after it. Never opened
+/// What the sender's address links to: its contact's page, by the address after it. Never opened
 /// as a URL: the field only says it was clicked (`TextFieldEvent::OpenLink`).
 pub(super) const CONTACT_LINK: &str = "contact:";
 
@@ -114,7 +115,7 @@ impl Texts {
         let _links = cx.subscribe(&body, move |field, event, cx| {
             body_event(id.get(), &failing, &notice, field.entity_id(), event, cx)
         });
-        // The band's address is a link to its contact's page (`CONTACT_LINK`).
+        // The sender's address is a link to its contact's page (`CONTACT_LINK`).
         let _contact = cx.subscribe(&address, |_, event, cx| {
             if let TextFieldEvent::OpenLink(url) = event
                 && let Some(address) = url.strip_prefix(CONTACT_LINK)
@@ -143,6 +144,12 @@ impl Texts {
             _links,
             _contact,
         }
+    }
+
+    /// How the sender's address looks: plain under the subject, a link in the band over a message
+    /// that may not be theirs (`doubted`).
+    pub(super) fn say_address(&self, doubted: bool, cx: &mut App) {
+        (self.address).update(cx, |address, _| address.set_plain_links(!doubted));
     }
 
     /// The memos of the forwards in `email` (`ForwardMemo::read`), read again (a contact's name

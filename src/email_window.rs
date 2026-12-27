@@ -18,6 +18,7 @@ use crate::hover_card::HoverCard;
 use crate::keys::*;
 use crate::mail::{self, MailAction, MailEvent};
 use crate::root;
+use crate::sender_fade::SenderFade;
 use crate::store::EmailId;
 use crate::text_field;
 use crate::theme::{self, theme};
@@ -64,6 +65,8 @@ pub struct EmailWindow {
     id: EmailId,
     view: Entity<EmailView>,
     title_bar: ui::TitleBar,
+    /// The color at its top, a new or blocked sender's thread open, or spam.
+    sender_fade: SenderFade,
     /// A question over the page (`confirm.rs`: before something that lasts), with the keyboard.
     asking: Option<Asking>,
     /// Someone's card over the page, as the mouse rests on their name (`hover_card.rs`).
@@ -101,6 +104,7 @@ impl EmailWindow {
             id,
             view,
             title_bar: ui::TitleBar::default(),
+            sender_fade: SenderFade::default(),
             asking: None,
             hover_card: cx.new(|cx| HoverCard::new(window, cx)),
             wheel: Wheel::default(),
@@ -188,8 +192,10 @@ impl Asks for EmailWindow {
 }
 
 impl Render for EmailWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx).clone();
+        let notice = self.view.read(cx).sender_notice();
+        let fade = self.sender_fade.frame(notice, window, cx);
         self.wheel
             .on(div())
             .key_context("Mail EmailWindow")
@@ -220,6 +226,7 @@ impl Render for EmailWindow {
             .bg(theme.background)
             .font_family(theme::SANS)
             .text_color(theme.text)
+            .children(fade.ground(0.))
             .child(
                 div()
                     .id("toolbar")
@@ -235,8 +242,9 @@ impl Render for EmailWindow {
                     .min_h_0()
                     .overflow_hidden()
                     .bg(theme.background)
+                    .children(fade.ground(ui::TOOLBAR_HEIGHT))
                     .child(self.view.clone())
-                    .child(ui::toolbar_fade(&theme))
+                    .child(fade.under_toolbar())
                     .children(self.asking.as_ref().map(Asking::render))
                     .child(self.hover_card.clone()),
             )

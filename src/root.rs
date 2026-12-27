@@ -50,11 +50,13 @@ use crate::mail::{self, MailAction, MailEvent};
 use crate::mail_list::{self, ListMode, MailList, MailListEvent};
 use crate::marks;
 use crate::navigation::{Drawer, Tab};
+use crate::sender_fade::SenderFade;
 use crate::settings_page::SettingsPage;
 use crate::store::{
     ContactId, ContactStatus, EmailId, Mailbox, Purge, Role, SPAM_GRACE_SECONDS, SpamCount, Store,
     StoreContext as _,
 };
+use crate::switch::Switch;
 use crate::tab_pill::Slide;
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
@@ -287,8 +289,9 @@ pub fn start_over_in_main_window(cx: &mut App) {
 }
 
 /// Shows contact `id`'s page in the main window, from another window or its own (a click on a
-/// name, a picture or the band's address): back (Escape) goes to where it was. Once what's being
-/// done in a window now is done: the main window can't be updated from inside its own update.
+/// name, a picture or the address under the subject): back (Escape) goes to where it was. Once
+/// what's being done in a window now is done: the main window can't be updated from inside its own
+/// update.
 pub fn show_contact_in_main_window(id: ContactId, cx: &mut App) {
     cx.defer(move |cx| {
         in_main_window(cx, move |root, window, cx| {
@@ -421,9 +424,11 @@ pub struct Root {
     closed_menu: Option<(ToolbarMenu, Point<Pixels>)>,
     title_bar: ui::TitleBar,
     /// The mouse is on the toolbar: the tabs are back in it, if the thread's subject took their
-    /// place, as far as they've faded in (`toolbar::TabsBack`).
+    /// place, as far as they've faded in (`Switch`).
     on_toolbar: bool,
-    tabs_back: toolbar::TabsBack,
+    tabs_back: Switch,
+    /// The color at the window's top, with a new sender's thread open, a blocked one's or spam.
+    sender_fade: SenderFade,
     /// A message on its way to another mailbox.
     flight: Option<Flight>,
     /// An undone action's message, to fly back to once it shows again (it's laid out in the
@@ -553,7 +558,8 @@ impl Root {
             closed_menu: None,
             title_bar: ui::TitleBar::default(),
             on_toolbar: false,
-            tabs_back: toolbar::TabsBack::default(),
+            tabs_back: Switch::default(),
+            sender_fade: SenderFade::default(),
             flight: None,
             returning: None,
             visit: None,
@@ -1804,6 +1810,11 @@ impl Render for Root {
             .update(cx, |card, cx| card.on_page(shows, cx));
         self.note_place(cx);
         self.pause_reading(cx);
+        let notice = match &self.page {
+            Page::Email(view) => view.read(cx).sender_notice(),
+            _ => None,
+        };
+        let fade = self.sender_fade.frame(notice, window, cx);
         // A flight's drawer not on the page comes up for it first.
         self.keep_visit(window, cx);
         self.resolve_return(window, cx);
@@ -2016,8 +2027,9 @@ impl Render for Root {
             // One page from the top edge down, the toolbar on it.
             .bg(theme.background)
             .text_color(theme.text)
+            .children(fade.ground(0.))
             .child(side_buttons)
-            .child(self.render_toolbar(gulp, &drawn, window, cx))
+            .child(self.render_toolbar(gulp, &drawn, &fade, window, cx))
             .child(
                 div()
                     .relative()
@@ -2025,6 +2037,7 @@ impl Render for Root {
                     .min_h_0()
                     .overflow_hidden()
                     .bg(theme.background)
+                    .children(fade.ground(ui::TOOLBAR_HEIGHT))
                     .child(record_page)
                     .children(under_page)
                     .child(
@@ -2045,9 +2058,10 @@ impl Render for Root {
                             .occlude()
                             .bg(theme.background)
                             .opacity(fading)
+                            .children(fade.ground(ui::TOOLBAR_HEIGHT))
                             .child(view)
                     }))
-                    .child(ui::toolbar_fade(&theme))
+                    .child(fade.under_toolbar())
                     .children(match home_drawers {
                         Some(tab) => Some(self.render_drawers(tab, home_sunk, gulp, &theme, cx)),
                         None => {

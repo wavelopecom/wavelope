@@ -1,11 +1,11 @@
 //! Spam, a drawer with an icon for a name; and the lookalike's invoice, written in Maria's thread
-//! and held out of it into Spam: the band says where it was written (a link to it), `s` puts it
-//! back, ⌘Z holds it out again. A message in Spam has Spam's red band over it, a new sender's
-//! too; `q` (or the band's Not spam) takes it out, back where it
-//! was, its sender as they were. A spammer's next message comes in to Spam, and `x` on a new
-//! sender's takes the rest of theirs in Sort through along (⌘Z, all back). Mail the server put in
-//! Junk does as `x` does: its new sender a spammer, the rest of theirs in Sort through along. A
-//! message in Spam in a window of its own is the VM's.
+//! and held out of it into Spam: the line under its subject says where it was written (a link to
+//! it), `s` puts it back, ⌘Z holds it out again. A message in Spam says so in red, a new sender's
+//! too; `q` (or the button, Not spam) takes it out, back where it was, its sender as they were. A
+//! spammer's next message comes in to Spam, and `x` on a new sender's takes the rest of theirs in
+//! Sort through along (⌘Z, all back). Mail the server put in Junk does as `x` does: its new sender
+//! a spammer, the rest of theirs in Sort through along. A message in Spam in a window of its own is
+//! the VM's.
 
 use std::time::Duration;
 
@@ -59,7 +59,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let link = format!("written in link of email {lookalike}");
     let shown = ui.at_since(&link);
     ui.check(
-        "the band over it says where it was written, a link",
+        "a line under its subject says where it was written, a link",
         shown.is_some(),
     )?;
     ui.wait(ms(500));
@@ -110,7 +110,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let listed = ui.log_since("loaded 4 emails in junk");
     ui.check("listed there again", listed)?;
 
-    ui.step("A new sender's message in Spam has Spam's red band over it, not a new sender's");
+    ui.step("A new sender's message in Spam says Spam under its subject, not New sender");
     let prize = ui.id_of("You have won €1,000,000");
     let new_sender = "select c.approved from contacts c
          join contact_addresses a on a.contact_id = c.id
@@ -124,7 +124,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("enter", "Return opens it", &format!("opened email {prize}"))?;
     ui.wait(ms(300));
     let band = ui.at_since(&format!("band of email {prize}"));
-    ui.check("a band over it", band.is_some())?;
+    ui.check("it says so", band.is_some())?;
     let not_spam = ui.at_since("not spam button");
     ui.check("Spam's: with Not spam", not_spam.is_some())?;
     let approve = ui.at_since("approve button");
@@ -179,7 +179,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("its sender a spammer again", spam.as_str(), "1")?;
 
     ui.step(
-        "An approved sender's message archived, then moved to Spam: the band's Not spam takes it back to the archive",
+        "An approved sender's message archived, then moved to Spam: the button there takes it back to the archive",
     );
     let build = ui.id_of("[wavelope] Build passed on main");
     ui.key_logs("escape", "Escape: Spam's list", "showed list")?;
@@ -223,7 +223,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     // Where the prize's was: its position isn't logged again.
     let button = ui.at("not spam button");
     ui.check(
-        "Spam's band is over an approved sender's message too, with Not spam",
+        "It says Spam over an approved sender's message too, with Not spam",
         band.is_some() && button.is_some(),
     )?;
     ui.shot("spam-band-approved");

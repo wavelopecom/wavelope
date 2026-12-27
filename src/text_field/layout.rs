@@ -1080,7 +1080,7 @@ fn runs(
             (field.found_current.and_then(|index| field.found.get(index))).is_some_and(within);
         let color = if is_found {
             colors.found_text
-        } else if style.link {
+        } else if style.link && !field.plain_links {
             colors.link
         } else if is_faint {
             colors.faint
@@ -1101,7 +1101,7 @@ fn runs(
                 thickness: px(1.5),
                 wavy: true,
             })
-        } else if style.link && !is_picture {
+        } else if style.link && !is_picture && !field.plain_links {
             // A hairline under a link, to tell it from the words around it (not its picture's).
             Some(UnderlineStyle {
                 color: Some(colors.link_line),

@@ -116,6 +116,8 @@ Paths are under `src/`.
 | `root/drawers.rs` | the drawers along the bottom, and one coming up for a flight |
 | `root/find.rs` | the find field in the toolbar |
 | `tab_pill.rs` | the open tab's pill, sliding |
+| `sender_fade.rs` | the color at the window's top with a new or blocked sender's thread open, or spam |
+| `switch.rs` | something that shows or doesn't, on its way from one to the other |
 | `email_window.rs` | a message in its own window |
 | `mail_list.rs` | the list of messages: a mailbox's, a search's, a contact's |
 | `list_scroll.rs` | a list's scroll position, and half pages |
@@ -126,7 +128,8 @@ Paths are under `src/`.
 | `email_view/reading.rs` | marking as read, and the pill that counts down |
 | `email_view/scrolling.rs` | the column gliding from message to message |
 | `email_view/subject.rs` | the subject going up into the toolbar as the page scrolls |
-| `email_view/band.rs` | the band over a new or blocked sender's mail, and in Spam |
+| `email_view/sender_line.rs` | under the subject, that the sender's new or blocked, or that it's spam, and the buttons |
+| `email_view/band.rs` | the band over a message that may not be from who it says |
 | `email_view/image_menu.rs` | the menu on an image |
 | `email_view/finding.rs` | finding in the open thread |
 | `memo.rs` | who a message went to, and a forward's header, drawn |

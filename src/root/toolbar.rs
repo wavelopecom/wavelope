@@ -3,7 +3,7 @@
 //! `help.rs`).
 
 use std::cell::Cell;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, Focusable, MouseButton, MouseDownEvent, Pixels,
@@ -20,6 +20,7 @@ use crate::keys::*;
 use crate::layout;
 use crate::mail_list::{COLUMN_WIDTH, ListMode};
 use crate::navigation::Tab;
+use crate::sender_fade::Fade;
 use crate::store::Mailbox;
 use crate::tab_pill::{self, Slide};
 use crate::text_field;
@@ -40,41 +41,6 @@ fn log_open_tab(tab: Option<Tab>) {
 
 /// How long the tabs take to come back in place of the thread's subject, and to go again.
 const TABS_BACK: Duration = Duration::from_millis(120);
-
-/// The tabs back in the toolbar in place of the thread's subject (or going again): since when, and
-/// from how far.
-#[derive(Default)]
-pub(super) struct TabsBack {
-    back: bool,
-    from: f32,
-    since: Option<Instant>,
-}
-
-impl TabsBack {
-    /// How far back they are at `now`, from 0 to 1.
-    fn at(&self, now: Instant) -> f32 {
-        let to = if self.back { 1. } else { 0. };
-        let Some(since) = self.since else {
-            return to;
-        };
-        let part = now.saturating_duration_since(since).as_secs_f32() / TABS_BACK.as_secs_f32();
-        self.from + (to - self.from) * part.min(1.)
-    }
-
-    /// `back` from `now` on, or not, from as far as they are; at once with no `fading`. Returns
-    /// how far back they are, and whether they're still on their way.
-    fn go(&mut self, back: bool, fading: bool, now: Instant) -> (f32, bool) {
-        if self.back != back {
-            self.from = self.at(now);
-            self.back = back;
-            self.since = fading.then_some(now);
-        }
-        if (self.since).is_some_and(|since| now.saturating_duration_since(since) >= TABS_BACK) {
-            self.since = None;
-        }
-        (self.at(now), self.since.is_some())
-    }
-}
 
 impl Root {
     /// Draws an anchor's place as it's laid out, for the next frame's flight.
@@ -196,10 +162,11 @@ impl Root {
         &mut self,
         gulp: Option<Gulp>,
         drawn: &Anchors,
+        fade: &Fade,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let theme = theme(cx).clone();
+        let theme = fade.on_toolbar(theme(cx).clone());
         let contact_page = matches!(self.list.read(cx).mode(), ListMode::Contact(_));
         let back_label: Option<SharedString> = match (&self.page, self.searching) {
             // Escape keeps what's written in Drafts, and shows them.
@@ -263,7 +230,11 @@ impl Root {
             .is_some_and(|flight| matches!(self.anchor_for(flight.to), Anchor::Tab(_)));
         let typing = self.searching && self.search.focus_handle(cx).is_focused(window);
         let back = self.on_toolbar || typing || to_tab;
-        let (back, fading) = (self.tabs_back).go(back, !cx.reduce_motion(), crate::now(cx));
+        let (back, fading) = (self.tabs_back).go(
+            back,
+            (!cx.reduce_motion()).then_some(TABS_BACK),
+            crate::now(cx),
+        );
         if fading {
             window.request_animation_frame();
         }

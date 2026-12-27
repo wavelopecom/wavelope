@@ -140,6 +140,9 @@ pub struct TextField {
     on_toolbar: bool,
     /// Text to select and copy, not to edit (see `read_only`).
     read_only: bool,
+    /// Its links look like the text around them, only the pointing hand saying they're links (a
+    /// sender's address).
+    plain_links: bool,
     /// Read-only: parts shown in the secondary text color (a note about a message).
     muted: Vec<Range<usize>>,
     /// Read-only: parts shown fainter still, and smaller, in the signature's color (a message's:
@@ -288,6 +291,11 @@ impl TextField {
         this
     }
 
+    /// Draws its links as the text around them (`plain`), or as links.
+    pub fn set_plain_links(&mut self, plain: bool) {
+        self.plain_links = plain;
+    }
+
     /// Shows new text in a read-only field (see `read_only`). The selection stays if the text
     /// is the same.
     pub fn set_read_only_text(&mut self, text: &str, cx: &mut Context<Self>) {
@@ -426,6 +434,7 @@ impl TextField {
             spellcheck: false,
             on_toolbar: false,
             read_only: false,
+            plain_links: false,
             centered: false,
             pictures: HashMap::new(),
             picture_states: HashMap::new(),

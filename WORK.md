@@ -6,7 +6,6 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
-- [ ] A new sender's thread without the band, and Blocked's and Spam's: a color fading in from the top of the window, a plain line under the subject and the buttons under it. A mockup to look at, [references/sender-fade.html](references/sender-fade.html), not built. It drops the note that nothing remote loads.
 - [ ] The installed app is signed with a certificate now: install a build, choose Always Allow when macOS asks about the token, then install a build from a later commit. It shouldn't ask again.
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui. Its next step, the editor on an iPhone, is paused with the rest of the iPhone work. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Senders HEY had screened out may be among those the import approved, and so be cards in Fastmail's address book: nothing in the export tells them apart.
@@ -87,6 +86,13 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 - Decision: `ios/` is out of the normal development cycle until the operator takes it up again. AGENTS.md says so, and `script/check-core` and CI no longer build the core for an iPhone.
 - Left for then: profile on a device. While a message counts down or the envelope flies, the whole view is built each frame.
+
+### 2026-12-27 — A new or blocked sender's thread, and spam: a fade in place of the band
+
+- Decisions, from `references/sender-fade.html`: purple (Blocked gray, Spam red) fades in from the top of the window and stays as the thread scrolls. Under the subject, "New sender: address" in a plain line at 18, and under it the buttons. The note that nothing remote loads is gone. The address looks like plain text, and a click on it still shows its contact's page.
+- Decision: in Blocked, the button is Stop blocking, and `q` there makes them a new sender again, even if they were approved before, each thread back where it was. It approved them till now. Approving them takes another `q`, or `q` in Contacts.
+- [x] Approved with the thread open, the line and the buttons fold away as the fade goes; undone, they're back. The band stays over a message that may not be from who it says.
+- [x] Checks: 639 Rust tests; 2,562 off screen; VM core, `new-sender`, `spam`, `window` and `contacts` 390, 0 failed.
 
 ### 2026-12-27 — Blocked, Spam and the Trash in News, the Trash in Writings
 

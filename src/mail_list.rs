@@ -1492,7 +1492,7 @@ impl MailList {
             .collect::<Vec<_>>()
             .join(" ");
         // In Blocked, everyone's blocked: none of them is new. In Spam, spam goes before a
-        // sender being new: their name's as anyone's, as their band is Spam's (`email_view.rs`).
+        // sender being new: their name's as anyone's, as the line over their mail says Spam.
         let new_sender = !email.sender_approved
             && !outgoing
             && !matches!(email.mailbox, Mailbox::Blocked | Mailbox::Junk);

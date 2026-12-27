@@ -10,6 +10,7 @@ use gpui::{
 
 use crate::LogErr;
 use crate::color::oklch;
+use crate::mail::SenderNotice;
 use crate::store::{ContactStatus, Mailbox, StoreContext as _};
 
 /// The font for everything: Atkinson Hyperlegible Next, compiled in (`fonts.rs`).
@@ -130,12 +131,12 @@ pub struct Theme {
     pub link: Hsla,
     pub link_line: Hsla,
     /// A sender who isn't approved yet, purple: their name in a list and the question mark in a
-    /// circle before it, with its glow; the band over their mail, on its background, inside its
-    /// border (darker, to stand out from the page around it).
+    /// circle before it, with its glow; and what a badge saying so is on.
     pub new_sender: Hsla,
     pub new_sender_background: Hsla,
-    pub new_sender_border: Hsla,
     pub new_sender_glow: Hsla,
+    /// What a thread says of its sender (`references/sender-fade.html`).
+    pub notices: Notices,
     /// The circle a picture of who wrote a message is a placeholder on (`margin.rs`).
     pub picture: Hsla,
     /// An unread message's folded corner (`fold.rs`): its lining, light at the fold and deep at
@@ -144,8 +145,8 @@ pub struct Theme {
     pub fold_lining_light: Hsla,
     pub fold_lining: Hsla,
     pub fold_shadow: Hsla,
-    /// Spam, and anything else that warns; the band over mail in Spam on its background, inside
-    /// its border (as a new sender's is in purple).
+    /// Spam, and anything else that warns; the band over mail that may not be from who it says,
+    /// on its background, inside its border.
     pub danger: Hsla,
     pub danger_background: Hsla,
     pub danger_border: Hsla,
@@ -276,6 +277,28 @@ pub struct Sections {
     pub settings: Hsla,
 }
 
+/// The colors of what a thread says of its sender (`SenderNotice`): at the window's top edge,
+/// fading into the page (`sender_fade.rs`), and the words "New sender:" on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NoticeColors {
+    pub fade: Hsla,
+    pub text: Hsla,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Notices {
+    new_sender: NoticeColors,
+    blocked: NoticeColors,
+    spam: NoticeColors,
+}
+
+fn notice(fade: (f32, f32, f32), text: (f32, f32, f32)) -> NoticeColors {
+    NoticeColors {
+        fade: oklch(fade.0, fade.1, fade.2).into(),
+        text: oklch(text.0, text.1, text.2).into(),
+    }
+}
+
 /// A drawer's colors: its own, the number on it, and the line under its name.
 fn drawer(front: (f32, f32, f32), text: (f32, f32, f32), stroke: (f32, f32, f32)) -> DrawerColors {
     DrawerColors {
@@ -286,6 +309,14 @@ fn drawer(front: (f32, f32, f32), text: (f32, f32, f32), stroke: (f32, f32, f32)
 }
 
 impl Theme {
+    pub fn sender_notice(&self, notice: SenderNotice) -> NoticeColors {
+        match notice {
+            SenderNotice::NewSender => self.notices.new_sender,
+            SenderNotice::Blocked => self.notices.blocked,
+            SenderNotice::Spam => self.notices.spam,
+        }
+    }
+
     /// A list's own color: the line under its name over it, and its empty drawing's (`empty.rs`).
     /// The named drawers' is their line's (News's archive gray as the inbox's, the
     /// latest news blue, Read later turquoise); the others' their own (`Sections`).
@@ -381,8 +412,14 @@ impl Theme {
             link_line: oklch(0.455, 0.155, 264.).hsla().alpha(0.45),
             new_sender: oklch(0.540, 0.200, 305.).into(),
             new_sender_background: oklch(0.955, 0.035, 305.).into(),
-            new_sender_border: oklch(0.760, 0.120, 305.).into(),
             new_sender_glow: oklch(0.620, 0.230, 305.).hsla().alpha(0.55),
+            // The words a step darker than their colors elsewhere, to read on the fades (4.9:1
+            // and more).
+            notices: Notices {
+                new_sender: notice((0.850, 0.095, 305.), (0.470, 0.200, 305.)),
+                blocked: notice((0.830, 0.012, 78.), (0.440, 0.011, 78.)),
+                spam: notice((0.850, 0.085, 25.), (0.490, 0.180, 25.)),
+            },
             picture: oklch(0.923, 0.012, 88.).into(),
             fold_lining_light: oklch(0.780, 0.100, 240.).into(),
             fold_lining: oklch(0.580, 0.160, 250.).into(),
@@ -519,8 +556,12 @@ impl Theme {
             link_line: oklch(0.800, 0.090, 262.).hsla().alpha(0.45),
             new_sender: oklch(0.740, 0.150, 305.).into(),
             new_sender_background: oklch(0.300, 0.060, 305.).into(),
-            new_sender_border: oklch(0.440, 0.110, 305.).into(),
             new_sender_glow: oklch(0.680, 0.200, 305.).hsla().alpha(0.60),
+            notices: Notices {
+                new_sender: notice((0.370, 0.120, 305.), (0.740, 0.150, 305.)),
+                blocked: notice((0.370, 0.008, 75.), (0.770, 0.010, 80.)),
+                spam: notice((0.360, 0.095, 25.), (0.720, 0.165, 25.)),
+            },
             picture: oklch(0.320, 0.007, 70.).into(),
             fold_lining_light: oklch(0.800, 0.090, 235.).into(),
             fold_lining: oklch(0.620, 0.130, 245.).into(),
@@ -685,13 +726,13 @@ fn native_appearance(mode: ThemeMode) -> Option<WindowAppearance> {
     }
 }
 
-/// Where the page scrolls under the toolbar, it fades into it: the page's color at the top,
-/// clear at the bottom (`ui::TOOLBAR_FADE` high), blended in Oklab.
-pub fn toolbar_fade(theme: &Theme) -> Background {
+/// Where the page scrolls under the toolbar, it fades into it: `color`, what's there with nothing
+/// scrolled, at the top, clear at the bottom (`ui::TOOLBAR_FADE` high), blended in Oklab.
+pub fn toolbar_fade(color: Hsla) -> Background {
     linear_gradient(
         180.,
-        linear_color_stop(theme.background, 0.),
-        linear_color_stop(theme.background.opacity(0.), 1.),
+        linear_color_stop(color, 0.),
+        linear_color_stop(color.opacity(0.), 1.),
     )
     .color_space(ColorSpace::Oklab)
 }

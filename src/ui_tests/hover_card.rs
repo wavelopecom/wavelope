@@ -1,5 +1,5 @@
 //! Someone's card over the page, as the mouse rests on their name on a list's row (sent, in
-//! Writings, whom it's to; elsewhere, mine is me), beside their message, in the band over it or on
+//! Writings, whom it's to; elsewhere, mine is me), beside their message, under its subject or on
 //! their pill in To: after a moment, not at once (an address no contact has, a pill of its own, has
 //! a tooltip instead); their name and address to select and copy, the switch for where their mail
 //! goes, Edit opening the editor over the page, back there after, their picture their page; staying while the mouse
@@ -120,7 +120,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.log_mark();
     ui.click((40, 700));
 
-    ui.step("Beside her message, and on the band's address, the same");
+    ui.step("Beside her message, and on the address under the subject, the same");
     ui.mouse_to((40, 700));
     ui.key_logs(
         "enter",
@@ -142,12 +142,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(500));
     let address = ui
         .at(&format!("address of email {recruiter}"))
-        .expect("the band's address");
+        .expect("the address under the subject");
     ui.log_mark();
     ui.mouse_to(address);
     ui.wait(ms(650));
     let card = ui.log_since(&shown);
-    ui.check("the band's address: her card", card)?;
+    ui.check("the address: her card", card)?;
     ui.step(
         "Its switch sends her mail to News (which approves her, as on her page), and back; the \
          card shows it, and stays",

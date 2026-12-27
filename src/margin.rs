@@ -1,10 +1,10 @@
 //! Who wrote a message, beside its sheet, as in a conversation: their picture (their contact's, or
 //! their face: `avatars.rs`; mine, my card's: `Contact::me`), their name and when it came, in the
 //! margin on the left of their sheet; mine on the right of mine (and of a message being written).
-//! The address isn't there: a new or blocked sender's is in the band over the thread
-//! (`EmailView::render_band`). Where the margins have no room for a name (a message's own window),
-//! only the picture is in the margin, and the name and the date are on a line above the sheet, on
-//! its side.
+//! The address isn't there: a new or blocked sender's is under the thread's subject
+//! (`email_view/sender_line.rs`). Where the margins have no room for a name (a message's own
+//! window), only the picture is in the margin, and the name and the date are on a line above the
+//! sheet, on its side.
 
 use std::sync::Arc;
 
@@ -42,8 +42,8 @@ pub struct Who {
     pub side: Side,
     pub name: SharedString,
     /// Under the name: when it came (or what's being written). (Where the message is, its
-    /// drawer pulled out under it; whether its sender's new, the band over it; who it went to,
-    /// and a Reply-To that isn't the sender, its memo at the top of its sheet: `memo.rs`.)
+    /// drawer pulled out under it; whether its sender's new, the line under the subject; who it
+    /// went to, and a Reply-To that isn't the sender, its memo at the top of its sheet: `memo.rs`.)
     pub when: AnyElement,
     /// The current message: its name in the text's color, the others' a little grayer.
     pub current: bool,

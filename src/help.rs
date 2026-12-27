@@ -53,7 +53,7 @@ const SECTIONS: &[Section] = &[
             ),
             (
                 &["Q"],
-                "Approve the sender; in Spam, not spam: back where it was",
+                "Approve the sender; in Blocked, stop blocking them; in Spam, not spam",
             ),
             (&["M"], "Mark read, or unread"),
             (

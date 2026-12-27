@@ -1,7 +1,7 @@
 //! `e` blocks a new sender (without asking), ⌘Z lets them in again, and Blocked, a drawer, has
 //! their mail: Space opens its newest, as Return does. All of a blocked sender's mail is there,
-//! the archive's too: `a` on it is refused, and letting them in (`q`) takes each thread back where
-//! it was.
+//! the archive's too: `a` on it is refused, and letting them in (`q`, Stop blocking) takes each
+//! thread back where it was.
 
 use std::time::Duration;
 
@@ -79,6 +79,12 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("opened email {kevin}"),
     )?;
     ui.wait(Duration::from_millis(600));
+    let fades = ui.log_since("the window's top fades in: Blocked");
+    ui.check("the window's top fades in for a blocked sender", fades)?;
+    let button = ui.at_since("stop blocking button");
+    ui.check("with Stop blocking", button.is_some())?;
+    let block = ui.at_since("block button");
+    ui.check("alone", block.is_none())?;
     ui.shot("blocked-message");
     ui.key_logs("escape", "Escape goes back", "showed list")?;
     ui.key_logs("!", "⇧1 back to the inbox", "showed tab inbox")?;
@@ -158,7 +164,10 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(Duration::from_millis(600));
     ui.shot("blocked-all-of-hers");
 
-    ui.step("Her mail stays there: a is refused; q lets her in, each thread back where it was");
+    ui.step(
+        "Her mail stays there: a is refused; q stops blocking her, a new sender now, each thread \
+         back where it was",
+    );
     // Its row is its newest message, mine (a reply).
     let photos_row = |ui: &Ui| ui.selected().is_some_and(|id| ui.same_thread(id, photos));
     ui.key("g");
@@ -179,7 +188,16 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("it shakes", shook)?;
     let mailbox = ui.mailbox_of(photos);
     ui.equals("still in Blocked", mailbox.as_str(), "blocked")?;
-    ui.key_logs("q", "q lets her in", &format!("approved sender {jana}"))?;
+    ui.key_logs(
+        "q",
+        "q: not blocked any more",
+        &format!("unblocked sender {jana}"),
+    )?;
+    let flags = ui.sql(&format!(
+        "select c.approved, c.blocked from contacts c
+         join contact_addresses a on a.contact_id = c.id where a.address = '{jana}'"
+    ));
+    ui.equals("nor approved: a new sender", flags.as_str(), "0|0")?;
     let mailbox = ui.mailbox_of(photos);
     ui.equals(
         "her photos back in the archive",
