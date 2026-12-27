@@ -178,8 +178,12 @@ const FRAME: Duration = Duration::from_millis(16);
 
 /// How many scenarios run at once.
 const AT_ONCE: usize = 6;
-/// The longest a scenario may take before it's stopped.
-const TIMEOUT: Duration = Duration::from_secs(60);
+/// The longest a scenario may take before it's stopped: it only catches one that hangs. GitHub's
+/// runners take up to ten times as long as a Mac here, some of them twice as long as others.
+fn time_limit() -> Duration {
+    let on_ci = std::env::var_os("CI").is_some();
+    Duration::from_secs(if on_ci { 180 } else { 60 })
+}
 
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -310,12 +314,12 @@ fn run_one(name: &str, dir: &Path) -> Outcome {
         stdout.read_to_string(&mut output).ok();
         output
     });
-    let started = Instant::now();
+    let (started, limit) = (Instant::now(), time_limit());
     let status = loop {
         if let Some(status) = child.try_wait().ok().flatten() {
             break Some(status);
         }
-        if started.elapsed() > TIMEOUT {
+        if started.elapsed() > limit {
             child.kill().ok();
             child.wait().ok();
             break None;
@@ -333,7 +337,7 @@ fn run_one(name: &str, dir: &Path) -> Outcome {
         .map(str::to_string);
     if failure.is_none() {
         let ended = match status {
-            None => Some(format!("stopped after {} s", TIMEOUT.as_secs())),
+            None => Some(format!("stopped after {} s", limit.as_secs())),
             Some(status) if !status.success() => Some(format!("crashed ({status})")),
             Some(_) => None,
         };
