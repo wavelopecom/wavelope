@@ -1,7 +1,7 @@
-//! Settings (⌘,), under its name as a list is, its line turquoise: the account the mail syncs
-//! with (`account.rs`), the language rules that pick a message's language from its recipient, whether Slovak
-//! words get their diacritics as they're typed, and up to how big square images are left out of a
-//! message's text (`images::small_squares`). Who mail is sent as, and my signatures, are on my
+//! Settings (⌘,), under its name as a list is, its line turquoise: the account the mail syncs with
+//! (`account.rs`), the language rules that pick a message's language from its recipient, whether
+//! Slovak words get their diacritics as they're typed, and up to how big square images are left out
+//! of a message's text (`images::small_squares`). Who mail is sent as, and my signatures, are on my
 //! card, under Me in Contacts (`Contact::me`).
 
 mod account;
@@ -687,7 +687,7 @@ impl Render for SettingsPage {
         let title = mail_list::title(
             "Settings".into(),
             "settings",
-            (theme.sections.settings, None),
+            theme.sections.settings,
             drawn,
             &theme,
         )

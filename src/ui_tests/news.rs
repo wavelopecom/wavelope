@@ -1,12 +1,12 @@
 //! News: an HTML newsletter through Wavelope's own subset of HTML, its images drawn (its sender's
 //! approved; inline ones, attachments: nothing comes over the network), a link and a picture
-//! clicked (logged, not opened: `crate::off_screen`). News's drawers along the
-//! bottom of its pages, as the inbox's: its archive, the latest news (pulled out over its list and
-//! a message from it) and Read later; `a`, `s` and `d` sorting a newsletter among them, none
-//! coming up; ⇧A, ⇧S and ⇧D on its pages opening them, Tab and ⇧Tab going round them. A
-//! newsletter deleted has the Trash's drawer come up (News's sinking first), and ⇧N on another,
-//! its sender out of the news, Sort through's after the Trash's has sunk. Its original (a web
-//! view, which needs the real run loop) and a message in a window of its own are the VM's.
+//! clicked (logged, not opened: `crate::off_screen`). News's drawers along the bottom of its pages,
+//! as the inbox's: its archive, the latest news (pulled out over its list and a message from it),
+//! Read later, Blocked, Spam and the Trash; `a`, `s` and `d` sorting a newsletter among them, none
+//! coming up; ⇧A, ⇧S and ⇧D on its pages opening them, Tab and ⇧Tab going round them. A newsletter
+//! deleted goes into the Trash on the page, and back; ⇧N, its sender out of the news, has Sort
+//! through's drawer come up (News's sinking first). Its original (a web view, which needs the real
+//! run loop) and a message in a window of its own are the VM's.
 
 use std::time::Duration;
 
@@ -168,9 +168,15 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     for (key, to) in [
         ("tab", "read_later"),
+        ("tab", "blocked"),
+        ("tab", "junk"),
+        ("tab", "trash"),
         ("tab", "news_archive"),
         ("tab", "news"),
         ("shift-tab", "news_archive"),
+        ("shift-tab", "trash"),
+        ("shift-tab", "junk"),
+        ("shift-tab", "blocked"),
         ("shift-tab", "read_later"),
         ("shift-tab", "news"),
     ] {
@@ -192,7 +198,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("read as it was", seen(ui), unread)?;
 
     ui.step(
-        "t on a newsletter: the Trash's drawer comes up for it, News's sinking first, and goes back down 3 s after; ⌘Z brings it up again; ⇧N on another, its sender out of the news, has Sort through's come up once the Trash's has sunk",
+        "t on a newsletter: its envelope flies into the Trash's drawer, on the page; s there puts it back; ⇧N, its sender out of the news, has Sort through's come up once News's have sunk",
     );
     ui.key_logs("#", "⇧3 shows the news", "showed tab news")?;
     let selected = ui.selected();
@@ -201,41 +207,34 @@ pub fn run(ui: &mut Ui) -> Checked {
         "t",
         &format!("moving email {byte} to trash"),
         "t deletes it",
-        "drawer trash came up",
-    )?;
-    ui.wait(Duration::from_millis(700));
-    let up = ui.at("drawer trash").is_some();
-    ui.check("it's up", up)?;
-    ui.shot("trash-comes-up");
-    // Its stay counts from the end of the flight.
-    ui.wait(Duration::from_millis(600));
-    ui.advance(Duration::from_millis(3_200));
-    let down = ui.log_since("drawer trash went back down");
-    ui.check("3 s after, it goes back down", down)?;
-    ui.wait(Duration::from_millis(600));
-    ui.key_logs(
-        "cmd-z",
-        "⌘Z takes it out of the Trash",
-        &format!("undid Moved to Trash of email {byte}"),
-    )?;
-    let came = ui.log_since("drawer trash came up");
-    ui.check("the Trash's comes up again, to let it out", came)?;
-    ui.wait(Duration::from_millis(1_600));
-    ui.equals("it's in the latest news again", place(ui).as_str(), "news")?;
-    ui.key_asked(
-        "t",
-        &format!("moving email {byte} to trash"),
-        "t deletes it again, into the Trash's drawer still up",
         &format!("flew email {byte} to trash"),
     )?;
+    ui.wait(Duration::from_millis(300));
+    ui.shot("into-the-trash");
+    ui.wait(Duration::from_millis(1_000));
+    let came = ui.log_since("came up");
+    ui.check("no drawer comes up: the Trash's is on the page", !came)?;
+    ui.key_logs("shift-t", "⇧T opens the Trash", "showed tab trash")?;
+    let selected = ui.selected();
+    ui.equals("the newsletter first there", selected, Some(byte))?;
+    ui.key_logs(
+        "s",
+        "s there puts it back in the latest news",
+        &format!("flew email {byte} to news"),
+    )?;
+    ui.wait(Duration::from_millis(1_000));
+    let came = ui.log_since("came up");
+    ui.check("into its drawer on the page", !came)?;
+    ui.equals("it's in the latest news", place(ui).as_str(), "news")?;
+    ui.key_logs("shift-s", "⇧S: the latest news", "showed tab news")?;
     ui.wait(Duration::from_millis(400));
-    let next = ui.selected().expect("the next newsletter selected");
+    let next = ui.selected().expect("a newsletter selected");
     let sender = ui.sql(&format!(
         "select from_address from emails where id = {next}"
     ));
     ui.key_logs(
         "shift-n",
-        "⇧N on the next asks first, as moving a sender into the news does",
+        "⇧N asks first, as moving a sender into the news does",
         &format!("asked about moving sender {sender} to inbox"),
     )?;
     ui.wait(Duration::from_millis(300));
@@ -249,13 +248,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let came = ui.log_since("drawer inbox came up");
     ui.check("Sort through's drawer comes up", came)?;
-    ui.wait(Duration::from_millis(100));
-    let sinking = ui.at_since("drawer trash").is_some();
-    ui.check("the Trash's sinks first", sinking)?;
-    ui.shot("previous-drawer-sinking");
-    ui.wait(Duration::from_millis(500));
+    ui.wait(Duration::from_millis(600));
     let rose = ui.moved_smoothly("drawer inbox");
-    ui.check("Sort through's rises in its own place", rose)?;
-    ui.shot("next-drawer-up");
+    ui.check("it rises in its own place", rose)?;
+    ui.shot("sort-through-comes-up");
     Ok(())
 }

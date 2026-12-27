@@ -535,8 +535,8 @@ mod tests {
             "shift-a", "shift-s", "shift-d", "shift-e", "shift-x", "shift-t",
         ];
         assert_eq!(keys(Tab::Inbox), inbox);
-        assert_eq!(keys(Tab::Writings), ["shift-s", "shift-d"]);
-        assert_eq!(keys(Tab::News), ["shift-a", "shift-s", "shift-d"]);
+        assert_eq!(keys(Tab::Writings), ["shift-s", "shift-d", "shift-t"]);
+        assert_eq!(keys(Tab::News), inbox);
         assert_eq!(
             keys(Tab::Contacts),
             ["shift-a", "shift-s", "shift-d", "shift-x"]

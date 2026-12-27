@@ -23,10 +23,11 @@
 //!
 //! The column is as wide as a message's sheet (`layout::Layout`), who wrote each in its margin.
 //!
-//! As in Vim (`marks.rs`): a count before j, k, g or G goes that far (`3j`, `5G` to the fifth);
-//! `v` marks rows from the cursor as it moves, or as they're clicked, `v` again keeps them, another stretch can follow,
-//! Escape unmarks them; a marked row's sheet is gold. What a key does to a message, it does to
-//! every row marked, or to as many rows as its count from the cursor down (`targets`).
+//! As in Vim (`marks.rs`): a count before j, k, g or G goes that far (`3j`, `5G` to the fifth); `v`
+//! marks rows from the cursor as it moves, or as they're clicked, `v` again keeps them, another
+//! stretch can follow, Escape unmarks them; a marked row's sheet is gold. What a key does to a
+//! message, it does to every row marked, or to as many rows as its count from the cursor down
+//! (`targets`).
 
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
@@ -53,6 +54,7 @@ use crate::layout::{self, Layout};
 use crate::list_scroll;
 use crate::margin;
 use crate::marks::{self, Marks};
+use crate::navigation::Tab;
 use crate::shake;
 use crate::spelling::Language;
 use crate::store::{
@@ -1308,7 +1310,6 @@ impl MailList {
     ) -> AnyElement {
         let drawn = title_drawn(self.title_shown, window, cx);
         let theme = theme(cx);
-        let (color, shadow) = (theme.section(mailbox), theme.section_shadow(mailbox));
         let note = days_note(mailbox).map(|note| {
             div()
                 .pb(px(NOTE_BOTTOM))
@@ -1325,7 +1326,7 @@ impl MailList {
         let name = title(
             mailbox.drawer_name().into(),
             mailbox.code(),
-            (color, shadow),
+            theme.section(mailbox),
             drawn,
             theme,
         )
@@ -1498,7 +1499,7 @@ impl MailList {
         // Mine, in Writings' lists (Sent, Drafts): by whom it's to. Anywhere else, by me, as
         // anyone's is by them.
         let by_recipient = outgoing
-            && matches!(self.mode, ListMode::Mailbox(mailbox) if Mailbox::WRITINGS.contains(&mailbox));
+            && matches!(self.mode, ListMode::Mailbox(mailbox) if Tab::of(mailbox) == Tab::Writings);
         // In search results and on a contact's page, where each thread is.
         let searching = matches!(self.mode, ListMode::Search(_) | ListMode::Contact(_));
         // Where a search result's thread is (a thread of only mine: Sent, or Drafts).
@@ -2151,17 +2152,16 @@ pub fn title_drawn(shown: Option<Instant>, window: &mut Window, cx: &App) -> f32
     }
 }
 
-/// A list's name over it, big and bold in the middle of the column, underlined in `ink` (its color
-/// and the line's shadow), `drawn` of the way from the left; `code` names it in the log (`title
-/// CODE at X,Y`). The room under it for its line is the caller's (`TITLE_BOTTOM`).
+/// A list's name over it, big and bold in the middle of the column, underlined in `ink`, `drawn` of
+/// the way from the left; `code` names it in the log (`title CODE at X,Y`). The room under it for
+/// its line is the caller's (`TITLE_BOTTOM`).
 pub fn title(
     name: SharedString,
     code: &'static str,
-    ink: (gpui::Hsla, Option<gpui::Hsla>),
+    ink: gpui::Hsla,
     drawn: f32,
     theme: &Theme,
 ) -> gpui::Div {
-    let (color, shadow) = ink;
     div().pt(px(TITLE_TOP)).flex().justify_center().child(
         div()
             .relative()
@@ -2175,9 +2175,7 @@ pub fn title(
                     move |bounds, _, _| {
                         layout::log_position(format!("title {code}"), bounds.center());
                     },
-                    move |bounds, _, window, _| {
-                        underline::paint(bounds, drawn, color, shadow, window)
-                    },
+                    move |bounds, _, window, _| underline::paint(bounds, drawn, ink, window),
                 )
                 .absolute()
                 .left(px(-underline::OVERHANG))
@@ -2557,12 +2555,8 @@ mod tests {
             unsent: None,
         };
         // Listed in its own mailbox: Sent and Drafts are Writings'.
-        let who_of = |mailbox, from, to| {
-            who(
-                &email(mailbox, from, to),
-                Mailbox::WRITINGS.contains(&mailbox),
-            )
-        };
+        let who_of =
+            |mailbox, from, to| who(&email(mailbox, from, to), Tab::of(mailbox) == Tab::Writings);
         let jana = || address::Address::new("Jana Nováková", "jana@example.sk");
         let nameless = || address::Address::new("  ", "bob@example.com");
         let me = || address::Address::new("Me", "me@example.com");

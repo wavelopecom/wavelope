@@ -380,10 +380,10 @@ impl ContactList {
     }
 
     /// Contacts `ids` moved to another drawer, their pictures flying from `started`: each card
-    /// listed folds onto its picture, the others gathering into `lead`'s, and leaves the group's index (its room
-    /// closing, the selection going on to the card under it), or stays in a search's results.
-    /// Returns where each one's picture is, `lead`'s first, for the flight; none if `lead` isn't
-    /// listed.
+    /// listed folds onto its picture, the others gathering into `lead`'s, and leaves the group's
+    /// index (its room closing, the selection going on to the card under it), or stays in a
+    /// search's results. Returns where each one's picture is, `lead`'s first, for the flight; none
+    /// if `lead` isn't listed.
     pub fn send_off(
         &mut self,
         ids: &[ContactId],
@@ -749,7 +749,7 @@ impl ContactList {
                 div()
                     .relative()
                     .child(
-                        mail_list::title(name.into(), code, (color, None), drawn, theme)
+                        mail_list::title(name.into(), code, color, drawn, theme)
                             .pb(px(TITLE_BOTTOM)),
                     )
                     .when(adds, |this| this.child(new_contact_button(theme)))

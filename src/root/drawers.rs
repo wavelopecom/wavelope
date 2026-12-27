@@ -1,19 +1,21 @@
 //! The drawers along the bottom of a tab's pages, over the mail, as the toolbar's tabs are along
-//! its top (`references/drawers-tabs.html`, "A toolbar along the bottom", tuned). The Inbox's:
-//! the archive, Sort through (the inbox) and Get back to, each with its name, as their keys are
-//! along the keyboard (`a`, `s`, `d`), centered in the window as the tabs are; then Blocked, Spam
-//! and the Trash at its right end, where the toolbar's icons are above, each only an icon (a ban,
-//! a shield, a bin) and its key (`e`, `x`, `t`). Writings': Sent and Drafts (`s`, `d`: none moves
-//! mail into them). News's, as the Inbox's first three: its archive, the latest news and Read
-//! later (`a`, `s`, `d`; on a newsletter, they move it into them, as into the Inbox's). They're
-//! over every page of their tab's with mail, so a message goes into one from there
+//! its top (`references/drawers-tabs.html`, "A toolbar along the bottom", tuned). The Inbox's: the
+//! archive, Sort through (the inbox) and Get back to, each with its name, as their keys are along
+//! the keyboard (`a`, `s`, `d`), centered in the window as the tabs are; then Blocked, Spam and the
+//! Trash at its right end, where the toolbar's icons are above, each only an icon (a ban, a shield,
+//! a bin) and its key (`e`, `x`, `t`). Writings': Sent and Drafts (`s`, `d`: none moves mail into
+//! them), and the Trash at the right end. News's, as the Inbox's: its archive, the latest news and
+//! Read later (`a`, `s`, `d`; on a newsletter, they move it into them, as into the Inbox's), then
+//! the same Blocked, Spam and Trash. Those stand alone, no tab open on the toolbar in them
+//! (`Root::lit_tab`), but have the drawers of the tab they're opened from (`Root::section`).
+//! They're over every page of their tab's with mail, so a message goes into one from there
 //! (`references/drawers-empty.html`): the drawers' lists, search results (the Inbox's), and a
-//! message's page from any of them; not while a message's being written, on a page of its own or
-//! at the bottom of a thread (its band is along the page's bottom). Contacts' are its groups,
-//! Approved, New senders and Blocked (`a`, `s`, `d`), then Spammers at the right end, as Spam's
-//! is, a shield and its key (`x`): over the index and a contact's page. A message opened from a
-//! contact's page has its thread's tab's drawers instead (the Inbox's, or News's for a
-//! newsletter), as a message opened from that tab would.
+//! message's page from any of them; not while a message's being written, on a page of its own or at
+//! the bottom of a thread (its band is along the page's bottom). Contacts' are its groups,
+//! Approved, New senders and Blocked (`a`, `s`, `d`), then Spammers at the right end, as Spam's is,
+//! a shield and its key (`x`): over the index and a contact's page. A message opened from a
+//! contact's page has its thread's tab's drawers instead (the Inbox's, or News's for a newsletter),
+//! as a message opened from that tab would.
 //!
 //! Each is a pill as a tab is, its name in the toolbar's type and color. The open one lies on the
 //! open tab's pill (`Theme::tab_pill`, `theme::pill_shadow`; "pulled out", as the log has it): on a
@@ -22,8 +24,8 @@
 //! opened from; in Contacts, the group the index shows, or the contact's on their page). The others
 //! are bare, as the tabs are and as far apart, with the toolbar's hover under the mouse
 //! (`references/drawers-keys.html`, "As the toolbar's tabs"). Their own colors are only on how many
-//! they hold, a circle with the number in it: Sort through's yellow and Get back to's red (the
-//! latest news and New senders the yellow, Read later the red), Drafts', Approved's and Blocked's
+//! they hold, a circle with the number in it: Sort through's yellow, Get back to's red (Read
+//! later's too), the latest news' blue and New senders' purple, Drafts', Approved's and Blocked's
 //! gray (`Theme::drawer`); Sort through, Get back to, the latest news, Read later and New senders
 //! empty, a green check (`Drawer::tally`, `drawer CODE holds N` as one changes). Spammers say
 //! nothing, as Spam's, nor do the archives. On its right, its key in a keycap (`Drawer::key`): with
@@ -35,11 +37,11 @@
 //! scrolling.
 //!
 //! A message moved into a drawer the page doesn't show (from News or Writings, into one of the
-//! inbox's; from the inbox, into News's) has it come up for it (`Visit`): the page's drawers sink
-//! out of sight first, and it rises alone, at its place in its own row, the page's color under it
-//! where there was none. It takes the envelope in, stays up `VISIT_STAY` after, and sinks; then
-//! the page's drawers rise back. Undone, the drawer the message comes back out of comes up the
-//! same way first. A drawer taking an envelope in grows, as a tab does.
+//! inbox's they don't have; from the inbox, into News's) has it come up for it (`Visit`): the
+//! page's drawers sink out of sight first, and it rises alone, at its place in its own row, the
+//! page's color under it where there was none. It takes the envelope in, stays up `VISIT_STAY`
+//! after, and sinks; then the page's drawers rise back. Undone, the drawer the message comes back
+//! out of comes up the same way first. A drawer taking an envelope in grows, as a tab does.
 
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, ColorSpace, Context, MouseButton, Pixels, Window, canvas,
@@ -250,7 +252,7 @@ impl Root {
         } else if self.searching {
             Tab::Inbox
         } else {
-            Tab::of(self.tab)
+            self.section
         };
         (!tab.drawer_row().is_empty()).then_some(tab)
     }
@@ -278,7 +280,7 @@ impl Root {
         self.drawers_shown(cx).unwrap_or(if self.in_contacts {
             Tab::Contacts
         } else {
-            Tab::of(self.tab)
+            self.section
         })
     }
 
@@ -669,8 +671,8 @@ mod tests {
     fn each_drawer_shows_its_key_in_a_keycap() {
         let caps = |tab: Tab| tab.drawer_row().into_iter().map(keycap).collect::<Vec<_>>();
         assert_eq!(caps(Tab::Inbox), ["A", "S", "D", "E", "X", "T"]);
-        assert_eq!(caps(Tab::Writings), ["S", "D"]);
-        assert_eq!(caps(Tab::News), ["A", "S", "D"]);
+        assert_eq!(caps(Tab::Writings), ["S", "D", "T"]);
+        assert_eq!(caps(Tab::News), ["A", "S", "D", "E", "X", "T"]);
         assert_eq!(caps(Tab::Contacts), ["A", "S", "D", "X"]);
     }
 

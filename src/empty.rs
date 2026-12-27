@@ -86,8 +86,8 @@ impl Ink {
     }
 }
 
-/// A mailbox's own color, the line's under its name (`Theme::section`); but the Trash's white,
-/// which wouldn't show on the paper, is the archive's gray. A drawer of Contacts', its line's
+/// A mailbox's own color, the line's under its name (`Theme::section`); but the Trash's, the text's
+/// own, too strong to fill a drawing with, is the archive's gray. A drawer of Contacts', its line's
 /// (`Theme::contacts_drawer`).
 fn accent(drawn: Drawn, theme: &Theme) -> Hsla {
     match drawn {

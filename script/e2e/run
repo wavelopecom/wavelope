@@ -1471,27 +1471,38 @@ scenario_news() {
   sleep 0.4
   shot 10c-news-drawers
 
-  step "d puts the newsletter in Read later, on the page; t the next in the Trash, whose drawer comes up for it, alone, and goes back down 3 s after"
+  step "d puts the newsletter in Read later and t the next in the Trash, both on the page; ⇧N's goes to Sort through, whose drawer comes up for it, alone, and goes back down 3 s after"
   log_mark
   key $KEY_D
   check "d puts the newsletter in Read later" \
     wait_for 3 log_since "moved email $byte to read_later"
-  check "no drawer comes up: Read later's is on the page" not_logged_since "came up"
   check "Read later holds 2" wait_for 3 log_since "drawer read_later holds 2"
   next=$(selected)
-  log_mark
   key $KEY_T
   check "t asks first" wait_for 3 log_since "asked about moving email $next to trash"
   key $KEY_RETURN
-  check "Return puts the next in the Trash" wait_for 3 log_since "moved email $next to trash"
-  check "the Trash's drawer comes up for it" wait_for 3 log_since "drawer trash came up"
-  sleep 0.5
-  shot 10d-trash-comes-up
+  check "Return puts the next in the Trash" wait_for 3 log_since "flew email $next to trash"
   sleep 1.5
-  check "still up 2 s on" not_logged_since "drawer trash went back down"
-  check "then it goes back down" wait_for 4 log_since "drawer trash went back down"
-  sleep 0.6
-  shot 10e-gone-back-down
+  check "no drawer comes up: both are on the page" not_logged_since "came up"
+  shot 10d-news-into-the-trash
+  next=$(selected)
+  log_mark
+  key $KEY_N shift
+  check "⇧N asks first" wait_for 3 log_since "asked about moving sender"
+  key $KEY_RETURN
+  check "Return takes its sender out of the news" wait_for 3 log_since "flew email $next to inbox"
+  check "Sort through's drawer comes up for it" wait_for 3 log_since "drawer inbox came up"
+  sleep 0.5
+  shot 10e-sort-through-comes-up
+  sleep 1.5
+  check "still up 2 s on" not_logged_since "drawer inbox went back down"
+  check "then it goes back down" wait_for 4 log_since "drawer inbox went back down"
+  log_mark
+  key $KEY_T shift
+  check "⇧T opens the Trash from News" wait_for 3 log_since "showed tab trash"
+  check "no tab open in it" wait_for 3 log_since "open tab: none"
+  sleep 0.8
+  shot 10f-trash-from-news
 }
 
 scenario_window() {

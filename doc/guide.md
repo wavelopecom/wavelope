@@ -15,9 +15,10 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 
 - The toolbar has four tabs: Inbox, Writings, News and Contacts. Each tab's pages have drawers along the bottom. The open one is on a pill, as the open tab is. A drawer opens with a click or with `⇧` and the key on it. In the Inbox and News, the key alone moves the thread into that drawer.
 - **Inbox:** the archive, Sort through (everything in the inbox, read or not, newest first), Get back to, Blocked, Spam and the Trash. They're also under search results and an open message.
-- **Writings:** Sent (where it opens) and Drafts. A new message, a forward or a draft is written here.
-- **News:** News archive, Latest news (where new issues land and the tab opens) and Read later.
+- **Writings:** Sent (where it opens), Drafts and the Trash. A new message, a forward or a draft is written here.
+- **News:** News archive, Latest news (where new issues land and the tab opens), Read later, Blocked, Spam and the Trash.
 - **Contacts:** Approved (where it opens), New senders, Blocked and Spammers.
+- Blocked, Spam and the Trash are the same from any tab, with all their mail. No tab is open while you're in one, and the drawers stay those of the tab you came from.
 - Sort through, Get back to, Latest news, Read later and New senders show a count, or a green check when empty. Drafts, Approved and Blocked contacts show a count, 0 included. The others show none. Drawers count threads, and Approved leaves me out.
 - Archiving or moving is the only way out of Sort through: a message read stays where it is.
 - Mail that's moved flies into its drawer. If the page doesn't show that drawer, it comes up alone, stays 3 seconds after the mail arrives and goes back down.
@@ -188,8 +189,8 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 | `⌥Tab` / `⇧⌥Tab` | The next, previous tab |
 | `Tab` / `⇧Tab` | The tab's next, previous drawer |
 | `⇧A`, `⇧S`, `⇧D`, `⇧E`, `⇧X`, `⇧T` | In the Inbox: the archive, Sort through, Get back to, Blocked, Spam, the Trash |
-| `⇧S`, `⇧D` | In Writings: Sent, Drafts |
-| `⇧A`, `⇧S`, `⇧D` | In News: News archive, Latest news, Read later |
+| `⇧S`, `⇧D`, `⇧T` | In Writings: Sent, Drafts, the Trash |
+| `⇧A`, `⇧S`, `⇧D`, `⇧E`, `⇧X`, `⇧T` | In News: News archive, Latest news, Read later, Blocked, Spam, the Trash |
 | `⇧A`, `⇧S`, `⇧D`, `⇧X` | In Contacts: Approved, New senders, Blocked, Spammers |
 | Escape | Close what's open, or go a level up, to Sort through at the top |
 | `⌘[` / `⌘]`, the mouse's side buttons | Back, forward; in a message's own window, `⌘[` closes it |

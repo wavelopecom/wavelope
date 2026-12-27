@@ -82,6 +82,14 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - Decision: `ios/` is out of the normal development cycle until the operator takes it up again. AGENTS.md says so, and `script/check-core` and CI no longer build the core for an iPhone.
 - Left for then: profile on a device. While a message counts down or the envelope flies, the whole view is built each frame.
 
+### 2026-12-27 — Blocked, Spam and the Trash in News, the Trash in Writings
+
+- [x] News has the inbox's Blocked, Spam and Trash as drawers, and Writings the Trash: the same ones, with all their mail, not only what came from there. Newsletters and sent mail deleted there fly into a drawer on the page.
+- Decision, the operator's: the three stand alone, so no tab is lit on the toolbar in them, nor on a message in one. The drawers stay those of the tab they were opened from (`Root::section`).
+- [x] The line under the Trash's name is nearly black, white in the dark, in place of a white one with a shadow. Latest news' line and count are blue, New senders' count purple as its line.
+- [x] CI failed twice on `marks` running past 60 s on a slow runner: on CI a scenario has 180 s now.
+- [x] Checks: 636 Rust tests; 2,552 off screen; VM core 252, and `spam`, `contacts`, `search` and `window` 135, 0 failed.
+
 ### 2026-12-27 — The drawers as the toolbar's tabs, `t` deletes
 
 - Decisions, from `references/drawers-keys.html`: only the open drawer has a pill, the others are bare and 4 apart, as the tabs. Small letters in the keycaps, capitals while `⇧` is held, were built (322fea6) and taken out again at the operator's word: always capitals.

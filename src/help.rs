@@ -37,9 +37,12 @@ const SECTIONS: &[Section] = &[
             ),
             (
                 &["⇧E", "⇧X", "⇧T"],
-                "In the Inbox: open Blocked, Spam, the Trash",
+                "In the Inbox and News: open Blocked, Spam, the Trash",
             ),
-            (&["⇧S", "⇧D"], "In Writings: open Sent, Drafts"),
+            (
+                &["⇧S", "⇧D", "⇧T"],
+                "In Writings: open Sent, Drafts, the Trash",
+            ),
             (
                 &["⇧A", "⇧S", "⇧D"],
                 "In News: open its archive, latest news, Read later",
@@ -93,7 +96,7 @@ const SECTIONS: &[Section] = &[
             ),
             (&["⇧V"], "Unmark the selected row (marking, it stops there)"),
             (&["Esc"], "Unmark them (a key then acts on all marked)"),
-            (&["⇧1–4"], "Inbox, Writings (Sent, Drafts), News, Contacts"),
+            (&["⇧1–4"], "Inbox, Writings, News, Contacts"),
             (
                 &["h", "l"],
                 "On a contact's page: the previous, next contact",

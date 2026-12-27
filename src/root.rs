@@ -302,6 +302,7 @@ pub fn show_contact_in_main_window(id: ContactId, cx: &mut App) {
 #[derive(Clone)]
 struct Back {
     tab: Mailbox,
+    section: Tab,
     in_contacts: bool,
     searching: bool,
     mode: ListMode,
@@ -381,6 +382,9 @@ fn answered(kind: ComposeKind, store: &Store) -> Option<EmailId> {
 pub struct Root {
     /// The mailbox whose list is open (or was, before Contacts): a tab's or a drawer's.
     tab: Mailbox,
+    /// The tab whose drawers are on its pages: Blocked, Spam and the Trash are drawers of several,
+    /// opened from any of them (`Tab::showing`).
+    section: Tab,
     /// The Contacts tab is open (its index, or a page of its).
     in_contacts: bool,
     list: Entity<MailList>,
@@ -529,6 +533,7 @@ impl Root {
         list.update(cx, |list, cx| list.select_first(cx));
         let mut this = Self {
             tab: Mailbox::Inbox,
+            section: Tab::Inbox,
             in_contacts: false,
             list,
             contacts,
@@ -693,6 +698,8 @@ impl Root {
         if !save_before_leaving(Some(window), cx) {
             return;
         }
+        // From the drawers on the page, still theirs, if it's one of them.
+        self.section = self.drawer_keys(cx).showing(mailbox);
         self.tab = mailbox;
         self.in_contacts = false;
         self.searching = false;
@@ -705,7 +712,22 @@ impl Root {
         self.show_list(window, cx);
     }
 
-    /// The toolbar's tab open: the one the list open is under (from drawer to drawer, the
+    /// The tab lit on the toolbar, the one open (`open_tab`); but none in Settings, nor where
+    /// the drawer pulled out stands alone (`Mailbox::stands_alone`): Blocked's, Spam's or the
+    /// Trash's list, or a message in one.
+    fn lit_tab(&self, cx: &App) -> Option<Tab> {
+        let alone = || {
+            let out = (self.drawers_over_mail(cx)).and_then(|tab| self.pulled_out(tab, cx));
+            matches!(out, Some(Drawer::Mail(mailbox)) if mailbox.stands_alone())
+        };
+        match self.page {
+            Page::Settings { .. } => None,
+            _ if alone() => None,
+            _ => Some(self.open_tab(cx)),
+        }
+    }
+
+    /// The tab open: the one the list open is under (from drawer to drawer, the
     /// same), Contacts, or Writings, for a message being written on a page of its own; for a
     /// message opened from a contact's page, the one its thread is under (`contact_message_tab`).
     fn open_tab(&self, cx: &App) -> Tab {
@@ -716,7 +738,7 @@ impl Root {
         } else if self.in_contacts {
             Tab::Contacts
         } else {
-            Tab::of(self.tab)
+            self.section
         }
     }
 
@@ -1217,7 +1239,7 @@ impl Root {
     // MARK: Tabs
 
     /// Tab, ⇧Tab: the tab's next drawer (or the one before), and around
-    /// (`Mailbox::step_drawer`). In Contacts, from the group pulled out (or the index's last); on
+    /// (`Tab::step_drawer`). In Contacts, from the group pulled out (or the index's last); on
     /// a message opened from a contact's page, from its thread's drawer.
     fn step_drawer(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let open = self.open_tab(cx);
@@ -1230,13 +1252,13 @@ impl Root {
             return;
         }
         // Search results have the Inbox drawers even when opened from News or Writings.
-        let current = match self.pulled_out(open, cx) {
-            Some(Drawer::Mail(drawer)) if self.in_contacts => drawer,
-            _ if self.in_contacts => open.mailbox().unwrap_or(Mailbox::Inbox),
-            _ if self.searching && Tab::of(self.tab) != Tab::Inbox => Mailbox::Inbox,
-            _ => self.tab,
+        let (tab, current) = match self.pulled_out(open, cx) {
+            Some(Drawer::Mail(drawer)) if self.in_contacts => (open, drawer),
+            _ if self.in_contacts => (open, open.mailbox().unwrap_or(Mailbox::Inbox)),
+            _ if self.searching && self.section != Tab::Inbox => (Tab::Inbox, Mailbox::Inbox),
+            _ => (self.section, self.tab),
         };
-        let next = current.step_drawer(forward);
+        let next = tab.step_drawer(current, forward);
         if next != current {
             self.set_tab(next, window, cx);
         }
@@ -1353,6 +1375,7 @@ impl Root {
         let list = self.list.read(cx);
         Back {
             tab: self.tab,
+            section: self.section,
             in_contacts: self.in_contacts,
             searching: self.searching,
             mode: list.mode().clone(),
@@ -1365,6 +1388,7 @@ impl Root {
     /// thread may be gone.
     fn restore(&mut self, back: &Back, cx: &mut Context<Self>) {
         self.tab = back.tab;
+        self.section = back.section;
         self.in_contacts = back.in_contacts;
         self.searching = back.searching;
         self.list.update(cx, |list, cx| {

@@ -324,7 +324,7 @@ pub fn run(ui: &mut Ui) -> Checked {
 
     ui.step(
         "Every new sender approved (`9q` from the first), New senders' drawer has a check in \
-         place of its count, white as an empty Sort through; ⌘Z fills it again, yellow",
+         place of its count, white as an empty Sort through; ⌘Z fills it again, purple",
     );
     ui.key("escape");
     ui.key_logs("shift-s", "⇧S: New senders", "showed drawer new senders")?;
@@ -346,6 +346,6 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let full = ui.log_since(&format!("drawer new senders holds {before}"));
     ui.check("its drawer says how many", full)?;
-    ui.shot("new-senders-yellow");
+    ui.shot("new-senders-purple");
     Ok(())
 }

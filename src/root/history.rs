@@ -24,6 +24,7 @@ use crate::compose::save_before_leaving;
 use crate::email_view::EmailView;
 use crate::keys::GoBack;
 use crate::mail_list::ListMode;
+use crate::navigation::Tab;
 use crate::store::{ContactId, ContactStatus, EmailId, Mailbox, StoreContext as _, ThreadId};
 use crate::{LogErr, debug_log};
 
@@ -167,6 +168,7 @@ impl Listed {
 pub(super) struct Place {
     key: Key,
     tab: Mailbox,
+    section: Tab,
     in_contacts: bool,
     searching: bool,
     /// What the search said.
@@ -247,6 +249,7 @@ impl Root {
         Place {
             key,
             tab: self.tab,
+            section: self.section,
             in_contacts: self.in_contacts,
             searching: self.searching,
             query: match self.searching {
@@ -354,6 +357,7 @@ impl Root {
         };
         self.open_menu = None;
         self.tab = place.tab;
+        self.section = place.section;
         self.in_contacts = place.in_contacts;
         self.searching = place.searching;
         self.back = place.back;

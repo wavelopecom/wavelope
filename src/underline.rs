@@ -125,20 +125,11 @@ fn cubic_bezier(p1: (f32, f32), p2: (f32, f32), x: f32) -> f32 {
     bezier(p1.1, p2.1, (low + high) / 2.)
 }
 
-/// How far under the line its shadow is, where it has one.
-const SHADOW_DROP: f32 = 1.;
-
 /// Fills the line in `bounds` (`OVERHANG` wider than the name each side, `HEIGHT` tall, its
-/// bottom `BELOW` under the name's line), drawn as far as `drawn`; over a `shadow` a little under
-/// it, for a line as light as the page (the Trash's white). Its halves are filled apart, each
-/// under a mask: a gradient of gpui's has two colors, and each half fades towards its own end.
-pub fn paint(
-    bounds: Bounds<Pixels>,
-    drawn: f32,
-    color: Hsla,
-    shadow: Option<Hsla>,
-    window: &mut Window,
-) {
+/// bottom `BELOW` under the name's line), drawn as far as `drawn`. Its halves are filled apart,
+/// each under a mask: a gradient of gpui's has two colors, and each half fades towards its own
+/// end.
+pub fn paint(bounds: Bounds<Pixels>, drawn: f32, color: Hsla, window: &mut Window) {
     if drawn <= 0. {
         return;
     }
@@ -150,10 +141,10 @@ pub fn paint(
             (left.min(x), right.max(x))
         });
     let [(clear_left, whole_left), (clear_right, whole_right)] = fades(width, left, right);
-    let fill = |drop: f32, background: Background, window: &mut Window| {
+    let fill = |background: Background, window: &mut Window| {
         let mut points = outline
             .iter()
-            .map(|&(x, y)| bounds.origin + point(px(x), px(y + drop)));
+            .map(|&(x, y)| bounds.origin + point(px(x), px(y)));
         let Some(first) = points.next() else {
             return;
         };
@@ -176,31 +167,26 @@ pub fn paint(
     );
     let halves = [(middle - reach, true), (middle, false)];
     for (from, is_left) in halves {
-        let gradient = |ink: Hsla| {
-            let clear = ink.opacity(0.);
-            if is_left {
-                linear_gradient(
-                    90.,
-                    linear_color_stop(clear, clear_left),
-                    linear_color_stop(ink, whole_left),
-                )
-            } else {
-                linear_gradient(
-                    90.,
-                    linear_color_stop(ink, whole_right),
-                    linear_color_stop(clear, clear_right),
-                )
-            }
+        let clear = color.opacity(0.);
+        let gradient = if is_left {
+            linear_gradient(
+                90.,
+                linear_color_stop(clear, clear_left),
+                linear_color_stop(color, whole_left),
+            )
+        } else {
+            linear_gradient(
+                90.,
+                linear_color_stop(color, whole_right),
+                linear_color_stop(clear, clear_right),
+            )
         };
         let mask = Bounds {
             origin: point(from, top),
             size: size(reach, tall),
         };
         window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
-            if let Some(shadow) = shadow {
-                fill(SHADOW_DROP, gradient(shadow), window);
-            }
-            fill(0., gradient(color), window);
+            fill(gradient, window);
         });
     }
 }
