@@ -76,6 +76,13 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-27 — Empty screens centered, without a heading (`centered-empty-screens`)
+
+- [x] An empty mailbox's or Contacts drawer's drawing and line are in the middle of the window, with no name over them. The Trash's and Spam's note on how long they keep mail goes with the name.
+- Decision: the name stays over the last row as it leaves, and the drawing comes once it's gone.
+- Left as they were: Approved with only me in it (its name, New contact and my card, the drawing under them), and searches that find nothing, which have no drawing.
+- [x] Checks: 638 Rust tests; 2,576 off screen; VM core and `contacts` 322, 0 failed.
+
 ### 2026-12-27 — Rune's answers on ranges of text, quotes and tables
 
 - [x] Rune's answer to [#9625](https://github.com/anomalyco/rune/issues/9625), [#12611](https://github.com/anomalyco/rune/pull/12611), is in [the comparison](doc/rune-vs-gpui.md): `text_range_rects` does what the link popup needs. Read in its source, not tried.
