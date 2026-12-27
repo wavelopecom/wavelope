@@ -5,9 +5,10 @@
 //! this screen, with no list, no tabs and no keys: its `Root` is made once it's done
 //! (`crate::main_root`), and the sync and the Trash's purge wait for it (`crate::started`).
 //!
-//! The screen is a drawing in `empty.rs`'s manner (a broom sweeping the dust away from a
-//! database, `assets/vacuum.svg`), moving while it runs, over what it's doing and what it gives
-//! back. VACUUM says nothing of how far it's got, so nothing here claims to.
+//! The screen is a drawing in `empty.rs`'s manner (a broom sweeping the dust away from a database,
+//! `assets/vacuum.svg`, drawn by `references/empty-drawn.html` too), moving while it runs, over
+//! what it's doing and what it gives back. VACUUM says nothing of how far it's got, so nothing
+//! here claims to.
 //!
 //! ⌘W and the close button close the window, and it goes on. The Dock's icon and the menu bar's
 //! items bring the screen back till it's done (`show`), and do nothing else. Done with the window
@@ -353,8 +354,9 @@ impl Render for Vacuuming {
 /// How long a stroke of the broom takes, there and back, in seconds.
 const STROKE: f32 = 1.4;
 /// How far the broom goes each way, and the dust it sweeps away, in pixels.
-const SWEEP: f32 = 3.;
-const DUST_GOES: f32 = 12.;
+const SWEEP: f32 = 4.5;
+const DUST_GOES: f32 = 16.;
+const DUST_RISES: f32 = 5.;
 
 /// The drawing's inks: what's paper, its color (Sort through's: the in-tray swept clean is its
 /// drawing too), faint behind it, and its lines.
@@ -371,14 +373,14 @@ impl Ink {
         match self {
             Ink::Paper => theme.sheet,
             Ink::Tint | Ink::Accent => theme.sort_through.stroke,
-            Ink::Line => theme.icon,
+            Ink::Line => theme.heading,
         }
     }
 }
 
 /// How big the drawing is: its SVG's `viewBox`, in pixels.
-const WIDTH: f32 = 160.;
-const HEIGHT: f32 = 120.;
+const WIDTH: f32 = 240.;
+const HEIGHT: f32 = 180.;
 
 /// The drawing split into its groups: what stays, the dust (each speck a layer of its own,
 /// swept away in turn), and the broom.
@@ -439,7 +441,7 @@ fn drawing(seconds: f32, theme: &Theme) -> AnyElement {
             // In quickly, then fading as it goes.
             let opacity = (1. - gone) * (gone * 6.).min(1.);
             let color = Ink::Line.color(theme).opacity(opacity);
-            layer(source, color, DUST_GOES * gone, -3. * gone)
+            layer(source, color, DUST_GOES * gone, -DUST_RISES * gone)
         }))
         .children((layers.broom.iter()).map(|(ink, source)| {
             let x = SWEEP * (stroke * TAU).sin();
@@ -457,7 +459,7 @@ mod tests {
         let layers = &*LAYERS;
         assert_eq!(layers.still.len(), 4);
         assert_eq!(layers.broom.len(), 3);
-        assert_eq!(layers.dust.len(), 3);
+        assert_eq!(layers.dust.len(), 5);
         let source = include_str!("../assets/vacuum.svg");
         let groups = source.matches("<g ").count();
         let drawn = (layers.still.iter().chain(&layers.broom))

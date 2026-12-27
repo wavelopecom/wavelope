@@ -15,7 +15,10 @@
   check, in that order, each in one color of the theme's. Where paper is in front of color, a mask
   keeps the color off it. assets/empty/ has them as drawn here: a change here is copied there.
 
-  Click a drawing to copy its SVG, as it would go in assets/empty/. d, or the button: dark.
+  The last is the screen while the database is vacuumed (src/vacuuming.rs, assets/vacuum.svg): the
+  same pen, in parts that move on their own, as there: what stays, the broom, and the dust.
+
+  Click a drawing to copy its SVG, as it goes in assets/. d, or the button: dark.
 -->
 <style>
   @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
@@ -649,31 +652,113 @@ const drawings = [
     p.ink('M196 58L208 52M200 74L213 74M44 58L32 52M40 74L27 74', 1.700, { opacity: 0.6, past: 0 });
   }],
 ];
+// The database, a stack of drums, and the broom sweeping the dust off it. The parts that move are
+// drawn apart: nothing of one is in front of another's.
+const vacuum = {
+  still: p => {
+    p.marker(112, 94, 88, 54);
+    p.ground(88, 156, 58);
+    for (let i = 2; i >= 0; i--) {
+      const top = 56 + i * 31, bottom = top + 29;
+      const drum = `M40 ${top}C40 ${top + 10} 40 ${top + 19} 40 ${bottom}C44 ${bottom + 17} 132 ${bottom + 17} 136 ${bottom}C136 ${top + 19} 136 ${top + 10} 136 ${top}Z`;
+      p.body(drum, 2.5);
+      const band = `M40 ${top + 9}C44 ${top + 26} 132 ${top + 26} 136 ${top + 9}L136 ${top + 20}C132 ${top + 37} 44 ${top + 37} 40 ${top + 20}Z`;
+      p.wash(band, 0.88); p.wash(`M108 ${top + 20}C122 ${top + 18} 134 ${top + 14} 136 ${top + 9}L136 ${top + 20}C134 ${top + 26} 122 ${top + 31} 108 ${top + 32}Z`, 0.55, 0.8, 0.8);
+      p.ink(`M40 ${top + 9}C44 ${top + 26} 132 ${top + 26} 136 ${top + 9}M40 ${top + 20}C44 ${top + 37} 132 ${top + 37} 136 ${top + 20}`, 1.3, { opacity: 0.75 });
+      p.hatch(`M112 ${top + 13}C124 ${top + 11} 134 ${top + 6} 136 ${top}L136 ${bottom}C134 ${bottom + 6} 124 ${bottom + 10} 112 ${bottom + 11}Z`, { gap: 3.8, opacity: 0.55 });
+      p.ink(`M46 ${top + 12}C46.500 ${top + 17} 46.500 ${top + 21} 47 ${top + 26}`, 1.600, { opacity: 0.4 });
+      // A light on each, and its vents.
+      p.paper(oval(62, top + 22.500, 3)); p.ink(oval(62, top + 22.500, 3), 1.300);
+      p.ink(`M74 ${top + 21.500}L74 ${top + 28}M80 ${top + 22}L80 ${top + 28.500}M86 ${top + 22}L86 ${top + 28.500}`, 1.600, { opacity: 0.8, past: 0, taper: 2 });
+      p.body(oval(88, top, 48, 13), 2.4);
+    }
+    p.ink(oval(88, 56.500, 41, 9.800), 1.200, { opacity: 0.6 });
+    p.hatch('M96 47C118 47 132 51 134 56C132 62 118 66 100 67C112 60 110 53 96 47Z', { gap: 3.600, opacity: 0.45 });
+    p.ink('M56 55C60 51 68 49 76 48.500', 1.500, { opacity: 0.4 });
+    p.sparkle(56, 26, 8); p.sparkle(92, 18, 6); p.sparkle(22, 60, 5);
+  },
+  broom: p => {
+    p.ink('M207 21C202 10 216 6 215 15C214 19 211 21 209 22', 1.400);
+    const stick = 'M205 21C207 19 211 20 212 23L189 101L182 99Z';
+    p.body(stick, 2.300); p.wash(stick, 0.34, 0.8, 0.6); p.ink('M207.500 30L188 96', 1, { opacity: 0.45 });
+    p.ink('M203 42L200 52M197 62L195.500 67', 1, { opacity: 0.5 });
+    // The straw: every end its own length.
+    const straw = 'M172 103C166 116 158 130 151 143L156 146L158 143L162 149L165 145L170 151L173 147L178 153L181 148L186 153L189 148L194 151L196 146L201 148C201 134 200 120 198 109Z';
+    p.body(straw, 2.300); p.wash(straw, 0.9); p.wash('M188 107L198 109C200 120 201 134 201 148L196 146L194 151L189 148L186 153C188 138 189 122 188 107Z', 0.6, 0.6, 0.6);
+    p.ink('M175 112C170 123 165 134 161 143M180 112C176 124 172 136 169 146M185 113C183 125 180 138 178 148M190 114C189 126 187 138 186 148M194 115C195 126 194 137 193 146', 1.200, { opacity: 0.65, taper: 12 });
+    p.ink('M170 116L166 125M177 128L174 137M188 130L187 140M197 122L198 134', 1, { opacity: 0.45 });
+    // Bound, twice.
+    const bound = 'M176 94C182 94 190 96 196 100L199 111C190 106 179 104 169 105Z';
+    p.body(bound, 2.200); p.wash(bound, 0.4, 0.6, 0.6);
+    p.ink('M174 98C182 98 190 100 197 104M171.500 101.500C181 101 190 103 198 107.500', 1.300, { opacity: 0.8 });
+  },
+  // Each speck by itself: crumbs, and puffs of dust.
+  dust: [
+    p => { p.ink('M205 150C201 149 203 143 207 144C208 140 214 140 215 144C219 143 220 150 216 150L205 150', 1.500); },
+    p => { p.dot(207, 139, 2); p.dot(212, 136.500, 1.200); },
+    p => { p.ink('M205 133C202 132 203 128 206 129C207 126 211 126 212 129C215 129 215 133 212 133L205 133', 1.300); },
+    p => { p.ink('M206 145L210 143', 2, { past: 0, taper: 2 }); p.dot(215, 141, 1.300); },
+    p => { p.dot(210, 151, 1.700); p.dot(204, 135, 1.100); },
+  ],
+};
 function this_points(p, points) { const [a, b, c, e, x, y] = p.matrix; return points.map(q => [a * q[0] + c * q[1] + x, b * q[0] + e * q[1] + y]); }
 
 // ── The page ───────────────────────────────────────────────────────────────────────────────────
 const main = document.querySelector('main');
-const files = {}; // each drawing's, by name, as it goes in assets/empty/
+const files = {}; // each drawing's, by name, as it goes in assets/ (the vacuum's) and assets/empty/
 const samples = { paper: '#ffffff', line: '#5a5650', check: '#2f9e46' };
-for (const [name, words, color, draw] of drawings) {
-  const pen = new Pen(name); draw(pen);
-  const { defs, groups } = pen.svg();
-  const markup = paint => groups.map(g => `<g id="${g.ink}" fill="${paint(g.ink)}"${g.opacity < 1 ? ` opacity="${g.opacity}"` : ''}${g.mask ? ` mask="url(#${g.mask})"` : ''}>${g.d.map(d => `<path d="${d}"/>`).join('')}</g>`);
-  const shown = markup(ink => ({ tint: `var(--${color})`, accent: `var(--${color})`, paper: 'var(--sheet)' }[ink] ?? `var(--${ink})`)).join('').replaceAll(/<g id="\w+"/g, '<g');
+const theme = color => ink => ({ tint: `var(--${color})`, accent: `var(--${color})`, paper: 'var(--sheet)' }[ink] ?? `var(--${ink})`);
+function hexOf(color) {
+  const canvas = document.createElement('canvas').getContext('2d');
+  canvas.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(`--${color}`); canvas.fillRect(0, 0, 1, 1);
+  return '#' + [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join('');
+}
+const markup = (groups, paint, prefix = '', id = ink => prefix + ink) => groups.map(g => `<g id="${id(g.ink)}" fill="${paint(g.ink)}"${g.opacity < 1 ? ` opacity="${g.opacity}"` : ''}${g.mask ? ` mask="url(#${g.mask})"` : ''}>${g.d.map(d => `<path d="${d}"/>`).join('')}</g>`);
+const drawn = (name, draw) => { const pen = new Pen(name); draw(pen); return pen.svg(); };
+const file = lines => `<svg xmlns="${NS}" width="240" height="180" viewBox="0 0 240 180">\n  ${lines.filter(Boolean).join('\n  ')}\n</svg>\n`;
+const unnamed = lines => lines.join('').replaceAll(/<g id="[^"]+"/g, '<g');
+function show(name, words, inner, text) {
   const figure = document.createElement('figure');
-  figure.innerHTML = `<button aria-label="Copy the SVG of ${name}"><svg viewBox="0 0 240 180">${defs}${shown}</svg></button><figcaption></figcaption>`;
+  figure.innerHTML = `<button aria-label="Copy the SVG of ${name}"><svg viewBox="0 0 240 180">${inner}</svg></button><figcaption></figcaption>`;
   const caption = figure.lastChild; caption.textContent = words;
-  files[name] = () => {
-    const probe = document.createElement('canvas').getContext('2d');
-    probe.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(`--${color}`); probe.fillRect(0, 0, 1, 1);
-    const hex = '#' + [...probe.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join('');
-    return `<svg xmlns="${NS}" width="240" height="180" viewBox="0 0 240 180">\n  ${[defs, ...markup(ink => samples[ink] ?? hex)].filter(Boolean).join('\n  ')}\n</svg>\n`;
-  };
+  files[name] = text;
   figure.firstChild.onclick = async () => {
-    await navigator.clipboard.writeText(files[name]());
+    await navigator.clipboard.writeText(text());
     caption.textContent = 'Copied.'; setTimeout(() => { caption.textContent = words; }, 900);
   };
   main.append(figure);
+  return figure;
+}
+for (const [name, words, color, draw] of drawings) {
+  const { defs, groups } = drawn(name, draw);
+  show(name, words, defs + unnamed(markup(groups, theme(color))), () => file([defs, ...markup(groups, ink => samples[ink] ?? hexOf(color))]));
+}
+// The vacuum's, its parts moving as src/vacuuming.rs moves them.
+{
+  const still = drawn('vacuum', vacuum.still), broom = drawn('broom', vacuum.broom);
+  const dust = vacuum.dust.map((draw, i) => drawn(`dust-${i + 1}`, draw).groups);
+  const parts = paint => ({
+    still: markup(still.groups, paint), broom: markup(broom.groups, paint, 'broom-'),
+    dust: dust.map((groups, i) => markup(groups, paint, '', () => `dust-${i + 1}`)),
+  });
+  const p = parts(theme('yellow'));
+  const figure = show('vacuum', 'Tidying up the database', still.defs + broom.defs + unnamed(p.still) + p.dust.map(d => `<g class="dust">${unnamed(d)}</g>`).join('') + `<g class="broom">${unnamed(p.broom)}</g>`, () => {
+    const p = parts(ink => samples[ink] ?? hexOf('yellow'));
+    return file([still.defs, broom.defs, ...p.still, ...p.dust.flat(), ...p.broom]);
+  });
+  const specks = [...figure.querySelectorAll('.dust')], sweeping = figure.querySelector('.broom');
+  const move = ms => {
+    const stroke = (ms / 1400) % 1;
+    sweeping.setAttribute('transform', `translate(${4.5 * Math.sin(stroke * 2 * Math.PI)} 0)`);
+    specks.forEach((speck, i) => {
+      const gone = (stroke + i / specks.length) % 1;
+      speck.setAttribute('transform', `translate(${16 * gone} ${-5 * gone})`);
+      speck.setAttribute('opacity', (1 - gone) * Math.min(1, gone * 6));
+    });
+  };
+  const still_only = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const frame = ms => { move(ms); if (!still_only) requestAnimationFrame(frame); };
+  requestAnimationFrame(frame);
 }
 const toggle = document.querySelector('#theme');
 const dark = on => { document.documentElement.classList.toggle('dark', on); toggle.textContent = on ? 'Light' : 'Dark'; };
