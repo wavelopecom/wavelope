@@ -1,6 +1,6 @@
-//! The dots beside the toolbar's tabs (`references/tab-dots.html`, Beside): which are on is the
-//! core's (`Store::has_dot`), here they're drawn, growing in after the tab's name and shrinking
-//! away. The latest news, and Spam, is seen once its list has been open for `SEEN_AFTER`: its dot
+//! The dots beside the toolbar's tabs (`references/tab-dots.html`, Beside), and Spam's on its
+//! drawer, after its shield: which are on is the core's (`Store::has_dot`), here they're drawn,
+//! growing in after the tab's name and shrinking away. The latest news, and Spam, is seen once its list has been open for `SEEN_AFTER`: its dot
 //! is wiped away clockwise meanwhile, a faint one under it (`references/dot-gone.html`,
 //! Countdown), and fills up again if the list is left sooner.
 
@@ -17,7 +17,7 @@ use crate::LogErr;
 use crate::debug_log;
 use crate::flight::ease_in_out;
 use crate::layout;
-use crate::navigation::Tab;
+use crate::navigation::{Drawer, Tab};
 use crate::store::{EmailId, Mailbox, SEEN_AFTER, StoreContext as _};
 use crate::switch::Switch;
 use crate::theme::Theme;
@@ -46,6 +46,8 @@ pub(super) struct Dots {
     looking: Option<Looking>,
     /// Of those two, as one can fill up again while the other's wiped.
     wipes: HashMap<Mailbox, Wipe>,
+    /// The drawers' (`Drawer::DOTS`) in this frame, those there at all.
+    on_drawers: Vec<Dot>,
 }
 
 /// The latest news, or Spam, is open, seen through this message once the timer's done.
@@ -102,11 +104,29 @@ pub(super) struct Dot {
 }
 
 impl Dots {
-    /// A tab's dots in this frame, those there at all. The first time, they're there at once.
-    pub(super) fn frame(&mut self, tab: Tab, window: &Window, cx: &mut Context<Root>) -> Vec<Dot> {
+    /// The drawers' dots in this frame, whether or not the page shows them: drawn from
+    /// `on_drawer`.
+    pub(super) fn frame_drawers(&mut self, window: &Window, cx: &mut Context<Root>) {
+        self.on_drawers = self.frame(&Drawer::DOTS, window, cx);
+    }
+
+    /// The dot on a drawer as `frame_drawers` has it: one, or none.
+    pub(super) fn on_drawer(&self, drawer: Drawer) -> &[Dot] {
+        let at = (self.on_drawers.iter()).position(|dot| drawer.dot() == Some(dot.mailbox));
+        at.map_or(&[], |at| &self.on_drawers[at..=at])
+    }
+
+    /// These mailboxes' dots (a tab's: `Tab::dots`) in this frame, those there at all. The first
+    /// time, they're there at once.
+    pub(super) fn frame(
+        &mut self,
+        mailboxes: &[Mailbox],
+        window: &Window,
+        cx: &mut Context<Root>,
+    ) -> Vec<Dot> {
         let now = crate::now(cx);
         let mut dots = Vec::new();
-        for &mailbox in tab.dots() {
+        for &mailbox in mailboxes {
             let on = self.on.get(&mailbox).copied().unwrap_or(false);
             let over = (self.drawn.contains_key(&mailbox) && !cx.reduce_motion()).then_some(GROW);
             let (part, moving) = self.drawn.entry(mailbox).or_default().go(on, over, now);
@@ -182,7 +202,8 @@ fn paint_sector(bounds: Bounds<Pixels>, gone: f32, color: Hsla, window: &mut Win
     }
 }
 
-/// A tab's dots after its name, in a row, `scale` times their size as the tab is.
+/// A tab's dots after its name, or a drawer's after its icon, in a row, `scale` times their size as
+/// the tab or drawer is.
 pub(super) fn render(dots: &[Dot], scale: f32, theme: &Theme) -> Vec<impl IntoElement + use<>> {
     // As much nearer the one before as that's there.
     let mut before = 0.;
@@ -222,7 +243,8 @@ impl Root {
     /// Which dots are on, read again as mail changes. `dot CODE on` or `off`, as one changes.
     pub(super) fn refresh_dots(&mut self, cx: &mut Context<Self>) {
         let store = cx.store();
-        for &mailbox in Tab::ALL.into_iter().flat_map(Tab::dots) {
+        let on_tabs = Tab::ALL.into_iter().flat_map(Tab::dots);
+        for &mailbox in on_tabs.chain(&Drawer::DOTS) {
             let on = store
                 .has_dot(mailbox)
                 .log_err("read a dot")

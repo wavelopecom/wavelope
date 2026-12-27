@@ -418,7 +418,7 @@ pub struct Root {
     find: Entity<TextField>,
     finding: Option<gpui::EntityId>,
     /// The counts on the drawers: what's in Sort through and Get back to, the drafts, and each of
-    /// Contacts' groups. (The tabs have none, but dots.)
+    /// Contacts' groups. (The tabs have none, but dots, as Spam's drawer has.)
     counts: HashMap<Drawer, usize>,
     dots: dots::Dots,
     open_menu: Option<ToolbarMenu>,
@@ -632,7 +632,7 @@ impl Root {
 
     /// The counts on the drawers: Sort through and Get back to count all they hold, read or not
     /// (not the archive), and News's latest news and Read later the same; Drafts its drafts, and
-    /// Contacts' each of its groups. `drawer CODE holds N`, as one changes. And the tabs' dots.
+    /// Contacts' each of its groups. `drawer CODE holds N`, as one changes. And the dots.
     fn refresh_counts(&mut self, cx: &mut Context<Self>) {
         let store = cx.store();
         let counts: Vec<(Drawer, usize)> = Drawer::all()
@@ -1815,6 +1815,7 @@ impl Render for Root {
         self.note_place(cx);
         self.pause_reading(cx);
         self.look_at_new(window, cx);
+        self.dots.frame_drawers(window, cx);
         let notice = match &self.page {
             Page::Email(view) => view.read(cx).sender_notice(),
             _ => None,

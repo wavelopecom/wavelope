@@ -461,7 +461,7 @@ impl Root {
             None if Some(tab) == open => 1.,
             None => 0.,
         };
-        let dots = Tab::ALL.map(|tab| (tab, self.dots.frame(tab, window, cx)));
+        let dots = Tab::ALL.map(|tab| (tab, self.dots.frame(tab.dots(), window, cx)));
         let render_tab = |(tab, dots): (Tab, Vec<Dot>), cx: &mut Context<Self>| {
             let scale = gulp
                 .filter(|(anchor, ..)| *anchor == Anchor::Tab(tab))

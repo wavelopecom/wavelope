@@ -387,7 +387,7 @@ scenario_spam() {
   check "⇧X shows Spam" wait_for 3 log_has "showed tab junk"
   check "with the sample's four" wait_for 2 log_has "loaded 4 emails in junk"
   # Off screen, a window needn't be in front for it (src/ui_tests/dots.rs).
-  check "3 seconds on it, in front, and Inbox's brown dot goes" wait_for 6 log_has "dot junk off"
+  check "3 seconds on it, in front, and its drawer's brown dot goes" wait_for 6 log_has "dot junk off"
   spam=$(selected)
   log_mark
   key $KEY_O

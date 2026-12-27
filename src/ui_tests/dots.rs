@@ -1,8 +1,8 @@
 //! The dots beside the toolbar's tabs (`root/dots.rs`): Inbox's yellow and red while anything's in
 //! Sort through and Get back to, News's turquoise while anything's in Read later, and its blue one
 //! until the latest news has been open for 3 seconds, wiped away clockwise meanwhile, on again as an
-//! issue comes in. Inbox's brown one goes the same way by Spam, open under either tab, but not on
-//! for what's moved there.
+//! issue comes in. Spam's brown one, on its drawer under the Inbox and News, goes the same way, but
+//! isn't on for what's moved there.
 
 use std::time::Duration;
 
@@ -11,7 +11,7 @@ use crate::store::Mailbox;
 
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
-    ui.step("At launch, all five are on, after their tabs' names, in the drawers' order");
+    ui.step("At launch, all five are on: four after their tabs' names, in the drawers' order, Spam's on its drawer");
     for mailbox in ["inbox", "later", "junk", "news", "read_later"] {
         let on = ui.log_has(&format!("dot {mailbox} on"));
         ui.check(&format!("{mailbox}'s is on"), on)?;
@@ -20,7 +20,6 @@ pub fn run(ui: &mut Ui) -> Checked {
         "tab inbox",
         "dot inbox",
         "dot later",
-        "dot junk",
         "tab writings",
         "tab news",
         "dot news",
@@ -32,6 +31,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     .collect();
     let in_order = row.iter().all(Option::is_some) && row.is_sorted_by_key(|at| at.map(|at| at.0));
     ui.check(&format!("in their places: {row:?}"), in_order)?;
+    let on_drawer = ["drawer junk's left", "dot junk", "drawer junk's right"].map(|at| ui.at(at));
+    let inside = on_drawer.iter().all(Option::is_some)
+        && on_drawer.is_sorted_by_key(|at| at.map(|at| at.0))
+        && on_drawer[1].map(|at| at.1) > row[0].map(|at| at.1 + 100);
+    ui.check(&format!("Spam's on its drawer: {on_drawer:?}"), inside)?;
     ui.wait(ms(400));
     ui.shot("all-on");
 
@@ -147,10 +151,17 @@ pub fn run(ui: &mut Ui) -> Checked {
     let on = ui.log_since("dot junk on");
     ui.check("the dot's on", on)?;
     ui.key_logs("#", "⇧3: News", "showed tab news")?;
+    ui.wait(ms(500));
+    ui.shot("spam-on-under-news");
+    let (right, left) = sides(ui, "dot junk");
+    ui.check(
+        &format!("it's on News's Spam drawer too: {right:?}, {left:?}"),
+        right[0] > right[2].saturating_add(40) && left[0] > left[2].saturating_add(40),
+    )?;
     ui.key_logs("shift-x", "⇧X: Spam, under News", "showed tab junk")?;
     ui.advance(ms(3_100));
     let off = ui.log_since("dot junk off");
-    ui.check("seen there, Inbox's dot goes", off)
+    ui.check("seen there, it goes", off)
 }
 
 /// A dot's color right of its middle, near the top, and left of it.

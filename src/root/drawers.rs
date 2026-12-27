@@ -27,7 +27,8 @@
 //! news' blue, Read later's turquoise and New senders' purple, Drafts', Approved's and Blocked's
 //! gray (`Theme::drawer`); Sort through, Get back to, the latest news, Read later and New senders
 //! empty, a green check (`Drawer::tally`, `drawer CODE holds N` as one changes). Spammers say
-//! nothing, as Spam's, nor do the archives. On its right, its key in a keycap (`Drawer::key`): with
+//! nothing, nor do the archives; Spam's has a brown dot after its shield while there's new spam
+//! (`dots.rs`). On its right, its key in a keycap (`Drawer::key`): with
 //! ⇧, it opens it from a page of its section (`keys.rs`); plain, the Inbox's and News's move a
 //! message into it. A click opens it (Tab and ⇧Tab go from one to the next too).
 //!
@@ -51,7 +52,7 @@ use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use super::flights::Gulp;
-use super::{Anchor, Page, Root};
+use super::{Anchor, Page, Root, dots};
 use crate::debug_log;
 use crate::flight::{self, ease_in_out, ease_out};
 use crate::format;
@@ -601,7 +602,15 @@ impl Root {
             .font_weight(gpui::FontWeight::MEDIUM)
             .whitespace_nowrap()
             .map(|this| match drawer {
-                _ if !named => this.child(icon(drawer_icon(drawer), ui::TOOLBAR_ICON * s, text)),
+                // Its dot has its own room after it, as much as it's there.
+                _ if !named => this.child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .child(icon(drawer_icon(drawer), ui::TOOLBAR_ICON * s, text))
+                        .children(dots::render(self.dots.on_drawer(drawer), s, theme)),
+                ),
                 Drawer::Contacts(group) => this.child(name(group.drawer_name())),
                 Drawer::Mail(mailbox) => this.child(name(mailbox.drawer_name())),
             })

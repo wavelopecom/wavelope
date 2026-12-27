@@ -1,8 +1,8 @@
 //! The dots beside the toolbar's tabs (`Tab::dots`, `references/tab-dots.html`): Inbox's, one
 //! while anything's in Sort through and one while anything's in Get back to, read or not; News's,
-//! one while anything's in Read later. Inbox's for Spam and News's for the latest news go by what's
-//! been seen instead: on for an unread message that came since the list was last open for
-//! `SEEN_AFTER`.
+//! one while anything's in Read later. News's for the latest news, and Spam's, on its drawer
+//! (`Drawer::dot`), go by what's been seen instead: on for an unread message that came since the
+//! list was last open for `SEEN_AFTER`.
 //!
 //! What's been seen is the last message that was there then, by its id: ids only go up, as mail
 //! comes in here, whatever its date. It's this Mac's (`settings`, in no record on the server).
@@ -35,7 +35,7 @@ pub(super) const LAST_IN: &str = "SELECT max(e.id), max(CASE WHEN NOT e.seen THE
      WHERE t.mailbox = ?1 AND t.spam_from IS NULL AND e.role = 'received'";
 
 impl Store {
-    /// Whether a mailbox with a dot (`Tab::dots`) has it on now.
+    /// Whether a mailbox with a dot (`Tab::dots`, `Drawer::dot`) has it on now.
     pub fn has_dot(&self, mailbox: Mailbox) -> Result<bool> {
         match seen_setting(mailbox) {
             Some(_) => Ok(self.to_see(mailbox)?.is_some()),

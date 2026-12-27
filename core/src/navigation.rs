@@ -53,6 +53,19 @@ impl Drawer {
         }
     }
 
+    /// The mailboxes with a dot on their drawer, in its line's color, while there's something new in
+    /// them (`Store::has_dot`): Spam, wherever it's a drawer. The others' are on the tabs
+    /// (`Tab::dots`).
+    pub const DOTS: [Mailbox; 1] = [Mailbox::Junk];
+
+    /// The mailbox whose dot is on it, if it has one.
+    pub fn dot(self) -> Option<Mailbox> {
+        match self {
+            Drawer::Mail(mailbox) => Some(mailbox).filter(|it| Self::DOTS.contains(it)),
+            Drawer::Contacts(_) => None,
+        }
+    }
+
     /// Its name is on it (`Mailbox::named_drawer`), or only an icon: Spam's, Blocked's, the
     /// Trash's, and Contacts' Spammers, as Spam's.
     pub fn named(self) -> bool {
@@ -181,11 +194,11 @@ impl Tab {
     }
 
     /// The mailboxes with a dot after its name on the toolbar, in their order, each in its line's
-    /// color, while there's something for me in them (`Store::has_dot`). Spam's, a drawer of
-    /// News too, is Inbox's alone.
+    /// color, while there's something for me in them (`Store::has_dot`). Spam's is on its
+    /// drawer (`Drawer::dot`).
     pub fn dots(self) -> &'static [Mailbox] {
         match self {
-            Tab::Inbox => &[Mailbox::Inbox, Mailbox::Later, Mailbox::Junk],
+            Tab::Inbox => &[Mailbox::Inbox, Mailbox::Later],
             Tab::News => &[Mailbox::News, Mailbox::ReadLater],
             Tab::Writings | Tab::Contacts => &[],
         }
@@ -473,15 +486,22 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_has_dots_for_its_own_drawers_that_are_emptied_and_inbox_spams() {
+    fn a_tab_has_dots_for_its_own_drawers_that_are_emptied_and_spams_is_on_its_drawer() {
         for tab in Tab::ALL {
             let emptied: Vec<_> = (tab.drawers().iter().copied())
-                .filter(|&mailbox| {
-                    mailbox.checked_when_empty() || (tab, mailbox) == (Tab::Inbox, Mailbox::Junk)
-                })
+                .filter(|mailbox| mailbox.checked_when_empty())
                 .collect();
             assert_eq!(tab.dots(), emptied, "{tab:?}");
         }
+        // Under both tabs it's a drawer of; Contacts' Spammers has none.
+        let on_drawers = |tab: Tab| -> Vec<_> {
+            (tab.drawer_row().into_iter())
+                .filter_map(Drawer::dot)
+                .collect()
+        };
+        let on_each = Tab::ALL.map(on_drawers);
+        let spam = vec![Mailbox::Junk];
+        assert_eq!(on_each, [spam.clone(), vec![], spam, vec![]]);
     }
 
     #[test]

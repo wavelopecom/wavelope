@@ -63,7 +63,7 @@ Paths are under `core/src/`.
 | `store/drafts.rs`, `store/attaching.rs` | drafts, and their files |
 | `store/cache.rs` | downloaded attachments |
 | `store/contacts.rs`, `store/merge.rs`, `store/held.rs` | contacts, merging them, messages held out of a thread |
-| `store/dots.rs` | which dots beside the toolbar's tabs are on, and the latest news and spam seen |
+| `store/dots.rs` | which dots beside the toolbar's tabs and on Spam's drawer are on, and the latest news and spam seen |
 | `store/settings.rs` | signatures, language rules, words, settings |
 | `store/sync.rs`, `store/records.rs`, `store/cards.rs` | the sync's side of the database, the records, the address book |
 | `sync.rs`, `sync/push.rs` | the sync: changes followed, status; the server's push stream |
@@ -109,7 +109,7 @@ Paths are under `src/`.
 | `mail.rs` | the core's `mail.rs` for every window: the one `Mail`, the events windows listen to, what shakes |
 | `root.rs` | the main window: the page shown, search, actions on mail |
 | `root/toolbar.rs` | the toolbar: tabs, the search field, its menus |
-| `root/dots.rs` | the dots beside the tabs, and the latest news or spam seen as its list is open |
+| `root/dots.rs` | the dots beside the tabs and on Spam's drawer, and the latest news or spam seen as its list is open |
 | `root/pages.rs` | Contacts and a contact's page, the editor, Settings, writing, and the ways back |
 | `root/flights.rs` | what flies over the pages |
 | `root/more_menu.rs` | the ⋮ menu |
