@@ -1814,7 +1814,7 @@ impl Render for Root {
             .update(cx, |card, cx| card.on_page(shows, cx));
         self.note_place(cx);
         self.pause_reading(cx);
-        self.look_at_news(window, cx);
+        self.look_at_new(window, cx);
         let notice = match &self.page {
             Page::Email(view) => view.read(cx).sender_notice(),
             _ => None,

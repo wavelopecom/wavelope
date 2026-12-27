@@ -1,7 +1,8 @@
 //! The dots beside the toolbar's tabs (`root/dots.rs`): Inbox's yellow and red while anything's in
 //! Sort through and Get back to, News's turquoise while anything's in Read later, and its blue one
 //! until the latest news has been open for 3 seconds, wiped away clockwise meanwhile, on again as an
-//! issue comes in.
+//! issue comes in. Inbox's brown one goes the same way by Spam, open under either tab, but not on
+//! for what's moved there.
 
 use std::time::Duration;
 
@@ -10,8 +11,8 @@ use crate::store::Mailbox;
 
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
-    ui.step("At launch, all four are on, after their tabs' names, in the drawers' order");
-    for mailbox in ["inbox", "later", "news", "read_later"] {
+    ui.step("At launch, all five are on, after their tabs' names, in the drawers' order");
+    for mailbox in ["inbox", "later", "junk", "news", "read_later"] {
         let on = ui.log_has(&format!("dot {mailbox} on"));
         ui.check(&format!("{mailbox}'s is on"), on)?;
     }
@@ -19,6 +20,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "tab inbox",
         "dot inbox",
         "dot later",
+        "dot junk",
         "tab writings",
         "tab news",
         "dot news",
@@ -35,15 +37,10 @@ pub fn run(ui: &mut Ui) -> Checked {
 
     ui.step("The latest news left before 3 seconds isn't seen; open for them, its dot goes");
     ui.key_logs("#", "⇧3: News", "showed tab news")?;
-    // Its color right of its middle, near the top, and left of it.
-    let sides = |ui: &mut Ui| {
-        let (x, y) = ui.at("dot news").expect("News's blue dot");
-        (ui.color_at((x + 2, y - 1)), ui.color_at((x - 2, y - 1)))
-    };
     ui.wait(ms(500));
     ui.advance(ms(1_000));
     ui.shot("half-wiped");
-    let (right, left) = sides(ui);
+    let (right, left) = sides(ui, "dot news");
     ui.check(
         &format!("half of it's wiped away, its right side: {right:?}, not {left:?}"),
         right[0] > left[0].saturating_add(60),
@@ -51,7 +48,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.advance(ms(500));
     ui.key_logs("!", "⇧1 after 2 seconds", "showed tab inbox")?;
     ui.wait(ms(500));
-    let (right, left) = sides(ui);
+    let (right, left) = sides(ui, "dot news");
     ui.check(
         &format!("it's filled up again: {right:?}, {left:?}"),
         (0..3).all(|i| right[i].abs_diff(left[i]) <= 6),
@@ -98,5 +95,66 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("shift-d", "⇧D: Read later", "showed tab read_later")?;
     ui.key_logs("a", "a archives the only issue in it", "dot read_later off")?;
     ui.wait(ms(1_500));
-    ui.key_logs("cmd-z", "⌘Z puts it back", "dot read_later on")
+    ui.key_logs("cmd-z", "⌘Z puts it back", "dot read_later on")?;
+    ui.wait(ms(1_500));
+
+    ui.step("Spam's brown one too: left before 3 seconds it's on still; open for them, it goes");
+    ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
+    ui.key_logs("shift-x", "⇧X: Spam", "showed tab junk")?;
+    ui.wait(ms(500));
+    ui.advance(ms(1_000));
+    ui.shot("spam-half-wiped");
+    let (right, left) = sides(ui, "dot junk");
+    ui.check(
+        &format!("half of it's wiped away, its right side: {right:?}, not {left:?}"),
+        right[2] > left[2].saturating_add(60),
+    )?;
+    ui.key_logs(
+        "shift-s",
+        "⇧S before 3 seconds: Sort through",
+        "showed tab inbox",
+    )?;
+    ui.wait(ms(500));
+    let (right, left) = sides(ui, "dot junk");
+    ui.check(
+        &format!("it's filled up again: {right:?}, {left:?}"),
+        (0..3).all(|i| right[i].abs_diff(left[i]) <= 6),
+    )?;
+    ui.advance(ms(4_000));
+    let saw = ui.log_since("saw Spam");
+    ui.check("it isn't seen", !saw)?;
+    ui.key_logs("shift-x", "⇧X: Spam again", "showed tab junk")?;
+    ui.advance(ms(3_100));
+    let off = ui.log_since("saw Spam") && ui.log_since("dot junk off");
+    ui.check("after 3 seconds its dot goes, the spam unread still", off)?;
+    ui.wait(ms(400));
+    ui.shot("spam-seen");
+
+    ui.step("What x moves to Spam doesn't put it on; spam that comes in does, seen in News's too");
+    ui.key_logs("shift-s", "⇧S: Sort through", "showed tab inbox")?;
+    let offer = ui.deliver("offers@deals.example", "Limited offer");
+    ui.key("g");
+    let selected = ui.selected();
+    ui.equals("a new sender's, unread", selected, Some(offer))?;
+    ui.key_logs("x", "x: to Spam", &format!("moved email {offer} to spam"))?;
+    ui.wait(ms(1_500));
+    let on = ui.log_since("dot junk on");
+    ui.check("the dot's off still", !on)?;
+    ui.log_mark();
+    let next = ui.deliver("offers@deals.example", "Last chance");
+    let mailbox = ui.mailbox_of(next);
+    ui.equals("the spammer's next is in Spam", mailbox.as_str(), "junk")?;
+    let on = ui.log_since("dot junk on");
+    ui.check("the dot's on", on)?;
+    ui.key_logs("#", "⇧3: News", "showed tab news")?;
+    ui.key_logs("shift-x", "⇧X: Spam, under News", "showed tab junk")?;
+    ui.advance(ms(3_100));
+    let off = ui.log_since("dot junk off");
+    ui.check("seen there, Inbox's dot goes", off)
+}
+
+/// A dot's color right of its middle, near the top, and left of it.
+fn sides(ui: &mut Ui, dot: &str) -> ([u8; 3], [u8; 3]) {
+    let (x, y) = ui.at(dot).expect("the dot");
+    (ui.color_at((x + 2, y - 1)), ui.color_at((x - 2, y - 1)))
 }

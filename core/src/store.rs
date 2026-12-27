@@ -36,7 +36,7 @@ mod sync;
 #[cfg(test)]
 mod tests;
 
-pub use dots::NEWS_SEEN_AFTER;
+pub use dots::SEEN_AFTER;
 pub use mailbox::Mailbox;
 pub use merge::{MergeChoice, MergeField, MergeOption, MergePick, Merging};
 pub use model::*;

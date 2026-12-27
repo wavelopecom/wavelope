@@ -181,10 +181,11 @@ impl Tab {
     }
 
     /// The mailboxes with a dot after its name on the toolbar, in their order, each in its line's
-    /// color, while there's something for me in them (`Store::has_dot`).
+    /// color, while there's something for me in them (`Store::has_dot`). Spam's, a drawer of
+    /// News too, is Inbox's alone.
     pub fn dots(self) -> &'static [Mailbox] {
         match self {
-            Tab::Inbox => &[Mailbox::Inbox, Mailbox::Later],
+            Tab::Inbox => &[Mailbox::Inbox, Mailbox::Later, Mailbox::Junk],
             Tab::News => &[Mailbox::News, Mailbox::ReadLater],
             Tab::Writings | Tab::Contacts => &[],
         }
@@ -472,10 +473,12 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_has_dots_for_its_own_drawers_that_are_emptied() {
+    fn a_tab_has_dots_for_its_own_drawers_that_are_emptied_and_inbox_spams() {
         for tab in Tab::ALL {
             let emptied: Vec<_> = (tab.drawers().iter().copied())
-                .filter(|mailbox| mailbox.checked_when_empty())
+                .filter(|&mailbox| {
+                    mailbox.checked_when_empty() || (tab, mailbox) == (Tab::Inbox, Mailbox::Junk)
+                })
                 .collect();
             assert_eq!(tab.dots(), emptied, "{tab:?}");
         }

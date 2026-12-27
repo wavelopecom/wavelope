@@ -267,14 +267,17 @@ fn the_latest_news_dot_is_on_for_an_unread_issue_that_came_since_it_was_seen() {
         id
     };
     let on = || store.has_dot(Mailbox::News).unwrap();
-    assert_eq!((on(), store.news_to_see().unwrap()), (false, None));
+    assert_eq!((on(), store.to_see(Mailbox::News).unwrap()), (false, None));
     let first = issue(5);
     let second = issue(6);
-    assert_eq!((on(), store.news_to_see().unwrap()), (true, Some(second)));
+    assert_eq!(
+        (on(), store.to_see(Mailbox::News).unwrap()),
+        (true, Some(second))
+    );
     // Seen: off, though they're unread. Seeing less than that later changes nothing.
-    store.see_news(second).unwrap();
+    store.see(Mailbox::News, second).unwrap();
     assert!(!on());
-    store.see_news(first).unwrap();
+    store.see(Mailbox::News, first).unwrap();
     assert!(!on());
     // Read and unread again, one that was seen stays so.
     store.set_seen(first, true).unwrap();
@@ -282,7 +285,10 @@ fn the_latest_news_dot_is_on_for_an_unread_issue_that_came_since_it_was_seen() {
     assert!(!on());
     // One that comes since is new, whatever its date; read, or sorted, it's not.
     let third = issue(1);
-    assert_eq!((on(), store.news_to_see().unwrap()), (true, Some(third)));
+    assert_eq!(
+        (on(), store.to_see(Mailbox::News).unwrap()),
+        (true, Some(third))
+    );
     store.set_seen(third, true).unwrap();
     assert!(!on());
     store.set_seen(third, false).unwrap();
@@ -295,8 +301,56 @@ fn the_latest_news_dot_is_on_for_an_unread_issue_that_came_since_it_was_seen() {
         (store.connection.query_row(changed, [], |row| row.get(0))).unwrap()
     };
     let before = count(&store);
-    store.see_news(third).unwrap();
+    store.see(Mailbox::News, third).unwrap();
     assert_eq!(count(&store), before);
+}
+
+#[test]
+fn spams_dot_is_on_for_unread_mail_that_came_there_since_it_was_seen_not_for_what_was_moved() {
+    let store = Store::open_in_memory().unwrap();
+    let mail = |mailbox, from| {
+        store
+            .insert_incoming(&Incoming {
+                mailbox,
+                ..incoming(from, "Offer", "", 0)
+            })
+            .unwrap()
+    };
+    let on = || store.has_dot(Mailbox::Junk).unwrap();
+    assert!(!on());
+    let first = mail(Mailbox::Junk, "a@spam.example");
+    assert_eq!(
+        (on(), store.to_see(Mailbox::Junk).unwrap()),
+        (true, Some(first))
+    );
+    // The latest news seen is no spam seen.
+    store.see(Mailbox::News, first).unwrap();
+    assert!(on());
+    store.see(Mailbox::Junk, first).unwrap();
+    assert!(!on());
+    // Moved there, unread, it isn't new.
+    let moved = mail(Mailbox::Inbox, "b@spam.example");
+    let to_spam = ThreadState {
+        spam_from: Some(Mailbox::Inbox),
+        ..ThreadState::at(Mailbox::Junk)
+    };
+    let thread = thread_of(&store, moved);
+    store.set_thread_state(thread, to_spam).unwrap();
+    assert!(!on());
+    // A spammer's next, which the server had in the inbox, comes to Spam: it is.
+    let next = mail(Mailbox::Inbox, "a@spam.example");
+    assert_eq!(place(&store, next), Mailbox::Junk);
+    assert_eq!(
+        (on(), store.to_see(Mailbox::Junk).unwrap()),
+        (true, Some(next))
+    );
+    // Deleted for good unseen, there's nothing to see.
+    store
+        .destroy_spam(Utc::now() + chrono::Duration::hours(1))
+        .unwrap();
+    assert!(!on());
+    // No other dot goes by what's been seen.
+    assert_eq!(store.to_see(Mailbox::Inbox).unwrap(), None);
 }
 
 #[test]

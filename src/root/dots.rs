@@ -1,6 +1,6 @@
 //! The dots beside the toolbar's tabs (`references/tab-dots.html`, Beside): which are on is the
 //! core's (`Store::has_dot`), here they're drawn, growing in after the tab's name and shrinking
-//! away, and the latest news is seen once its list has been open for `NEWS_SEEN_AFTER`: its dot
+//! away. The latest news, and Spam, is seen once its list has been open for `SEEN_AFTER`: its dot
 //! is wiped away clockwise meanwhile, a faint one under it (`references/dot-gone.html`,
 //! Countdown), and fills up again if the list is left sooner.
 
@@ -18,7 +18,7 @@ use crate::debug_log;
 use crate::flight::ease_in_out;
 use crate::layout;
 use crate::navigation::Tab;
-use crate::store::{EmailId, Mailbox, NEWS_SEEN_AFTER, StoreContext as _};
+use crate::store::{EmailId, Mailbox, SEEN_AFTER, StoreContext as _};
 use crate::switch::Switch;
 use crate::theme::Theme;
 
@@ -40,20 +40,23 @@ pub(super) struct Dots {
     on: HashMap<Mailbox, bool>,
     /// Each on its way on or off, as last drawn.
     drawn: HashMap<Mailbox, Switch>,
-    /// The last message in the latest news, if any there hasn't been seen (`Store::news_to_see`).
-    news: Option<EmailId>,
+    /// The last message in the latest news, and in Spam, if any there hasn't been seen
+    /// (`Store::to_see`).
+    to_see: HashMap<Mailbox, EmailId>,
     looking: Option<Looking>,
-    wipe: Wipe,
+    /// Of those two, as one can fill up again while the other's wiped.
+    wipes: HashMap<Mailbox, Wipe>,
 }
 
-/// The latest news is open, seen through this message once the timer's done.
+/// The latest news, or Spam, is open, seen through this message once the timer's done.
 struct Looking {
+    mailbox: Mailbox,
     through: EmailId,
     since: Instant,
     _timer: Task<()>,
 }
 
-/// How much of the news's dot is wiped away, 0 to 1.
+/// How much of a dot is wiped away, 0 to 1.
 #[derive(Default)]
 struct Wipe {
     /// As last drawn.
@@ -68,8 +71,8 @@ impl Wipe {
         self.filling = (self.gone > 0.).then_some((self.gone, now));
     }
 
-    /// How much is gone at `now`, the news looked at `since` then, if it is: as much of
-    /// `NEWS_SEEN_AFTER` as is over, or as is still to fill up from before. And whether it's
+    /// How much is gone at `now`, its list looked at `since` then, if it is: as much of
+    /// `SEEN_AFTER` as is over, or as is still to fill up from before. And whether it's
     /// changing.
     fn at(&mut self, since: Option<Instant>, now: Instant) -> (f32, bool) {
         let part = |since, over: Duration| {
@@ -84,7 +87,7 @@ impl Wipe {
             self.filling = None;
         }
         self.gone = since
-            .map_or(0., |since| part(since, NEWS_SEEN_AFTER))
+            .map_or(0., |since| part(since, SEEN_AFTER))
             .max(to_fill);
         (self.gone, since.is_some() || self.filling.is_some())
     }
@@ -110,9 +113,10 @@ impl Dots {
             if moving {
                 window.request_animation_frame();
             }
-            let gone = match mailbox {
-                Mailbox::News if !cx.reduce_motion() => self.wiped(on, part, window, now),
-                _ => 0.,
+            let gone = if cx.reduce_motion() {
+                0.
+            } else {
+                self.wiped(mailbox, on, part, window, now)
             };
             if part > 0. {
                 let part = ease_in_out(part);
@@ -126,17 +130,27 @@ impl Dots {
         dots
     }
 
-    /// How much of the news's dot is wiped away in this frame, `part` of it there: off, it goes
-    /// as it was.
-    fn wiped(&mut self, on: bool, part: f32, window: &Window, now: Instant) -> f32 {
+    /// How much of a mailbox's dot is wiped away in this frame, `part` of it there: off, it goes
+    /// as it was. Nothing of one that doesn't go by what's been seen: it's never looked at.
+    fn wiped(
+        &mut self,
+        mailbox: Mailbox,
+        on: bool,
+        part: f32,
+        window: &Window,
+        now: Instant,
+    ) -> f32 {
+        let wipe = self.wipes.entry(mailbox).or_default();
         if !on {
             if part <= 0. {
-                self.wipe = Wipe::default();
+                *wipe = Wipe::default();
             }
-            return self.wipe.gone;
+            return wipe.gone;
         }
-        let since = self.looking.as_ref().map(|looking| looking.since);
-        let (gone, moving) = self.wipe.at(since, now);
+        let since = (self.looking.as_ref())
+            .filter(|looking| looking.mailbox == mailbox)
+            .map(|looking| looking.since);
+        let (gone, moving) = wipe.at(since, now);
         if moving {
             window.request_animation_frame();
         }
@@ -217,43 +231,56 @@ impl Root {
                 let on = if on { "on" } else { "off" };
                 debug_log(format_args!("dot {} {on}", mailbox.code()));
             }
+            let to_see = store
+                .to_see(mailbox)
+                .log_err("read what's to see")
+                .flatten();
+            match to_see {
+                Some(through) => self.dots.to_see.insert(mailbox, through),
+                None => self.dots.to_see.remove(&mailbox),
+            };
         }
-        self.dots.news = store
-            .news_to_see()
-            .log_err("read the news to see")
-            .flatten();
         cx.notify();
     }
 
-    /// Each frame: with something new in the latest news, its list open in the window in front,
-    /// it's seen in `NEWS_SEEN_AFTER`, from the start again if more comes meanwhile. Left sooner,
-    /// it isn't.
-    pub(super) fn look_at_news(&mut self, window: &Window, cx: &mut Context<Self>) {
+    /// Each frame: with something new in the latest news, or in Spam (under either tab), its list
+    /// open in the window in front, it's seen in `SEEN_AFTER`, from the start again if more comes
+    /// meanwhile. Left sooner, it isn't.
+    pub(super) fn look_at_new(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let mailbox = self.tab;
         let open = matches!(self.page, Page::List)
-            && self.tab == Mailbox::News
             && !self.searching
             && !self.in_contacts
             && (window.is_window_active() || crate::off_screen());
-        let Some(through) = self.dots.news.filter(|_| open) else {
+        let to_see = self.dots.to_see.get(&mailbox).copied();
+        let Some(through) = to_see.filter(|_| open) else {
             self.dots.looking = None;
             return;
         };
-        if (self.dots.looking.as_ref()).is_some_and(|looking| looking.through >= through) {
+        if (self.dots.looking.as_ref())
+            .is_some_and(|looking| looking.mailbox == mailbox && looking.through >= through)
+        {
             return;
         }
         let timer = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(NEWS_SEEN_AFTER).await;
+            cx.background_executor().timer(SEEN_AFTER).await;
             this.update(cx, |this, cx| {
-                this.dots.wipe.gone = 1.;
-                cx.store().see_news(through).log_err("see the latest news");
-                log::debug!("saw the latest news, through email {through}");
+                this.dots.wipes.entry(mailbox).or_default().gone = 1.;
+                cx.store().see(mailbox, through).log_err("see what's new");
+                let list = match mailbox {
+                    Mailbox::News => "the latest news",
+                    _ => mailbox.name(),
+                };
+                log::debug!("saw {list}, through email {through}");
                 this.refresh_dots(cx);
             })
             .ok();
         });
         // More came meanwhile: it fills up as it starts again.
-        self.dots.wipe.fill(crate::now(cx));
+        let wipe = self.dots.wipes.entry(mailbox).or_default();
+        wipe.fill(crate::now(cx));
         self.dots.looking = Some(Looking {
+            mailbox,
             through,
             since: crate::now(cx),
             _timer: timer,
@@ -267,7 +294,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_news_s_dot_is_wiped_over_the_3_seconds_and_fills_up_again_left_sooner() {
+    fn a_dot_is_wiped_over_the_3_seconds_and_fills_up_again_left_sooner() {
         let start = Instant::now();
         let after = |ms| start + Duration::from_millis(ms);
         let mut wipe = Wipe::default();
