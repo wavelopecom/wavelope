@@ -8,10 +8,11 @@
   Dots beside the toolbar's tabs (root/toolbar.rs `render_tab`), from TASK.md, Top menu badges/dots.
   The operator's ask:
 
-  - Inbox: a yellow dot while anything in Sort through is unread, and a red one while anything is in
-    Get back to, read or not. Both can be on at once.
+  - Inbox: a yellow dot while anything is in Sort through, and a red one while anything is in Get
+    back to, read or not. Both can be on at once. (The brief had yellow for unread mail only.)
   - News: a blue dot for an unread issue that came since the section was last open for 3 seconds.
     Leaving sooner keeps it. Reading the new issues puts it out too.
+  - News, too: a turquoise dot while anything is in Read later, read or not, as Get back to's red.
   - The line under "Latest news" blue. It is in theme.rs already (`latest_news`), so it's as it is.
 
   Chosen here: "the section" is the Latest news list, where new issues land, and an issue that comes
@@ -54,7 +55,7 @@
   header output { min-width: 14px; font-variant-numeric: tabular-nums; color: var(--ink); }
   #stage, #why, #places { width: min(1280px, 100% - 48px); margin: 4px auto 0; }
 
-  #why { margin-top: 16px; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; font-size: 13px; line-height: 1.45; }
+  #why { margin-top: 16px; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; font-size: 13px; line-height: 1.45; }
   #why li { display: flex; gap: 10px; padding: 10px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--muted); }
   #why i { flex: none; width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line); }
   #why li.on i { background: var(--c); box-shadow: none; }
@@ -132,7 +133,7 @@
   <label>Dot <input type="range" id="size" min="5" max="10" step="1"><output></output></label>
   <div class="segmented" data-key="theme"><button value="light">Light</button><button value="dark">Dark</button></div>
   <div class="segmented"><button id="mail">New mail in the Inbox</button><button id="issue">New issue in News</button></div>
-  <div class="segmented"><button id="done">All read, nothing to get back to</button><button id="again">Start over</button></div>
+  <div class="segmented"><button id="done">All done with</button><button id="again">Start over</button></div>
 </header>
 <div id="stage"></div>
 <ul id="why"></ul>
@@ -173,7 +174,7 @@ const shadow = (layers, [color, alpha]) => layers.map(([a, y, blur, spread]) => 
 const TABS = {
   inbox: { name: 'Inbox', dots: ['sort', 'later'], open: 'sort', drawers: [['archive', 'Archive', 'a', 'gray'], ['sort', 'Sort through', 's', 'sort'], ['later', 'Get back to', 'd', 'later']] },
   writings: { name: 'Writings', dots: [], open: 'sent', drawers: [['sent', 'Sent', 's', 'sent'], ['drafts', 'Drafts', 'd', 'drafts']] },
-  news: { name: 'News', dots: ['news'], open: 'news', drawers: [['newsarchive', 'News archive', 'a', 'gray'], ['news', 'Latest news', 's', 'news'], ['readlater', 'Read later', 'd', 'readlater']] },
+  news: { name: 'News', dots: ['news', 'readlater'], open: 'news', drawers: [['newsarchive', 'News archive', 'a', 'gray'], ['news', 'Latest news', 's', 'news'], ['readlater', 'Read later', 'd', 'readlater']] },
   contacts: { name: 'Contacts', dots: [], open: 'approved', drawers: [['approved', 'Approved', 'a', 'sent']] },
 };
 const PLACES = {
@@ -220,7 +221,7 @@ function start(kind) {
   open = Object.fromEntries(Object.entries(TABS).map(([id, tab]) => [id, tab.open]));
   selected = {};
   if (kind === 'none') {
-    mail = mail.filter((m) => m.list !== 'later');
+    mail = mail.filter((m) => !['sort', 'later', 'readlater'].includes(m.list));
     mail.forEach((m) => { m.unread = false; });
   }
   look();
@@ -230,9 +231,10 @@ const list = () => open[options.tab];
 const inList = (id) => mail.filter((m) => m.list === id);
 const fresh = () => inList('news').filter((m) => m.unread && m.came > seen);
 const RULES = {
-  sort: () => inList('sort').some((m) => m.unread),
+  sort: () => inList('sort').length > 0,
   later: () => inList('later').length > 0,
   news: () => fresh().length > 0,
+  readlater: () => inList('readlater').length > 0,
 };
 
 // Latest news on the page: 3 seconds on, what's there has been seen.
@@ -265,13 +267,14 @@ function page() {
 }
 
 function why() {
-  const unread = inList('sort').filter((m) => m.unread).length, later = inList('later').length, n = fresh().length;
+  const sort = inList('sort').length, later = inList('later').length, readLater = inList('readlater').length, n = fresh().length;
   const left = since === null ? null : Math.max(0, LOOK - (performance.now() - since)) / 1000;
   const lines = [
-    ['sort', 'Inbox, yellow', unread ? `${unread} unread in Sort through.` : 'Nothing unread in Sort through.'],
+    ['sort', 'Inbox, yellow', sort ? `${plural(sort, 'thread')} in Sort through, read or not.` : 'Nothing in Sort through.'],
     ['later', 'Inbox, red', later ? `${plural(later, 'thread')} in Get back to, read or not.` : 'Nothing in Get back to.'],
     ['news', 'News, blue', !n ? 'Nothing unread that came since Latest news was last open for 3 seconds.'
       : `${plural(n, 'unread issue')} since Latest news was last open for 3 seconds.${left === null ? '' : ` Seen in ${left.toFixed(1)} s.`}`],
+    ['readlater', 'News, turquoise', readLater ? `${plural(readLater, 'thread')} in Read later, read or not.` : 'Nothing in Read later.'],
   ];
   $('#why').innerHTML = lines.map(([dot, name, text]) => `<li class="${RULES[dot]() ? 'on' : ''}" style="--c:${THEMES[options.theme].lines[dot]}"><i></i><span><b>${name}</b>${text}</span></li>`).join('');
 }
@@ -284,10 +287,10 @@ function update() {
 }
 
 const STATES = [
-  ['Unread in Sort through', 'inbox', ['sort']],
-  ['Unread in Sort through, and something in Get back to', 'inbox', ['sort', 'later']],
-  ['Something in Get back to, and new issues in News; Writings open', 'writings', ['later', 'news']],
-  ['All three, News just opened', 'news', ['sort', 'later', 'news']],
+  ['Something in Sort through', 'inbox', ['sort']],
+  ['Something in Sort through and in Get back to', 'inbox', ['sort', 'later']],
+  ['Something in Get back to and in Read later; Writings open', 'writings', ['later', 'readlater']],
+  ['All four, News just opened', 'news', ['sort', 'later', 'news', 'readlater']],
 ];
 function dress() {
   const { lines, counts, shadow: dark, ...colors } = THEMES[options.theme];
