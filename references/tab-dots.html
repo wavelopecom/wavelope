@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wavelope: dots beside the toolbar's tabs</title>
+<!--
+  Dots beside the toolbar's tabs (root/toolbar.rs `render_tab`), from TASK.md, Top menu badges/dots.
+  The operator's ask:
+
+  - Inbox: a yellow dot while anything in Sort through is unread, and a red one while anything is in
+    Get back to, read or not. Both can be on at once.
+  - News: a blue dot for an unread issue that came since the section was last open for 3 seconds.
+    Leaving sooner keeps it. Reading the new issues puts it out too.
+  - The line under "Latest news" blue. It is in theme.rs already (`latest_news`), so it's as it is.
+
+  Chosen here: "the section" is the Latest news list, where new issues land, and an issue that comes
+  while it's open has its dot for 3 seconds. The dots' colors are the lines' under the drawers' names
+  (`Theme::section`), which are made to be seen on the page; the counts' circles are paler.
+
+  Three places for them, side by side under the window:
+  - Beside: after the name, on its line. The tab grows by them, and the row moves over.
+  - Raised: the same, up at the capitals' tops.
+  - Stacked: one over the other in the room the tab has already, so nothing moves.
+
+  What's real: theme.rs's colors, sizes in points (the interface's x 1.05), the window 1280 wide, the
+  toolbar 56, the column 880. New here: the dots. Made up: the mail.
+
+  Keys: 1 2 3 4 the tabs, J K select, M read or unread, A S D move the selected one, with Shift they
+  open the drawer, I new mail, N a new issue, P the place, T light or dark. In the link too, for
+  pictures: #tab=news&place=stacked&theme=dark&size=8&mail=none (mail: some, none).
+-->
+<style>
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.900 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.450 0 0); --card: oklch(0.995 0 0); --line: oklch(0.800 0 0);
+    font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  }
+  body.dark { color-scheme: dark; --bg: oklch(0.140 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.660 0 0); --card: oklch(0.200 0 0); --line: oklch(0.320 0 0); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; justify-content: center; gap: 10px 18px; flex-wrap: wrap; padding: 14px 24px; font-size: 12.5px; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--card); }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; padding: 5px 11px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  header label { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
+  header input { width: 90px; }
+  header output { min-width: 14px; font-variant-numeric: tabular-nums; color: var(--ink); }
+  #stage, #why, #places { width: min(1280px, 100% - 48px); margin: 4px auto 0; }
+
+  #why { margin-top: 16px; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; font-size: 13px; line-height: 1.45; }
+  #why li { display: flex; gap: 10px; padding: 10px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--muted); }
+  #why i { flex: none; width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line); }
+  #why li.on i { background: var(--c); box-shadow: none; }
+  #why b { display: block; color: var(--ink); font-weight: 600; }
+
+  #places { margin: 26px auto 44px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; align-items: center; }
+  #places h2 { margin: 0 2px; font-size: 13px; font-weight: 600; }
+  #places h2 span { font-weight: 400; color: var(--muted); }
+  #places .state { grid-column: 1 / -1; margin: 6px 2px -4px; font-size: 12.5px; color: var(--muted); }
+  .strip { height: 56px; border-radius: 9px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--background); color: var(--heading); font-family: 'Wavelope Sans', sans-serif; box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.35); cursor: pointer; }
+  .strip.on { box-shadow: 0 0 0 2px var(--news); }
+
+  /* The window */
+  .win {
+    position: relative; width: 1280px; height: 700px; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
+    background: var(--background); color: var(--text); font-family: 'Wavelope Sans', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28); user-select: none; -webkit-user-select: none;
+  }
+  .bar { position: absolute; left: 0; right: 0; top: 0; height: 56px; z-index: 3; display: flex; align-items: center; justify-content: center; color: var(--heading); }
+  .lights { position: absolute; left: 20px; top: 22px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; }
+  .icons { position: absolute; right: 12px; display: flex; gap: 4px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .icons svg { width: 19px; height: 19px; }
+
+  .tabs { display: flex; gap: 4px; }
+  .tab { position: relative; height: 33.6px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; font-size: 16.8px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+  .open { background: var(--button); color: var(--text); box-shadow: var(--pill-sh); }
+
+  /* The dots. One that's off has no width, so it grows in and shrinks away where it is. */
+  .dots { display: flex; align-items: center; }
+  .dot { width: 0; height: var(--dot); border-radius: 50%; background: var(--c); transform: scale(0); transition: width 220ms ease-out, margin 220ms ease-out, transform 220ms ease-out; }
+  .dot.on { width: var(--dot); transform: none; margin-left: 7px; }
+  .dot.on ~ .dot.on { margin-left: 3px; }
+  .raised .dot.on { margin-left: 4px; }
+  .raised .dot.on ~ .dot.on { margin-left: 3px; }
+  .raised .dots { transform: translateY(-5px); }
+  .stacked .dots { position: absolute; left: calc(100% - 9.5px); top: 0; bottom: 0; flex-direction: column; justify-content: center; }
+  .stacked .dot { width: var(--dot); height: 0; transition-property: height, margin, transform; }
+  .stacked .dot.on { height: var(--dot); margin: 0; }
+  .stacked .dot.on ~ .dot.on { margin: 3px 0 0; }
+
+  .page { position: absolute; left: 0; right: 0; top: 56px; bottom: 56px; overflow: hidden; -webkit-mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 22px), transparent); }
+  .col { width: 880px; margin: 0 auto; padding-top: 38px; }
+  .title { display: flex; justify-content: center; margin-bottom: 28px; }
+  .title span { position: relative; font-size: 33.6px; line-height: 42px; font-weight: 700; color: var(--heading); white-space: nowrap; }
+  .title svg { position: absolute; left: -8px; bottom: -4px; width: calc(100% + 16px); height: 7px; transform: rotate(-0.6deg); overflow: visible; }
+  .row { position: relative; margin-bottom: 8px; padding: 16px 28px 15px; background: var(--sheet); box-shadow: var(--row-sh); white-space: nowrap; cursor: pointer; }
+  .row div { overflow: hidden; text-overflow: ellipsis; }
+  .row .subj { font-size: 19.95px; line-height: 28.35px; }
+  .row .pv { margin-top: 2px; font-size: 17.85px; line-height: 26.25px; color: var(--secondary); }
+  .row .pv b { font-weight: 400; color: var(--heading); }
+  .row .pv b::after { content: "›"; margin: 0 7px; color: var(--secondary); }
+  .row.unread { clip-path: polygon(-9px -9px, calc(100% - 20px) -9px, calc(100% - 20px) 0, 100% 20px, calc(100% + 9px) 20px, calc(100% + 9px) calc(100% + 9px), -9px calc(100% + 9px)); }
+  .row.unread .subj { font-weight: 600; }
+  .row.unread::after { content: ""; position: absolute; right: 0; top: 0; width: 20px; height: 20px; clip-path: polygon(0 0, 0 100%, 100% 100%); background: linear-gradient(225deg in oklab, var(--fold-light), var(--fold)); }
+  .row.sel::before { content: ""; position: absolute; left: 13px; top: 27px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); }
+  .none { text-align: center; padding-top: 90px; font-size: 18.9px; color: var(--secondary); }
+
+  .drawers { position: absolute; left: 0; right: 0; bottom: 0; height: 56px; display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--heading); }
+  .drawers .right { position: absolute; right: 12px; display: flex; gap: 4px; }
+  .dw { height: 33.6px; padding: 0 7px 0 14px; display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; font-size: 16.8px; font-weight: 500; cursor: pointer; }
+  .dw svg { width: 19px; height: 19px; }
+  .dw svg.check { width: 17px; height: 17px; color: var(--check); }
+  .right .dw { padding-left: 11px; cursor: default; }
+  .dw em { min-width: 22px; height: 22px; padding: 0 5px; display: grid; place-items: center; border-radius: 999px; font: 700 12.3px/1 'Wavelope Sans', sans-serif; background: var(--count); color: var(--count-text); }
+  .dw kbd { min-width: 20px; height: 20px; display: grid; place-items: center; border-radius: 5px; font: 600 12px/1 'Wavelope Sans', sans-serif; border: 1px solid color-mix(in oklab, currentColor 30%, transparent); background: color-mix(in oklab, currentColor 6%, transparent); }
+  @media (max-width: 1100px) { #places { grid-template-columns: 1fr; } }
+  @media (prefers-reduced-motion: reduce) { .dot { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="segmented" data-key="place"><button value="beside">Beside</button><button value="raised">Raised</button><button value="stacked">Stacked</button></div>
+  <label>Dot <input type="range" id="size" min="5" max="10" step="1"><output></output></label>
+  <div class="segmented" data-key="theme"><button value="light">Light</button><button value="dark">Dark</button></div>
+  <div class="segmented"><button id="mail">New mail in the Inbox</button><button id="issue">New issue in News</button></div>
+  <div class="segmented"><button id="done">All read, nothing to get back to</button><button id="again">Start over</button></div>
+</header>
+<div id="stage"></div>
+<ul id="why"></ul>
+<div id="places"></div>
+<script>
+const ICONS = {
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+};
+const icon = (name, width = 2) => `<svg class="${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+
+// theme.rs. `lines` are the lines' under the lists' names (`Theme::section`), and the dots'.
+const THEMES = {
+  light: {
+    background: 'oklch(0.973 0.008 88)', sheet: 'oklch(0.996 0.002 88)', text: 'oklch(0.250 0.011 78)', heading: 'oklch(0.440 0.011 78)', secondary: 'oklch(0.520 0.011 78)',
+    button: 'oklch(0.996 0.002 88)', 'selection-dot': 'oklch(0.760 0.150 82)', 'fold-light': 'oklch(0.780 0.100 240)', fold: 'oklch(0.580 0.160 250)',
+    count: 'oklch(0.905 0.012 88)', 'count-text': 'oklch(0.400 0.011 78)', check: 'oklch(0.600 0.170 142)', shadow: ['0.300 0.040 88', 0.11],
+    lines: { sort: 'oklch(0.840 0.165 88)', later: 'oklch(0.635 0.195 27)', news: 'oklch(0.580 0.150 245)', readlater: 'oklch(0.700 0.125 192)', gray: 'oklch(0.740 0.012 78)', sent: 'oklch(0.660 0.160 148)', drafts: 'oklch(0.300 0.010 78)' },
+    counts: { sort: ['oklch(0.880 0.155 93)', 'oklch(0.360 0.080 75)'], later: ['oklch(0.635 0.195 27)', 'oklch(0.990 0.010 25)'], news: ['oklch(0.580 0.150 245)', 'oklch(0.990 0.008 245)'], readlater: ['oklch(0.600 0.107 192)', 'oklch(0.990 0.008 192)'] },
+  },
+  dark: {
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', text: 'oklch(0.880 0.010 85)', heading: 'oklch(0.770 0.010 80)', secondary: 'oklch(0.705 0.011 75)',
+    button: 'oklch(0.290 0.008 70)', 'selection-dot': 'oklch(0.820 0.140 86)', 'fold-light': 'oklch(0.800 0.090 235)', fold: 'oklch(0.620 0.130 245)',
+    count: 'oklch(0.340 0.007 70)', 'count-text': 'oklch(0.880 0.010 85)', check: 'oklch(0.760 0.150 142)', shadow: ['0 0 0', 0.45],
+    lines: { sort: 'oklch(0.740 0.120 90)', later: 'oklch(0.600 0.145 27)', news: 'oklch(0.690 0.125 243)', readlater: 'oklch(0.740 0.115 192)', gray: 'oklch(0.540 0.009 70)', sent: 'oklch(0.700 0.140 150)', drafts: 'oklch(0.700 0.006 70)' },
+    counts: { sort: ['oklch(0.760 0.125 90)', 'oklch(0.240 0.045 80)'], later: ['oklch(0.580 0.140 27)', 'oklch(0.950 0.012 25)'], news: ['oklch(0.560 0.120 243)', 'oklch(0.975 0.008 243)'], readlater: ['oklch(0.540 0.090 192)', 'oklch(0.975 0.008 192)'] },
+  },
+};
+const PILL_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0]], ROW_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.4, 3, 8, -2]];
+const shadow = (layers, [color, alpha]) => layers.map(([a, y, blur, spread]) => `0 ${y}px ${blur}px ${spread}px oklch(${color} / ${(a * alpha).toFixed(3)})`).join(', ');
+
+// Each tab's drawers: the list's id, its name, key and line. The first `open` is where it opens.
+const TABS = {
+  inbox: { name: 'Inbox', dots: ['sort', 'later'], open: 'sort', drawers: [['archive', 'Archive', 'a', 'gray'], ['sort', 'Sort through', 's', 'sort'], ['later', 'Get back to', 'd', 'later']] },
+  writings: { name: 'Writings', dots: [], open: 'sent', drawers: [['sent', 'Sent', 's', 'sent'], ['drafts', 'Drafts', 'd', 'drafts']] },
+  news: { name: 'News', dots: ['news'], open: 'news', drawers: [['newsarchive', 'News archive', 'a', 'gray'], ['news', 'Latest news', 's', 'news'], ['readlater', 'Read later', 'd', 'readlater']] },
+  contacts: { name: 'Contacts', dots: [], open: 'approved', drawers: [['approved', 'Approved', 'a', 'sent']] },
+};
+const PLACES = {
+  beside: ['Beside', 'on the name’s line, the tab grows by them'],
+  raised: ['Raised', 'up at the capitals’ tops, the tab grows too'],
+  stacked: ['Stacked', 'in the tab’s own margin, nothing moves'],
+};
+const LOOK = 3000;
+
+// list, subject, who, text, unread
+const MAIL = [
+  ['sort', 'Build failed on main', 'Forge', 'The build on main failed: 1 test failed, 41 passed. See the log for what went wrong.', 1],
+  ['sort', 'Q4 numbers', 'Sarah Miller', 'Hey, here are the Q4 numbers so far. Revenue is up on Q3, mostly from the annual plans.', 1],
+  ['sort', 'Proposal: website redesign', 'Maria Chen', 'Hi, attached is the proposal for the redesign we talked about on Tuesday.', 0],
+  ['sort', 'Chata cez Silvestra', 'Peter Horváth', 'Čau, chata je na Silvestra voľná, takže to platí. Kľúče si vyzdvihnem v piatok.', 0],
+  ['later', 'Dinner on Saturday?', 'Jana Nováková', 'Are you free on Saturday evening? We’d love to have you over.', 0],
+  ['archive', 'Moodboard for the new site', 'Maria Chen', 'I put together a first moodboard: calm blues and lots of white space.', 0],
+  ['sent', 'Annual plans', 'To Sarah Miller', 'Could you check how many of the annual plans renew in January?', 0],
+  ['drafts', 'Roadmap for 2027', 'To Sarah Miller', 'Hi Sarah, two quick questions before I', 0],
+  ['news', 'Issue #212: Local-first software, five years on', 'The Weekly Byte', 'What local-first apps got right, and where sync still hurts.', 1],
+  ['news', 'This week in Rust: GPU-rendered UIs', 'Rust Digest', 'A look at immediate-mode versus retained UI frameworks.', 1],
+  ['news', 'Today’s top launches', 'Launchpad Daily', 'A bookmark manager for people who never open their bookmarks.', 0],
+  ['readlater', 'Issue #209: Fonts for reading', 'The Weekly Byte', 'What makes a typeface easy to read on a screen.', 0],
+  ['approved', 'Maria Chen', 'maria@example.com', 'Wrote yesterday', 0],
+  ['approved', 'Sarah Miller', 'sarah@example.com', 'Wrote on Tuesday', 0],
+];
+const COMING = {
+  sort: [['Invoice for November', 'Tomáš Kováč', 'Attached is the invoice for November, due in 14 days.'], ['Photos from the hike', 'Jana Nováková', 'Here are the photos, the one with the chamois is my favorite.'], ['Partnership', 'Lukas Berger', 'I think there’s a good fit with a client of ours.']],
+  news: [['Issue #213: Sync without servers', 'The Weekly Byte', 'Three libraries worth a look this week.'], ['Faster builds, smaller binaries', 'Rust Digest', 'Incremental compilation got quicker again.'], ['Morning overview', 'Daily Post', 'The most important stories of the day.']],
+};
+
+const options = { tab: 'inbox', place: 'beside', theme: 'light', size: 7, mail: 'some' };
+for (const [key, value] of new URLSearchParams(location.hash.slice(1))) {
+  if (key === 'tab' ? value in TABS : key === 'place' ? value in PLACES : key === 'theme' ? value in THEMES : key === 'mail' ? ['some', 'none'].includes(value) : false) options[key] = value;
+  if (key === 'size' && value >= 5 && value <= 10) options.size = +value;
+}
+
+// `seen`: how many had come when Latest news was last open for 3 seconds. `since`: when it was
+// opened, or the last issue came while it was.
+let mail, came, seen, since = null, timer, open, selected, next;
+function start(kind) {
+  came = 0; seen = 0; next = { sort: 0, news: 0 };
+  mail = MAIL.map(([list, subject, who, text, unread]) => ({ list, subject, who, text, unread: !!unread, came: ++came }));
+  open = Object.fromEntries(Object.entries(TABS).map(([id, tab]) => [id, tab.open]));
+  selected = {};
+  if (kind === 'none') {
+    mail = mail.filter((m) => m.list !== 'later');
+    mail.forEach((m) => { m.unread = false; });
+  }
+  look();
+}
+
+const list = () => open[options.tab];
+const inList = (id) => mail.filter((m) => m.list === id);
+const fresh = () => inList('news').filter((m) => m.unread && m.came > seen);
+const RULES = {
+  sort: () => inList('sort').some((m) => m.unread),
+  later: () => inList('later').length > 0,
+  news: () => fresh().length > 0,
+};
+
+// Latest news on the page: 3 seconds on, what's there has been seen.
+function look() {
+  clearTimeout(timer);
+  since = null;
+  if (list() !== 'news' || seen === came) return;
+  since = performance.now();
+  timer = setTimeout(() => { seen = came; since = null; update(); }, LOOK);
+}
+
+const $ = (query) => document.querySelector(query);
+const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+const tabsHtml = (openTab, on) => `<div class="tabs">${Object.entries(TABS).map(([id, tab]) => `<span class="tab ${id === openTab ? 'open' : ''}" data-tab="${id}">${tab.name}<span class="dots">${tab.dots.map((dot) => `<i class="dot ${on.includes(dot) ? 'on' : ''}" data-dot="${dot}" style="--c:var(--line-${dot})"></i>`).join('')}</span></span>`).join('')}</div>`;
+
+// The line under a list's name (underline.rs): a shallow arc, its ends fading out.
+const underline = (color) => `<svg viewBox="0 0 100 7" preserveAspectRatio="none"><defs><linearGradient id="u"><stop offset="0" stop-color="${color}" stop-opacity="0"/><stop offset="0.22" stop-color="${color}"/><stop offset="0.78" stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs><path fill="url(#u)" d="M0 3.2Q50-1.2 100 3.2V6.2Q50 3.8 0 6.2Z"/></svg>`;
+
+function page() {
+  const id = list(), [, name, , line] = TABS[options.tab].drawers.find(([drawer]) => drawer === id);
+  const rows = inList(id).sort((a, b) => b.came * (b.came > MAIL.length) - a.came * (a.came > MAIL.length));
+  if (!rows.some((m) => m.came === selected[id])) selected[id] = rows[0]?.came;
+  $('.page').innerHTML = `<div class="col"><div class="title"><span>${name}${underline(`var(--line-${line})`)}</span></div>${
+    rows.map((m) => `<div class="row ${m.unread ? 'unread' : ''} ${m.came === selected[id] ? 'sel' : ''}" data-mail="${m.came}"><div class="subj">${m.subject}</div><div class="pv"><b>${m.who}</b>${m.text}</div></div>`).join('') || '<div class="none">Nothing here.</div>'}</div>`;
+  $('.drawers').innerHTML = TABS[options.tab].drawers.map(([drawer, label, key]) => {
+    const n = inList(drawer).length, colors = THEMES[options.theme].counts[drawer];
+    const count = colors ? (n ? `<em style="background:${colors[0]};color:${colors[1]}">${n}</em>` : icon('check', 3.4)) : ['drafts', 'approved'].includes(drawer) ? `<em>${n}</em>` : '';
+    return `<span class="dw ${drawer === id ? 'open' : ''}" data-drawer="${drawer}">${label}${count}<kbd>${key}</kbd></span>`;
+  }).join('') + (['inbox', 'news'].includes(options.tab) ? `<div class="right">${[['ban', 'e'], ['shield', 'x'], ['trash', 't']].map(([name, key]) => `<span class="dw">${icon(name)}<kbd>${key}</kbd></span>`).join('')}</div>` : '');
+}
+
+function why() {
+  const unread = inList('sort').filter((m) => m.unread).length, later = inList('later').length, n = fresh().length;
+  const left = since === null ? null : Math.max(0, LOOK - (performance.now() - since)) / 1000;
+  const lines = [
+    ['sort', 'Inbox, yellow', unread ? `${unread} unread in Sort through.` : 'Nothing unread in Sort through.'],
+    ['later', 'Inbox, red', later ? `${plural(later, 'thread')} in Get back to, read or not.` : 'Nothing in Get back to.'],
+    ['news', 'News, blue', !n ? 'Nothing unread that came since Latest news was last open for 3 seconds.'
+      : `${plural(n, 'unread issue')} since Latest news was last open for 3 seconds.${left === null ? '' : ` Seen in ${left.toFixed(1)} s.`}`],
+  ];
+  $('#why').innerHTML = lines.map(([dot, name, text]) => `<li class="${RULES[dot]() ? 'on' : ''}" style="--c:${THEMES[options.theme].lines[dot]}"><i></i><span><b>${name}</b>${text}</span></li>`).join('');
+}
+
+// The toolbar stays as it is and only its dots go on and off, so they can grow and shrink.
+function update() {
+  document.querySelectorAll('.win .dot').forEach((dot) => dot.classList.toggle('on', RULES[dot.dataset.dot]()));
+  document.querySelectorAll('.win .tab').forEach((tab) => tab.classList.toggle('open', tab.dataset.tab === options.tab));
+  page(); why();
+}
+
+const STATES = [
+  ['Unread in Sort through', 'inbox', ['sort']],
+  ['Unread in Sort through, and something in Get back to', 'inbox', ['sort', 'later']],
+  ['Something in Get back to, and new issues in News; Writings open', 'writings', ['later', 'news']],
+  ['All three, News just opened', 'news', ['sort', 'later', 'news']],
+];
+function dress() {
+  const { lines, counts, shadow: dark, ...colors } = THEMES[options.theme];
+  document.querySelectorAll('.win, .strip').forEach((el) => {
+    for (const [name, value] of Object.entries(colors)) el.style.setProperty(`--${name}`, value);
+    for (const [name, value] of Object.entries(lines)) el.style.setProperty(`--line-${name}`, value);
+    el.style.setProperty('--news', lines.news);
+    el.style.setProperty('--pill-sh', shadow(PILL_SHADOW, dark));
+    el.style.setProperty('--row-sh', shadow(ROW_SHADOW, dark));
+    el.style.setProperty('--dot', `${options.size}px`);
+    if (el.dataset.place) el.classList.toggle('on', el.dataset.place === options.place);
+  });
+  $('.win').className = `win ${options.place}`;
+  document.body.classList.toggle('dark', options.theme === 'dark');
+  document.querySelectorAll('.segmented[data-key] button').forEach((b) => b.classList.toggle('on', options[b.parentNode.dataset.key] === b.value));
+  $('#size').value = options.size;
+  $('#size').nextElementSibling.value = options.size;
+}
+function build() {
+  $('#stage').innerHTML = `<div class="win"><div class="page"></div>
+    <div class="bar"><div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>${tabsHtml(options.tab, [])}
+      <div class="icons"><span>${icon('search')}</span><span>${icon('pen')}</span><span>${icon('more')}</span></div></div>
+    <div class="drawers"></div></div>`;
+  $('#places').innerHTML = Object.values(PLACES).map(([name, text]) => `<h2>${name} <span>${text}</span></h2>`).join('')
+    + STATES.map(([label, tab, on]) => `<div class="state">${label}</div>${Object.keys(PLACES).map((place) => `<div class="strip ${place}" data-place="${place}">${tabsHtml(tab, on)}</div>`).join('')}`).join('');
+}
+function fit() {
+  const scale = Math.min(1, $('#stage').clientWidth / 1280);
+  $('.win').style.transform = `scale(${scale})`;
+  $('#stage').style.height = `${700 * scale}px`;
+}
+function set(change) {
+  const before = list();
+  Object.assign(options, change);
+  history.replaceState(null, '', '#' + new URLSearchParams(options));
+  if (list() !== before) look();
+  dress(); update();
+}
+function openDrawer(id) {
+  if (id === list()) return;
+  open[options.tab] = id;
+  look(); update();
+}
+const showTab = (tab) => { open[tab] = TABS[tab].open; if (tab === options.tab) { look(); update(); } else set({ tab }); };
+function arrive(id) {
+  const [subject, who, text] = COMING[id][next[id]++ % COMING[id].length];
+  mail.push({ list: id, subject, who, text, unread: true, came: ++came });
+  if (id === 'news') look();
+  update();
+}
+const current = () => mail.find((m) => m.came === selected[list()] && m.list === list());
+function toggleRead(m) {
+  if (!m || ['writings', 'contacts'].includes(options.tab)) return;
+  m.unread = !m.unread;
+  update();
+}
+function select(step) {
+  const rows = [...document.querySelectorAll('.row')], at = rows.findIndex((row) => row.classList.contains('sel'));
+  const row = rows[at + step];
+  if (row) { selected[list()] = +row.dataset.mail; update(); }
+}
+function restart(kind) { start(kind); set({ mail: kind }); }
+
+$('header').onclick = (e) => { const key = e.target.parentNode.dataset.key; if (key && e.target.value) set({ [key]: e.target.value }); };
+$('#size').oninput = (e) => set({ size: +e.target.value });
+$('#mail').onclick = () => arrive('sort');
+$('#issue').onclick = () => arrive('news');
+$('#done').onclick = () => { seen = came; restart('none'); };
+$('#again').onclick = () => restart('some');
+$('#stage').onclick = (e) => {
+  const tab = e.target.closest('[data-tab]'), drawer = e.target.closest('[data-drawer]'), row = e.target.closest('[data-mail]');
+  if (tab) showTab(tab.dataset.tab);
+  else if (drawer) openDrawer(drawer.dataset.drawer);
+  else if (row) { selected[list()] = +row.dataset.mail; toggleRead(current()); }
+};
+$('#places').onclick = (e) => { const strip = e.target.closest('.strip'); if (strip) set({ place: strip.dataset.place }); };
+addEventListener('resize', fit);
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const key = e.key.toLowerCase(), drawer = TABS[options.tab].drawers.find(([, , letter]) => letter === key);
+  const keys = {
+    j: () => select(1), k: () => select(-1), m: () => toggleRead(current()), i: () => arrive('sort'), n: () => arrive('news'),
+    t: () => set({ theme: options.theme === 'dark' ? 'light' : 'dark' }),
+    p: () => { const all = Object.keys(PLACES); set({ place: all[(all.indexOf(options.place) + 1) % all.length] }); },
+  };
+  const tab = Object.keys(TABS)[+key - 1];
+  if (tab) showTab(tab);
+  else if (drawer && e.shiftKey) openDrawer(drawer[0]);
+  else if (drawer) { const m = current(); if (m && ['inbox', 'news'].includes(options.tab)) { m.list = drawer[0]; update(); } }
+  else if (keys[key]) keys[key]();
+  else return;
+  e.preventDefault();
+});
+build(); start(options.mail); dress(); update(); fit();
+setInterval(() => { if (since !== null) why(); }, 100);
+</script>
+</body>
+</html>
