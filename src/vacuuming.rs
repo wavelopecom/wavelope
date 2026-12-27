@@ -376,6 +376,10 @@ impl Ink {
     }
 }
 
+/// How big the drawing is: its SVG's `viewBox`, in pixels.
+const WIDTH: f32 = 160.;
+const HEIGHT: f32 = 120.;
+
 /// The drawing split into its groups: what stays, the dust (each speck a layer of its own,
 /// swept away in turn), and the broom.
 struct Layers {
@@ -417,16 +421,16 @@ fn drawing(seconds: f32, theme: &Theme) -> AnyElement {
             .absolute()
             .left(px(x))
             .top(px(y))
-            .w(px(empty::WIDTH))
-            .h(px(empty::HEIGHT))
+            .w(px(WIDTH))
+            .h(px(HEIGHT))
             .text_color(color)
     };
     let specks = layers.dust.len().max(1) as f32;
     div()
         .relative()
         .flex_none()
-        .w(px(empty::WIDTH))
-        .h(px(empty::HEIGHT))
+        .w(px(WIDTH))
+        .h(px(HEIGHT))
         .children(
             (layers.still.iter()).map(|(ink, source)| layer(source, ink.color(theme), 0., 0.)),
         )

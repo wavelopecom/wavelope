@@ -5,16 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wavelope: empty screens, drawn by hand</title>
 <!--
-  Every empty screen's drawing and its line (src/empty.rs, src/contact_list.rs), redrawn as if with
+  Every empty screen's drawing and its line (src/empty.rs, src/contact_list.rs), as if with
   a pen and a brush: ink whose line swells and thins, corners that overshoot, hatched shadows, and
   color washed in a little off the lines, over a few strokes of a marker instead of a disc. Each
-  screen has a drawing of its own: News's archive, Read later and Spammers no longer share one.
+  screen has a drawing of its own.
 
-  A drawing is 240 x 180 (assets/empty/'s are 160 x 120, too small for this much detail). It's
-  geometry only, all of it filled, in the app's inks: tint, paper, accent, line and check, each in
-  one color of the theme's. Three things differ from empty.rs as it is: the tint goes under the paper
-  (it's over it now), the line is the headings' color, darker than the icons', and where paper is in
-  front of color a mask keeps the color off it.
+  A drawing is 240 x 180. It's
+  geometry only, all of it filled, in the app's inks (empty.rs): tint, paper, accent, line and
+  check, in that order, each in one color of the theme's. Where paper is in front of color, a mask
+  keeps the color off it. assets/empty/ has them as drawn here: a change here is copied there.
 
   Click a drawing to copy its SVG, as it would go in assets/empty/. d, or the button: dark.
 -->
@@ -92,13 +91,20 @@ function inside(polygon, [x, y]) {
   }
   return is;
 }
-// A smooth closed outline through points: curves from middle to middle.
+// A smooth closed outline through points: curves from middle to middle, each from where the last
+// one's rounded end is, to a tenth.
 function outline(points) {
-  const mid = (a, b) => `${f((a[0] + b[0]) / 2)} ${f((a[1] + b[1]) / 2)}`;
-  const last = points[points.length - 1];
-  let d = `M${mid(last, points[0])}`;
-  points.forEach((p, i) => { d += `Q${f(p[0])} ${f(p[1])} ${mid(p, points[(i + 1) % points.length])}`; });
-  return d + 'Z';
+  let x, y;
+  const mid = (a, b) => [f((a[0] + b[0]) / 2), f((a[1] + b[1]) / 2)];
+  const by = (px, py) => [px - x, py - y].map(v => `${f(v)}`.replace('0.', '.')).join(' ').replace(' -', '-');
+  [x, y] = mid(points[points.length - 1], points[0]);
+  let d = `M${x} ${y}q`;
+  points.forEach((p, i) => {
+    const [ex, ey] = mid(p, points[(i + 1) % points.length]);
+    d += `${i ? ' ' : ''}${by(p[0], p[1])} ${by(ex, ey)}`;
+    [x, y] = [ex, ey];
+  });
+  return d.replaceAll(' -', '-') + 'z';
 }
 const oval = (x, y, rx, ry = rx) => `M${x - rx} ${y}A${rx} ${ry} 0 0 1 ${x + rx} ${y}A${rx} ${ry} 0 0 1 ${x - rx} ${y}Z`;
 
@@ -181,7 +187,8 @@ class Pen {
         if (covers.some(c => c.over > order && inside(c.polygon, [p.x, p.y]))) { if (runs[runs.length - 1].length) runs.push([]); }
         else runs[runs.length - 1].push(p);
       }
-      return runs.filter(run => run.length > 1).map(run => outline([
+      return runs.filter(run => run.length > 1)
+        .map(run => run.filter((_, i) => w > 10 || i < 2 || i > run.length - 3 || i % 3 === 0)).map(run => outline([
         ...run.map(p => [p.x + p.nx, p.y + p.ny]), ...run.reverse().map(p => [p.x - p.nx, p.y - p.ny])])).join('');
     } });
   }
@@ -646,7 +653,8 @@ function this_points(p, points) { const [a, b, c, e, x, y] = p.matrix; return po
 
 // ── The page ───────────────────────────────────────────────────────────────────────────────────
 const main = document.querySelector('main');
-const samples = { tint: null, paper: '#ffffff', line: '#5a5650', check: '#2f9e46' };
+const files = {}; // each drawing's, by name, as it goes in assets/empty/
+const samples = { paper: '#ffffff', line: '#5a5650', check: '#2f9e46' };
 for (const [name, words, color, draw] of drawings) {
   const pen = new Pen(name); draw(pen);
   const { defs, groups } = pen.svg();
@@ -655,11 +663,14 @@ for (const [name, words, color, draw] of drawings) {
   const figure = document.createElement('figure');
   figure.innerHTML = `<button aria-label="Copy the SVG of ${name}"><svg viewBox="0 0 240 180">${defs}${shown}</svg></button><figcaption></figcaption>`;
   const caption = figure.lastChild; caption.textContent = words;
-  figure.firstChild.onclick = async () => {
+  files[name] = () => {
     const probe = document.createElement('canvas').getContext('2d');
     probe.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(`--${color}`); probe.fillRect(0, 0, 1, 1);
     const hex = '#' + [...probe.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join('');
-    await navigator.clipboard.writeText(`<svg xmlns="${NS}" width="240" height="180" viewBox="0 0 240 180">\n  ${defs}${markup(ink => samples[ink] ?? hex).join('\n  ')}\n</svg>\n`);
+    return `<svg xmlns="${NS}" width="240" height="180" viewBox="0 0 240 180">\n  ${[defs, ...markup(ink => samples[ink] ?? hex)].filter(Boolean).join('\n  ')}\n</svg>\n`;
+  };
+  figure.firstChild.onclick = async () => {
+    await navigator.clipboard.writeText(files[name]());
     caption.textContent = 'Copied.'; setTimeout(() => { caption.textContent = words; }, 900);
   };
   main.append(figure);
