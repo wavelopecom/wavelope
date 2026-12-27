@@ -76,12 +76,13 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
-### 2026-12-27 — A brown dot for Spam (`spam-dot`)
+### 2026-12-27 — A brown dot on Spam's drawer (`spam-dot`)
 
-- [x] Inbox has a third dot, Spam's brown, for unread mail that came there since Spam was last open for 3 seconds. It works as News's blue one does: wiped away clockwise meanwhile, filled up again if Spam is left sooner. The two share their code (`Store::to_see` and `see`, `root/dots.rs`).
-- Decisions, defaults not asked about: the dot is on Inbox alone, though Spam is News's drawer too, and Spam open under either tab counts. What was moved to Spam (`x`, or the rest of a spammer's mail) doesn't put it on (`threads.spam_from`). A message `x` holds out of someone else's thread, or takes from Blocked or the Trash, has no `spam_from`: still unread and newer than what was seen, it does.
+- [x] Spam's drawer has a brown dot between its shield and its keycap, for unread mail that came there since Spam was last open for 3 seconds. It works as News's blue one does: wiped away clockwise meanwhile, filled up again if Spam is left sooner. The two share their code (`Store::to_see` and `see`, `root/dots.rs`).
+- Decision, the operator's: on the drawer, not on Inbox's tab, where it was first. It's on News's Spam drawer too, the same one, and Spam open under either tab counts. Not on Contacts' Spammers.
+- Decision, a default not asked about: what was moved to Spam (`x`, or the rest of a spammer's mail) doesn't put it on (`threads.spam_from`). A message `x` holds out of someone else's thread, or takes from Blocked or the Trash, has no `spam_from`: still unread and newer than what was seen, it does.
 - What's been seen in Spam is this Mac's own, as the news's is. After the update the dot is on until Spam has been open once, if anything there is unread.
-- [x] Checks: 644 Rust tests; 2,620 off screen; VM core, `spam` and `toolbar` 272, 0 failed.
+- [x] Checks: 644 Rust tests; 2,622 off screen; VM core, `spam` and `toolbar` 272, 0 failed.
 
 ### 2026-12-27 — News's blue dot counts down as it's seen
 
