@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Wavelope: the drawers' keys, and the open one outlined</title>
+<title>Wavelope: the drawers' keys, and the open one</title>
 <!--
   The drawers along the bottom of the page (root/drawers.rs), after drawers-faint-pills.html. The
   operator's ask:
@@ -14,11 +14,12 @@
   - Every drawer has what the open one has now: the open tab's pill (tab_pill) and its shadow
     (theme::pill_shadow). The open one has a darker outline, 2 wide, and no shadow.
   - A variant with a little triangle pointing up, centered on top of the open one.
+  - A variant with the open one pressed in, no outline.
 
   Hold Shift: the letters change in every window here. In the window, a s d e x t move the selected
   message, Shift and the key opens the drawer, j k go down and up; a click opens a drawer. The app
   asks before the Trash, the mockup doesn't. Left and right step through the ways, Tune changes the
-  one picked. #outline, #triangle, #tip, #now, with -dark, and ?tab=news, ?shift=1 open one
+  one picked. #outline, #triangle, #tip, #pressed, #now, with -dark, and ?tab=news, ?shift=1 open one
   directly; what's picked is kept in localStorage. The window is the app's at 1:1, Linen.
 -->
 <style>
@@ -221,7 +222,7 @@
   /* Off: what Tune puts under it, and under the mouse a step more (as the toolbar's hover). */
   .dw:not(.open) { background: var(--off-bg); box-shadow: var(--off-edge); }
   .dw:not(.open):hover { background: var(--off-hover); }
-  .dw.open { background: var(--pill); color: var(--pill-text); box-shadow: var(--open-edge); }
+  .dw.open { background: var(--open-bg); color: var(--pill-text); box-shadow: var(--open-edge); }
   .dw .tri { position: absolute; left: 50%; transform: translateX(-50%); display: block; pointer-events: none; overflow: visible; }
   .dw.gulp { animation: gulp 320ms ease-in-out; }
   @keyframes gulp { 40% { transform: scale(1.14); } }
@@ -229,7 +230,7 @@
   .row.going { opacity: 0; transform: translateY(24px) scale(0.92); }
   /* The toolbar's tabs, the same, when Tune says so. */
   .same .tab:not(.open) { background: var(--off-bg); box-shadow: var(--off-edge); }
-  .same .tab.open { box-shadow: var(--open-edge); }
+  .same .tab.open { background: var(--open-bg); box-shadow: var(--open-edge); }
   .same .tab:not(.open):hover { background: var(--off-hover); }
   .bare .tab:not(.open):hover { background: var(--hover); }
 
@@ -255,7 +256,7 @@
 </head>
 <body>
 <header>
-  <h1>The drawers’ keys, and the open one outlined</h1>
+  <h1>The drawers’ keys, and the open one</h1>
   <span class="control">Appearance
     <span class="segmented" id="seg-theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
   </span>
@@ -284,10 +285,15 @@
       <label class="pick">On top <select id="t-mark">
         <option value="none">Nothing</option>
         <option value="solid">A triangle, filled</option>
-        <option value="tip">The outline, coming to a tip</option>
+        <option value="tip" id="o-tip">The outline, coming to a tip</option>
       </select></label>
-      <label>Outline <input type="range" id="t-line" min="1" max="4" step="0.5"><output id="o-line"></output></label>
-      <label>Darkness <input type="range" id="t-dark" min="20" max="100" step="5"><output id="o-dark"></output></label>
+      <label class="pick">Open one <select id="t-open">
+        <option value="outline">Outlined</option>
+        <option value="pressed">Pressed in</option>
+      </select></label>
+      <label class="press-only">Depth <input type="range" id="t-depth" min="10" max="100" step="5"><output id="o-depth"></output></label>
+      <label class="line-only">Outline <input type="range" id="t-line" min="1" max="4" step="0.5"><output id="o-line"></output></label>
+      <label class="line-only">Darkness <input type="range" id="t-dark" min="20" max="100" step="5"><output id="o-dark"></output></label>
       <label class="tri-only">Tri. wide <input type="range" id="t-tw" min="8" max="24" step="1"><output id="o-tw"></output></label>
       <label class="tri-only">Tri. high <input type="range" id="t-th" min="4" max="11" step="0.5"><output id="o-th"></output></label>
       <label class="tri-only" id="l-gap2">Tri. off by <input type="range" id="t-tgap" min="0" max="4" step="0.5"><output id="o-tgap"></output></label>
@@ -325,12 +331,12 @@
   </section>
 </main>
 <script>
-// Each way: what's on top of the open drawer (none, a filled triangle, or the outline's own tip),
+// Each way: the open drawer outlined, or pressed in (and how deep, 0 to 100); what's on top of the open drawer (none, a filled triangle, or the outline's own tip),
 // the outline's width and how dark (0 to 100: from the pill to the text on it), the triangle's
 // size and how far off the outline, how far apart the drawers are (GAP), the small letter's and the capital's size,
 // what Shift does to the keycap, the letter where the plain key moves nothing into that drawer,
 // and whether the toolbar's tabs get the same.
-const BASE = { mark: 'none', line: 2, dark: 55, tw: 13, th: 6.5, tgap: 0, gap: 12, pad: 14, small: 12, big: 13, held: 'letter', idle: 'small', tabs: 'bare' };
+const BASE = { open: 'outline', depth: 50, mark: 'none', line: 2, dark: 55, tw: 13, th: 6.5, tgap: 0, gap: 12, pad: 14, small: 12, big: 13, held: 'letter', idle: 'small', tabs: 'bare' };
 const VARIANTS = [
   { id: 'now', name: 'Now', now: true,
     tagline: 'The drawers as they are, for comparison: capitals always, the open one on the white pill with its shadow, the others on a ghost of it.',
@@ -344,6 +350,9 @@ const VARIANTS = [
   { id: 'tip', name: 'Outlined, coming to a tip',
     tagline: 'The triangle as part of the outline: the pill itself comes to a small tip, as a speech bubble does. One shape in place of two.',
     ...BASE, mark: 'tip', tw: 16, th: 7 },
+  { id: 'pressed', name: 'Pressed in',
+    tagline: 'No outline: the open one is pushed down into the page, a little darker than it, with a soft shadow inside along its top, as a key held down. The others lie on top of the page.',
+    ...BASE, open: 'pressed' },
 ];
 
 // Linen, theme.rs as it is.
@@ -413,16 +422,26 @@ function look(v, mode) {
   const t = THEME[mode];
   const sh = t.shadow;
   const shadow = (k) => `0 0 0 0.5px ${css([sh[0], sh[1], sh[2], sh[3] * 0.55 * k])}, 0 1px 3px ${css([sh[0], sh[1], sh[2], sh[3] * 0.6 * k])}`;
-  if (v.now) return { rest: GHOST[mode][0], hover: GHOST[mode][1], edge: shadow(0.4), open: shadow(1) };
+  if (v.now) return { rest: GHOST[mode][0], hover: GHOST[mode][1], edge: shadow(0.4), open: shadow(1), openBg: t.pill };
   const outline = mix(t.pill, t.pillText, v.dark / 100);
   // Under the mouse, a trace of the text on it: it's as white as it gets at rest.
-  return { rest: t.pill, hover: mix(t.pill, t.pillText, 0.045), edge: shadow(1), outline, open: `inset 0 0 0 ${v.line}px ${css(outline)}` };
+  const rest = { rest: t.pill, hover: mix(t.pill, t.pillText, 0.045), edge: shadow(1), outline };
+  if (v.open === 'pressed') {
+    // Darker than the page, in both; the shadow its top edge casts in it, a hairline all round,
+    // and the light its lower lip catches.
+    const k = v.depth / 100, dark = mode === 'dark';
+    const openBg = mix(t.background, dark ? [0.120, 0.004, 70] : [0.860, 0.018, 86], k);
+    const inner = [sh[0], sh[1], sh[2], (dark ? 0.9 : 0.42) * k], ring = [...inner.slice(0, 3), inner[3] * 0.45];
+    const lip = dark ? [1, 0, 0, 0.14 * k] : [1, 0, 0, Math.min(1, 1.6 * k)];
+    return { ...rest, openBg, inner, ring, lip, open: `inset 0 1.5px 3px ${css(inner)}, inset 0 0 0 0.5px ${css(ring)}, 0 1px 0 ${css(lip)}` };
+  }
+  return { ...rest, openBg: t.pill, open: `inset 0 0 0 ${v.line}px ${css(outline)}` };
 }
-const lookStyle = (l, v) => `--off-bg:${css(l.rest)};--off-hover:${css(l.hover)};--off-edge:${l.edge};--open-edge:${l.open};--small:${v.small}px;--big:${v.big}px;--lift:-0.5px`;
+const lookStyle = (l, v) => `--off-bg:${css(l.rest)};--off-hover:${css(l.hover)};--off-edge:${l.edge};--open-edge:${l.open};--open-bg:${css(l.openBg)};--small:${v.small}px;--big:${v.big}px;--lift:-0.5px`;
 
 // The triangle on top of the open drawer, its base on the outline's top edge.
 function triangle(v, mode) {
-  if (v.now || v.mark === 'none') return '';
+  if (v.now || v.mark === 'none' || (v.open === 'pressed' && v.mark === 'tip')) return '';
   const c = css(look(v, mode).outline);
   const { tw: w, th: h, line } = v;
   if (v.mark === 'solid') {
@@ -486,12 +505,14 @@ const OPEN = { inbox: 'sort', writings: 'sent', news: 'latest', contacts: 'appro
 // How many a drawer holds: "done with" empties the ones that are emptied (and Drafts).
 const held = (d) => Math.max(0, (state.counts === 'done' && (d.checked || d.id === 'drafts') ? 0 : d.count) + (state.moved[d.id] ?? 0));
 
-function countHtml(d, mode) {
+// On the pressed-in pill a gray count is a step deeper, or it's lost on it.
+const pressedCount = (mode) => mix(THEME[mode].count, THEME[mode].countText, mode === 'dark' ? 0 : 0.2);
+function countHtml(d, mode, pressed) {
   if (d.count == null) return '';
   const t = THEME[mode];
   const n = held(d);
   if (n === 0 && d.checked) return `<span class="ck">${svg('check', 3.4)}</span>`;
-  const [bg, fg] = { yellow: [t.yellow, t.yellowText], red: [t.red, t.redText], plain: [t.count, t.countText] }[d.color];
+  const [bg, fg] = { yellow: [t.yellow, t.yellowText], red: [t.red, t.redText], plain: [pressed ? pressedCount(mode) : t.count, t.countText] }[d.color];
   const text = n.toLocaleString('en');
   return `<span class="cnt${text.length > 2 ? ' wide' : ''}" style="--cbg:${css(bg)};--cfg:${css(fg)}">${text}</span>`;
 }
@@ -508,7 +529,7 @@ function drawerHtml(d, v, mode, tab, open, shift) {
   const inner = d.icon ? svg(d.icon, 2, 'i') : `<span>${d.name}</span>`;
   const isOpen = d.id === open;
   return `<div class="dw${d.icon ? ' icon' : ''}${isOpen ? ' open' : ''}" data-drawer="${d.id}" data-tab="${tab}" title="${d.title ?? d.name}">`
-    + `${isOpen ? triangle(v, mode) : ''}${inner}${countHtml(d, mode)}${capHtml(d, v, shift)}</div>`;
+    + `${isOpen ? triangle(v, mode) : ''}${inner}${countHtml(d, mode, isOpen && !v.now && v.open === 'pressed')}${capHtml(d, v, shift)}</div>`;
 }
 
 function drawersHtml(tab, v, mode, open, shift) {
@@ -634,8 +655,11 @@ function layoutSpec(v) {
   const out = [
     c('render_drawer: the pill'),
     '.map(|this| if open {',
-    `    this.bg(theme.tab_pill).border(px(${v.line}.)).border_color(theme.drawer_outline)`,
-    `        ${c(`no shadow; its padding ${v.line} less, so it's as wide as when it isn't open`)}`,
+    ...(v.open === 'pressed'
+      ? ['    this.bg(theme.drawer_pressed).shadow(theme::pressed_shadow(theme))',
+        `        ${c('BoxShadow::inset: y 1.5, blur 3; a hairline; and a light lip under it')}`]
+      : [`    this.bg(theme.tab_pill).border(px(${v.line}.)).border_color(theme.drawer_outline)`,
+        `        ${c(`no shadow; its padding ${v.line} less, so it's as wide as when it isn't open`)}`]),
     '} else {',
     '    this.bg(theme.tab_pill).shadow(theme::pill_shadow(theme))',
     '        .hover(|this| this.bg(theme.drawer_hover))',
@@ -662,7 +686,9 @@ function themeSpec(v) {
   const out = [];
   for (const mode of ['light', 'dark']) {
     const l = look(v, mode);
-    out.push(`<span class="c">// Theme::${mode}</span>`, `${chip(l.outline)}drawer_outline: ${rust(l.outline)},`, `${chip(l.hover)}drawer_hover: ${rust(l.hover)},`, '');
+    out.push(`<span class="c">// Theme::${mode}</span>`, ...(v.open === 'pressed'
+      ? [['drawer_pressed', l.openBg], ['drawer_pressed_shadow', l.inner], ['drawer_pressed_lip', l.lip], ['drawer_pressed_count', pressedCount(mode)]]
+      : [['drawer_outline', l.outline]]).map(([name, col]) => `${chip(col)}${name}: ${rust(col)},`), `${chip(l.hover)}drawer_hover: ${rust(l.hover)},`, '');
   }
   out.push('<span class="c">// Gone: drawer_field, drawer_field_hover, ghost_pill_shadow</span>', '',
     '<span class="c">// keys.rs: in place of cmd-backspace, backspace and delete</span>',
@@ -721,7 +747,7 @@ function mini(v) {
   const l = look(v, mode);
   const off = `background:${css(l.rest)};box-shadow:${l.edge}`;
   const tri = v.now || v.mark === 'none' ? '' : `<b style="position:absolute;left:5px;top:-4px;border:3px solid transparent;border-top:0;border-bottom:4px solid ${css(l.outline)}"></b>`;
-  const open = v.now ? `background:${css(THEME[mode].pill)};box-shadow:${l.open}` : `background:${css(l.rest)};box-shadow:inset 0 0 0 1.5px ${css(l.outline)}`;
+  const open = v.now ? `background:${css(THEME[mode].pill)};box-shadow:${l.open}` : `background:${css(l.openBg)};box-shadow:${v.open === 'pressed' ? l.open : `inset 0 0 0 1.5px ${css(l.outline)}`}`;
   return `<span class="mini" style="background:${css(THEME[mode].background)};gap:4px;padding:6px 4px 4px"><i style="${off}"></i><i style="position:relative;${open}">${tri}</i><i style="${off}"></i></span>`;
 }
 
@@ -734,8 +760,8 @@ function renderItems() {
   }).join('');
 }
 
-const SELECTS = [['t-mark', 'mark'], ['t-held', 'held'], ['t-idle', 'idle'], ['t-tabs', 'tabs']];
-const RANGES = [['t-line', 'line', 'o-line', ''], ['t-dark', 'dark', 'o-dark', '%'], ['t-tw', 'tw', 'o-tw', ''], ['t-th', 'th', 'o-th', ''], ['t-tgap', 'tgap', 'o-tgap', ''], ['t-gap', 'gap', 'o-gap', ''], ['t-small', 'small', 'o-small', ''], ['t-big', 'big', 'o-big', '']];
+const SELECTS = [['t-open', 'open'], ['t-mark', 'mark'], ['t-held', 'held'], ['t-idle', 'idle'], ['t-tabs', 'tabs']];
+const RANGES = [['t-depth', 'depth', 'o-depth', '%'], ['t-line', 'line', 'o-line', ''], ['t-dark', 'dark', 'o-dark', '%'], ['t-tw', 'tw', 'o-tw', ''], ['t-th', 'th', 'o-th', ''], ['t-tgap', 'tgap', 'o-tgap', ''], ['t-gap', 'gap', 'o-gap', ''], ['t-small', 'small', 'o-small', ''], ['t-big', 'big', 'o-big', '']];
 function syncTune() {
   const v = current();
   for (const [id, key] of SELECTS) document.getElementById(id).value = v[key];
@@ -745,6 +771,9 @@ function syncTune() {
   }
   document.querySelectorAll('.tune label').forEach((label) => label.classList.toggle('off', !!v.now));
   if (v.mark === 'none') document.querySelectorAll('.tri-only').forEach((label) => label.classList.add('off'));
+  document.querySelectorAll(v.open === 'pressed' ? '.line-only' : '.press-only').forEach((label) => label.classList.add('off'));
+  // The tip is the outline's.
+  document.getElementById('o-tip').disabled = v.open === 'pressed';
   if (v.mark === 'tip') document.getElementById('l-gap2').classList.add('off');
 }
 
