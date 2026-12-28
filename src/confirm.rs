@@ -3,7 +3,8 @@
 //! (`x`), or blocking them (`e`), goes back on approving them (`mail::asks_first`); emptying the
 //! Trash deletes what's in it for good (its "Permanently delete all"), and a thread's "Permanently
 //! delete this thread" all of it, as emptying Spam does what's in it ("Permanently delete all
-//! spam"), but for what came in the last 30 seconds; merging contacts (`m` on the index) makes
+//! spam"), but for what came in the last 30 seconds, and `t` there does the messages it's pressed
+//! on; merging contacts (`m` on the index) makes
 //! them one for good, what they differ in picked in the question (`choices.rs`); blocking a
 //! contact (`e` on the index or their page) sends all their mail to Blocked.
 //! Beside what it's about, a bubble with the question and its two answers (`references/
@@ -38,7 +39,7 @@ use crate::LogErr;
 use crate::address::Address;
 use crate::debug_log;
 use crate::layout::log_position;
-use crate::mail::{self, Ask, MailAction};
+use crate::mail::{self, Ask, MailAction, SpamDeletion};
 use crate::store::{
     Contact, EmailId, MailHere, MergeChoice, MergeField, MergePick, Merging, Purge,
     SPAM_GRACE_SECONDS, SpamCount, StoreContext as _, SyncAccount, TRASH_DAYS,
@@ -381,6 +382,8 @@ pub trait Asks: Sized + 'static {
             self.act_on(action, id, window, cx);
         }
     }
+    /// Deletes `spam` for good (`t` in Spam), asked, and goes on from it.
+    fn delete_spam(&mut self, spam: &SpamDeletion, window: &mut Window, cx: &mut Context<Self>);
 }
 
 /// What a question about doing `ask` to message `id` points at: what's done to its thread, at the
@@ -388,7 +391,7 @@ pub trait Asks: Sized + 'static {
 /// the page. In a list, at its row.
 fn about(ask: Ask, id: EmailId) -> Vec<About> {
     match ask {
-        Ask::Trash | Ask::Spam | Ask::Discard => {
+        Ask::Trash | Ask::Forever | Ask::Spam | Ask::Discard => {
             vec![About::Subject, About::Sender(id), About::Row(id)]
         }
         Ask::News | Ask::OutOfNews | Ask::Block => {
@@ -415,8 +418,11 @@ pub fn act<T: Asks>(
         return this.act_on(action, id, window, cx);
     };
     let what = ask.what(id, &sender);
-    let question = Words::about(ask, &sender);
     let about = about(ask, id);
+    if ask == Ask::Forever {
+        return ask_to_delete_spam(this, &[id], what, about, window, cx);
+    }
+    let question = Words::about(ask, &sender);
     self::ask(
         this,
         question,
@@ -444,17 +450,19 @@ pub fn act_all<T: Asks>(
     let Some((ask, sender)) = asks else {
         return this.act_on_all(action, &ids, window, cx);
     };
-    let (what, question, about) = match ids[..] {
-        [id] => (
-            ask.what(id, &sender),
-            Words::about(ask, &sender),
-            about(ask, id),
-        ),
+    let (what, about) = match ids[..] {
+        [id] => (ask.what(id, &sender), about(ask, id)),
         _ => (
             ask.what_of_many(ids.len()),
-            Words::about_many(ask, ids.len()),
             vec![About::Marks, About::Row(ids[0])],
         ),
+    };
+    if ask == Ask::Forever {
+        return ask_to_delete_spam(this, &ids, what, about, window, cx);
+    }
+    let question = match ids[..] {
+        [_] => Words::about(ask, &sender),
+        _ => Words::about_many(ask, ids.len()),
     };
     self::ask(
         this,
@@ -464,6 +472,37 @@ pub fn act_all<T: Asks>(
         window,
         cx,
         move |this, window, cx| this.act_on_all(ask.action(), &ids, window, cx),
+    );
+}
+
+/// `t` on messages `ids`, some of them in Spam (`Ask::Forever`): asks whether to delete those for
+/// good, saying how much goes, and what happens to the rest; yes does both.
+fn ask_to_delete_spam<T: Asks>(
+    this: &mut T,
+    ids: &[EmailId],
+    what: String,
+    about: Vec<About>,
+    window: &mut Window,
+    cx: &mut Context<T>,
+) {
+    let spam = mail::spam_deletion(cx.store(), ids);
+    let Some(spam) = spam.log_err("read the spam to delete") else {
+        return;
+    };
+    let question = Words::delete_spam(&spam);
+    ask(
+        this,
+        question,
+        what,
+        about,
+        window,
+        cx,
+        move |this, window, cx| {
+            this.delete_spam(&spam, window, cx);
+            if !spam.others.is_empty() {
+                this.act_on_all(MailAction::Delete, &spam.others, window, cx);
+            }
+        },
     );
 }
 
@@ -695,7 +734,8 @@ impl Words {
         }
     }
 
-    /// About `sender`'s mail (`mail::asks_first`).
+    /// About `sender`'s mail (`mail::asks_first`). What's in Spam deleted for good has words of its
+    /// own, with how much goes (`Words::delete_spam`).
     fn about(ask: Ask, sender: &Address) -> Self {
         let name = sender.short();
         let email = &sender.email;
@@ -741,6 +781,7 @@ impl Words {
                 ),
                 "Move to Trash",
             ),
+            Ask::Forever => return Words::delete_spam(&SpamDeletion::default()),
             Ask::Discard => return Words::discard_draft(Back::Undo),
         };
         let loses = ask.loses();
@@ -801,6 +842,7 @@ impl Words {
                 ),
                 "Move to Trash",
             ),
+            Ask::Forever => return Words::delete_spam(&SpamDeletion::default()),
             Ask::Discard => (
                 format!("Discard {count} drafts?"),
                 "They're deleted, not moved to the Trash. ⌘Z brings them back until you quit."
@@ -962,6 +1004,53 @@ impl Words {
         )
     }
 
+    /// Whether to delete for good what `t` was pressed on in Spam (`mail::spam_deletion`): how many
+    /// messages go, that mine stay, and that the rest of those marked, not in Spam, go to the
+    /// Trash.
+    pub fn delete_spam(spam: &SpamDeletion) -> Self {
+        let one = spam.threads == 1;
+        let mixed = !spam.others.is_empty();
+        let title = match (one, mixed) {
+            (true, false) => "Permanently delete this thread?".to_string(),
+            (false, false) => format!("Permanently delete {} threads?", spam.threads),
+            (_, true) => format!("Delete {} threads?", spam.rows.len() + spam.others.len()),
+        };
+        let its = if one { "its" } else { "their" };
+        let what = match (mixed, spam.doomed.len()) {
+            (true, _) if one => {
+                "The one in Spam is permanently deleted, not moved to the Trash.".to_string()
+            }
+            (true, _) => format!(
+                "The {} in Spam are permanently deleted, not moved to the Trash.",
+                spam.threads
+            ),
+            (false, 1) => format!("This permanently deletes {its} message from Spam."),
+            (false, count) => {
+                format!("This permanently deletes {its} {count} messages from Spam.")
+            }
+        };
+        let mine = match spam.mine {
+            0 => "",
+            1 => " Your message stays in Sent.",
+            _ => " Your messages stay in Sent.",
+        };
+        let rest = match spam.to_trash {
+            0 => String::new(),
+            1 => " The other moves to the Trash.".to_string(),
+            count => format!(" The other {count} move to the Trash."),
+        };
+        let yes = match (one, mixed) {
+            (true, false) => "Delete thread",
+            _ => "Delete threads",
+        };
+        Words::question(
+            title,
+            format!("{what}{mine} {}{rest}", for_good()),
+            yes,
+            true,
+        )
+    }
+
     /// Whether to merge contacts (`m` on the index) as `merging` says, into the gold dot's (or me,
     /// or the first: `ContactList::merge`): the others' addresses go after its own, and what they
     /// differ in is picked.
@@ -1067,6 +1156,86 @@ mod tests {
         let words = Words::delete_thread(1);
         assert_eq!(words.title, "Permanently delete this thread?");
         assert_eq!(words.yes, "Delete thread");
+    }
+
+    #[test]
+    fn deleting_from_spam_says_what_goes_for_good_and_what_doesnt() {
+        let ids = |ids: std::ops::Range<i64>| ids.map(EmailId).collect::<Vec<_>>();
+        let words = |spam: SpamDeletion| {
+            let words = Words::delete_spam(&spam);
+            assert!(words.loses);
+            (words.title, words.detail, words.yes)
+        };
+        let gone = "It can't be undone. A recovery copy stays on this Mac for up to 37 days.";
+        let one = SpamDeletion {
+            rows: ids(1..2),
+            doomed: ids(1..2),
+            threads: 1,
+            ..SpamDeletion::default()
+        };
+        assert_eq!(
+            words(one.clone()),
+            (
+                "Permanently delete this thread?".into(),
+                format!("This permanently deletes its message from Spam. {gone}"),
+                "Delete thread"
+            )
+        );
+        let answered = SpamDeletion {
+            doomed: ids(1..4),
+            mine: 1,
+            ..one.clone()
+        };
+        assert_eq!(
+            words(answered).1,
+            format!(
+                "This permanently deletes its 3 messages from Spam. Your message stays in Sent. \
+                 {gone}"
+            )
+        );
+        let three = SpamDeletion {
+            rows: ids(1..4),
+            doomed: ids(1..6),
+            threads: 3,
+            ..SpamDeletion::default()
+        };
+        assert_eq!(
+            words(three.clone()),
+            (
+                "Permanently delete 3 threads?".into(),
+                format!("This permanently deletes their 5 messages from Spam. {gone}"),
+                "Delete threads"
+            )
+        );
+        // Marked in a search's results, say, with mail that isn't spam.
+        let mixed = SpamDeletion {
+            others: ids(10..12),
+            to_trash: 2,
+            ..three
+        };
+        assert_eq!(
+            words(mixed),
+            (
+                "Delete 5 threads?".into(),
+                format!(
+                    "The 3 in Spam are permanently deleted, not moved to the Trash. {gone} The other 2 \
+                     move to the Trash."
+                ),
+                "Delete threads"
+            )
+        );
+        let mixed = SpamDeletion {
+            others: ids(10..11),
+            to_trash: 1,
+            ..one
+        };
+        assert_eq!(
+            words(mixed).1,
+            format!(
+                "The one in Spam is permanently deleted, not moved to the Trash. {gone} The other \
+                 moves to the Trash."
+            )
+        );
     }
 
     #[test]

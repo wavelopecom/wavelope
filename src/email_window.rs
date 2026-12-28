@@ -16,7 +16,7 @@ use crate::confirm::{self, About, Asking, Asks};
 use crate::email_view::{EmailView, Rising};
 use crate::hover_card::HoverCard;
 use crate::keys::*;
-use crate::mail::{self, MailAction, MailEvent};
+use crate::mail::{self, MailAction, MailEvent, SpamDeletion};
 use crate::root;
 use crate::sender_fade::SenderFade;
 use crate::store::EmailId;
@@ -186,6 +186,14 @@ impl Asks for EmailWindow {
             && done.moved()
             && !done.held_out
         {
+            self.close(&CloseWindow, window, cx);
+        }
+    }
+
+    /// Deleted for good, its window closes, with mine left in the thread too.
+    fn delete_spam(&mut self, spam: &SpamDeletion, window: &mut Window, cx: &mut Context<Self>) {
+        let result = mail::mail(cx).update(cx, |mail, cx| mail.delete_spam(spam, cx));
+        if (result.log_err("delete from spam")).is_some_and(|kept| kept.is_empty()) {
             self.close(&CloseWindow, window, cx);
         }
     }

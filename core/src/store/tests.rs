@@ -3026,6 +3026,71 @@ fn emptying_spam_leaves_mine_in_sent_its_thread_in_no_drawer() {
 }
 
 #[test]
+fn spam_deleted_for_good_is_what_was_asked_about_and_mine_stays_in_sent() {
+    let store = Store::open_in_memory().unwrap();
+    let hi = |from, subject, minutes| {
+        store
+            .insert_incoming(&incoming(from, subject, "Hi", minutes))
+            .unwrap()
+    };
+    let (answered, other, archived) = (hi("a@x.com", "A", 0), hi("b@x.com", "B", 1), {
+        let id = hi("c@x.com", "C", 2);
+        move_thread(&store, id, Mailbox::Archive);
+        id
+    });
+    let draft = Draft {
+        to: "a@x.com".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Re: A".into(),
+        body: "Hello".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: Some(answered),
+    };
+    let reply = store.save_draft(None, &draft, at(3)).unwrap();
+    store.send_draft(reply, "", at(4)).unwrap();
+    let thread = thread_of(&store, answered);
+    move_thread(&store, answered, Mailbox::Junk);
+    move_thread(&store, other, Mailbox::Junk);
+    store
+        .connection
+        .execute("UPDATE emails SET jmap_id = 'M1' WHERE id = ?1", [answered])
+        .unwrap();
+    assert_eq!(store.spam_in_thread(thread).unwrap(), [answered]);
+    assert!(
+        (store.spam_in_thread(thread_of(&store, archived)).unwrap()).is_empty(),
+        "not in Spam"
+    );
+    // Something in the thread that wasn't asked about: all of it stays. Nor is what isn't in Spam
+    // touched.
+    let second = hi("a@x.com", "Second", 5);
+    store.move_emails(&[second], thread).unwrap();
+    assert!(
+        (store.destroy_spam_of(&[answered, archived]).unwrap()).is_empty(),
+        "one came in since"
+    );
+    assert!(store.email(answered).unwrap().is_some());
+    let queued = store.pending_changes(reply).unwrap();
+    assert_eq!(
+        store.destroy_spam_of(&[answered, second]).unwrap(),
+        [answered, second]
+    );
+    // The server's told to destroy what it has, and nothing else about it.
+    assert_eq!(store.pending_changes(answered).unwrap(), ["destroy=M1"]);
+    assert!(store.pending_changes(second).unwrap().is_empty());
+    // Mine stays in Sent, its thread in no drawer; the other spam is left.
+    assert_eq!(place(&store, reply), Mailbox::Sent);
+    assert_eq!(store.pending_changes(reply).unwrap(), queued);
+    assert_eq!(
+        store.thread_state(thread).unwrap(),
+        Some(ThreadState::default())
+    );
+    assert_eq!(place(&store, other), Mailbox::Junk);
+    assert_eq!(place(&store, archived), Mailbox::Archive);
+}
+
+#[test]
 fn a_spammer_stays_one_once_their_spam_is_deleted_for_good() {
     let store = Store::open_in_memory().unwrap();
     let prize = "prize@lottery.example";

@@ -53,7 +53,7 @@ New mail lands in **Sort through** and stays there, read or not, until you put i
 | `d` | Get back to |
 | `s` | Sort through, from anywhere else |
 | `x` | Spam |
-| `t` | To the Trash |
+| `t` | To the Trash; from Spam, deleted for good |
 | `⌘Z` / `⇧⌘Z` | Undo, redo |
 | `v` | Mark rows, for a key to act on them all |
 

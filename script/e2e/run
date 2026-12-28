@@ -439,6 +439,26 @@ scenario_spam() {
   check "the newest stays in Spam" equals "$(mailbox_of "$newest")" junk
   sleep 0.5
   shot 04e-spam-emptied
+
+  # On its list and page, off screen (src/ui_tests/delete_spam.rs).
+  step "t on spam in a window of its own deletes it for good, and closes the window"
+  key $KEY_G
+  check "g: the one left" wait_for 3 selected_is "$newest"
+  log_mark
+  key $KEY_O
+  check "o opens it in a window of its own" \
+    wait_for 3 log_since "opened email $newest in a new window"
+  check "two windows" wait_for 3 windows_are 2
+  sleep 0.6
+  log_mark
+  key $KEY_T
+  check "t asks first" wait_for 3 log_since "asked about deleting email $newest from spam for good"
+  sleep 0.4
+  shot_front 04f-delete-spam-question
+  key $KEY_RETURN
+  check "Return deletes it for good" wait_for 3 log_since "deleted 1 emails from spam for good"
+  check "one window again" wait_for 3 windows_are 1
+  check "gone, not in the Trash" equals "$(sql "SELECT count(*) FROM emails WHERE id = $newest")" 0
 }
 
 scenario_drawers() {

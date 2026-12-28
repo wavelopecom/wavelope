@@ -234,6 +234,22 @@ impl Mail {
         Ok(deleted(destroyed, cx))
     }
 
+    /// `t` in Spam, after asking (`confirm.rs`): what was there as it was asked about deleted for
+    /// good (`Actions::delete_spam`). Returns the messages asked about that stay, something having
+    /// come in to their threads since, say: they shake.
+    pub fn delete_spam(
+        &mut self,
+        spam: &SpamDeletion,
+        cx: &mut Context<Self>,
+    ) -> Result<Vec<EmailId>> {
+        let kept = self.actions.delete_spam(cx.store(), spam)?;
+        for &id in &kept {
+            shake::start(id, cx);
+        }
+        cx.emit(MailEvent::Changed);
+        Ok(kept)
+    }
+
     /// Deletes for good what's been in the Trash or Spam its days (`Actions::purge`).
     fn purge(&mut self, cx: &mut Context<Self>) {
         let destroyed = self.actions.purge(cx.store());

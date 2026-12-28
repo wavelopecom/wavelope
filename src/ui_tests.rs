@@ -25,6 +25,7 @@ mod contact_moves;
 mod contacts;
 mod copies;
 mod delete;
+mod delete_spam;
 mod diacritics;
 mod dock;
 mod dots;
@@ -107,6 +108,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("drawers", drawers::run),
     ("spam", spam::run),
     ("empty-spam", empty_spam::run),
+    ("delete-spam", delete_spam::run),
     ("forged", forged::run),
     ("thread", thread::run),
     ("find", find::run),

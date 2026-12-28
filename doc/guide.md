@@ -79,7 +79,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 
 ### Sorting
 
-- A key acts on the whole thread, from any of its messages, mine too. My own messages stay in Sent, but go to the Trash with their thread.
+- A key acts on the whole thread, from any of its messages, mine too. My own messages stay in Sent, but go to the Trash with their thread. In Spam, `t` deletes for good instead ([Trash and emptying Spam](#trash-and-emptying-spam)).
 - Sorting from an open message goes on to the one under it in the list, or to the first, or back to an empty list.
 - A move to where the thread already is, or can't go, does nothing and the message shakes. A draft can't be archived. A blocked sender's mail can only go to the Trash or be let in.
 - `s` takes a thread out of the archive, Spam, Blocked or the Trash to Sort through, and a newsletter out of News archive or Read later to Latest news.
@@ -110,6 +110,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 - "Permanently delete all" empties it, and a thread open there has its own button. The server destroys the mail too, and `⌘Z` can't bring it back.
 - Mail of mine not sent yet isn't sent from the Trash. Out of it, it's tried again.
 - A draft never goes to the Trash. `t` in Drafts, or discarding while writing, asks and deletes it, and `⌘Z` brings it back. With nothing written, it doesn't ask.
+- `t` in Spam deletes the thread for good, after asking, and doesn't move it to the Trash: `⌘Z` can't bring it back. That goes for a thread in Spam wherever it's open or listed, a search's results too. Mine in it stays in Sent. A thread a message comes in to while it asks stays. Marked with mail that isn't in Spam, the question covers both, and the rest goes to the Trash.
 - "Permanently delete all spam" leaves what came to Spam in the last 30 seconds before the click, so nothing unseen goes. Mine in a thread there stays in Sent. With nothing older, it says so and deletes nothing.
 
 ### Contacts
@@ -174,7 +175,7 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 | `x` / `⌘X` | Spam (asks for an approved sender) |
 | `q` | Approve the sender; in Blocked, Stop blocking; in Spam, Not spam. On my own message, the newest sender's in the thread |
 | `e` | Block the sender (asks for an approved one) |
-| `t` / `⌘T` | To the Trash (asks); a draft, deleted |
+| `t` / `⌘T` | To the Trash (asks); from Spam, deleted for good (asks); a draft, deleted |
 | `m` | Mark read or unread |
 | `⇧N` | The sender into the news, or out of it from News's drawers (asks) |
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text first) |

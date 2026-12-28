@@ -29,7 +29,7 @@ const SECTIONS: &[Section] = &[
             (&["E"], "Block the sender (an approved one asks first)"),
             (
                 &["T", "⌘T"],
-                "Delete: to the Trash (it asks first); a draft, for good",
+                "Delete: to the Trash; from Spam, for good (both ask first); a draft, for good",
             ),
             (
                 &["⇧A", "⇧S", "⇧D"],

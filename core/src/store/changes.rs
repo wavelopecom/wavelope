@@ -339,6 +339,50 @@ impl Store {
         Ok(self.remove_downloads(destroyed))
     }
 
+    /// What came in, in a thread in Spam: what deleting it for good deletes (`destroy_spam_of`),
+    /// mine in it left. None for a thread that isn't there. Each with its id on the server, if it
+    /// has one.
+    fn spam_in(&self, thread: ThreadId) -> Result<Vec<Doomed>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT e.id, e.jmap_id FROM threads t CROSS JOIN emails e ON e.thread_id = t.id
+             WHERE t.id = ?1 AND t.mailbox = 'junk' AND e.role = 'received'
+             ORDER BY e.id",
+        )?;
+        let rows =
+            statement.query_map([thread], |row| Ok((row.get("id")?, row.get("jmap_id")?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The messages that came in, in a thread in Spam (`spam_in`); none for one that isn't there.
+    pub fn spam_in_thread(&self, thread: ThreadId) -> Result<Vec<EmailId>> {
+        Ok((self.spam_in(thread)?.into_iter())
+            .map(|(id, _)| id)
+            .collect())
+    }
+
+    /// Deletes for good the messages `asked` about, what came in in threads in Spam
+    /// (`spam_in_thread`), as `destroy_spam` does. A thread taken out of Spam since, or with a
+    /// message come in that wasn't asked about, is left as it is. Returns the message ids deleted.
+    pub fn destroy_spam_of(&self, asked: &[EmailId]) -> Result<Vec<EmailId>> {
+        let destroyed = self.in_transaction(|store| {
+            let mut threads = BTreeSet::new();
+            for &id in asked {
+                threads.extend(store.thread_of(id)?);
+            }
+            let mut destroyed = Vec::new();
+            for thread in threads {
+                let doomed = store.spam_in(thread)?;
+                if doomed.iter().all(|(id, _)| asked.contains(id)) {
+                    destroyed.extend(store.destroy_rows(doomed)?);
+                    // Gone with its last message, but for mine.
+                    store.leave_drawer(thread)?;
+                }
+            }
+            Ok(destroyed)
+        })?;
+        Ok(self.remove_downloads(destroyed))
+    }
+
     /// Deletes the messages `doomed` names, in a transaction: what the server was to be told of
     /// each dropped, and told to destroy what it has instead. A thread emptied goes with its last
     /// message (`emails_after_delete`). Returns each with its attachments, for

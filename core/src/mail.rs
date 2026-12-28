@@ -66,7 +66,9 @@ pub enum MailAction {
     /// News already; their messages in someone else's there are held out into Blocked. (`q` lets
     /// them in again.)
     Block,
-    /// `t`: moves a message's thread to the Trash, mine too; a draft is a thread of its own.
+    /// `t`: moves a message's thread to the Trash, mine too; a draft is a thread of its own. Not
+    /// from Spam: what's there is deleted for good, once that's been asked (`Ask::Forever`,
+    /// `Actions::delete_spam`).
     Delete,
 }
 
@@ -461,6 +463,25 @@ impl Actions {
         Ok(destroyed)
     }
 
+    /// `t` in Spam, once that's been asked (`Ask::Forever`): what came in in those threads deleted
+    /// for good, as `spam` had them when it was asked about, mine staying in Sent. A thread
+    /// something came in to since, or taken out of Spam, stays as it is. Returns the messages of
+    /// `spam.rows` whose threads stay so.
+    pub fn delete_spam(&mut self, store: &Store, spam: &SpamDeletion) -> Result<Vec<EmailId>> {
+        let gone = store.destroy_spam_of(&spam.doomed)?;
+        self.forget(&gone);
+        log::info!("deleted {} emails from spam for good", gone.len());
+        let mut kept = Vec::new();
+        for row in &spam.rows {
+            let thread = store.thread(*row)?;
+            if thread.iter().any(|email| !email.is_outgoing()) {
+                log::info!("kept email {row}: its thread changed since it was asked about");
+                kept.push(*row);
+            }
+        }
+        Ok(kept)
+    }
+
     /// Deletes threads in the Trash for good (`Store::destroy_trash`), and what was done to them
     /// for ⌘Z with them: there's nothing to put back.
     fn destroy_trash(&mut self, store: &Store, purge: Purge) -> Result<usize> {
@@ -536,7 +557,7 @@ pub fn merge_contacts(store: &Store, ids: &[ContactId], picks: &[MergePick]) -> 
 
 /// What an action asks before it's done: whether a sender's mail goes to News from now on (or
 /// to the inbox again, out of the news), an approved sender's message to spam, an approved sender
-/// blocked, a message's thread to the Trash, a draft discarded.
+/// blocked, a message's thread to the Trash, or deleted for good from Spam, a draft discarded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask {
     News,
@@ -544,6 +565,8 @@ pub enum Ask {
     Spam,
     Block,
     Trash,
+    /// What's in Spam, deleted for good: it doesn't go to the Trash (`spam_deletion`).
+    Forever,
     /// A draft, deleted: it doesn't go to the Trash.
     Discard,
 }
@@ -556,14 +579,15 @@ impl Ask {
             Ask::OutOfNews => MailAction::OutOfNews,
             Ask::Spam => MailAction::Spam,
             Ask::Block => MailAction::Block,
-            Ask::Trash | Ask::Discard => MailAction::Delete,
+            Ask::Trash | Ask::Forever | Ask::Discard => MailAction::Delete,
         }
     }
 
-    /// Whether saying yes loses something (mail to Spam, Blocked or the Trash): its answer's red.
+    /// Whether saying yes loses something (mail to Spam, Blocked or the Trash, or for good): its
+    /// answer's red.
     /// Into the news or out of it, nothing is: the accent's blue.
     pub fn loses(self) -> bool {
-        matches!(self, Ask::Spam | Ask::Block | Ask::Trash | Ask::Discard)
+        !matches!(self, Ask::News | Ask::OutOfNews)
     }
 
     /// What's logged as it's asked about `count` messages at once, marked (`perform_all`).
@@ -574,6 +598,7 @@ impl Ask {
             Ask::Spam => format!("moving {count} emails to spam"),
             Ask::Block => format!("blocking the senders of {count} emails"),
             Ask::Trash => format!("moving {count} emails to trash"),
+            Ask::Forever => format!("deleting {count} emails, those in spam for good"),
             Ask::Discard => format!("discarding {count} drafts"),
         }
     }
@@ -586,6 +611,7 @@ impl Ask {
             Ask::Spam => format!("moving email {id} to spam"),
             Ask::Block => format!("blocking sender {}", sender.email),
             Ask::Trash => format!("moving email {id} to trash"),
+            Ask::Forever => format!("deleting email {id} from spam for good"),
             Ask::Discard => format!("discarding draft {id}"),
         }
     }
@@ -594,9 +620,10 @@ impl Ask {
 /// What `action` on message `id` asks first, and about whom: moving the sender's mail to News
 /// (from now on), or out of it (`⇧N` on a news sender's newsletter in News's drawers), moving an
 /// approved sender's message to spam or blocking them (they were let in), and moving a thread to
-/// the Trash, mine too, or discarding a draft. `None` if it just does it (or does nothing): a new
-/// sender's spam, what's in Spam, News, Blocked or the Trash already, your own mail but to the
-/// Trash. An error is no leave to do it unasked: whoever asks does nothing.
+/// the Trash, mine too, deleting one in Spam for good, or discarding a draft. `None` if it just
+/// does it (or does nothing): a new sender's spam, what's in Spam, News, Blocked or the Trash
+/// already, your own mail but to the Trash. An error is no leave to do it unasked: whoever asks
+/// does nothing.
 pub fn asks_first(
     store: &Store,
     action: MailAction,
@@ -608,6 +635,7 @@ pub fn asks_first(
     if action == MailAction::Delete {
         let ask = match email.role {
             Role::Draft => Some(Ask::Discard),
+            _ if is_spam(store, id)? => Some(Ask::Forever),
             _ => (email.thread_mailbox != Some(Mailbox::Trash)).then_some(Ask::Trash),
         };
         return Ok(ask.map(|ask| (ask, email.from)));
@@ -636,24 +664,81 @@ pub fn asks_first(
     Ok(ask.map(|ask| (ask, email.from)))
 }
 
-/// What `action` on messages `ids` asks first: what the first of them that asks does, drafts
-/// last (among mail for the Trash, they go along).
+/// What `action` on messages `ids` asks first: what the first of them that asks does, but
+/// deleting for good before anything else (`spam_deletion` tells them apart), and drafts last
+/// (among mail for the Trash, they go along).
 pub fn any_asks_first(
     store: &Store,
     action: MailAction,
     ids: &[EmailId],
 ) -> Result<Option<(Ask, Address)>> {
+    let mut first = None;
     let mut discard = None;
     for &id in ids {
         match asks_first(store, action, id)? {
-            Some((Ask::Discard, sender)) => {
-                discard.get_or_insert((Ask::Discard, sender));
+            Some(asks @ (Ask::Forever, _)) => return Ok(Some(asks)),
+            Some(asks @ (Ask::Discard, _)) => {
+                discard.get_or_insert(asks);
             }
-            Some(asks) => return Ok(Some(asks)),
+            // Only deleting asks about some of them otherwise than about the rest.
+            Some(asks) if action != MailAction::Delete => return Ok(Some(asks)),
+            Some(asks) => {
+                first.get_or_insert(asks);
+            }
             None => {}
         }
     }
-    Ok(discard)
+    Ok(first.or(discard))
+}
+
+/// What `t` does to messages some of which are in Spam (`Ask::Forever`), as it's asked about:
+/// what's there is deleted for good (`Actions::delete_spam`), the rest as `t` always does.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SpamDeletion {
+    /// Those of the messages asked about whose threads are in Spam.
+    pub rows: Vec<EmailId>,
+    /// What came in in those threads: it goes for good, and nothing that comes in after.
+    pub doomed: Vec<EmailId>,
+    /// How many threads those are.
+    pub threads: usize,
+    /// How many messages of mine are in them: they stay, in Sent.
+    pub mine: usize,
+    /// The other messages asked about, not in Spam.
+    pub others: Vec<EmailId>,
+    /// How many of those go to the Trash (not there already).
+    pub to_trash: usize,
+}
+
+/// What `t` on messages `ids` would delete for good from Spam, and what it does to the rest.
+pub fn spam_deletion(store: &Store, ids: &[EmailId]) -> Result<SpamDeletion> {
+    let mut deletion = SpamDeletion::default();
+    let mut threads = std::collections::HashSet::new();
+    for &id in ids {
+        if !is_spam(store, id)? {
+            let asks = asks_first(store, MailAction::Delete, id)?;
+            deletion.to_trash += usize::from(matches!(asks, Some((Ask::Trash, _))));
+            deletion.others.push(id);
+            continue;
+        }
+        deletion.rows.push(id);
+        let thread = store.thread_of(id)?.context("the message is gone")?;
+        if threads.insert(thread) {
+            deletion.doomed.extend(store.spam_in_thread(thread)?);
+            let all = store.thread(id)?;
+            deletion.mine += all.iter().filter(|email| email.is_outgoing()).count();
+        }
+    }
+    deletion.threads = threads.len();
+    Ok(deletion)
+}
+
+/// Whether message `id`'s thread is in Spam, with something that came in: `t` deletes that for
+/// good.
+fn is_spam(store: &Store, id: EmailId) -> Result<bool> {
+    Ok(match store.thread_of(id)? {
+        Some(thread) => !store.spam_in_thread(thread)?.is_empty(),
+        None => false,
+    })
 }
 
 /// Does `action` to a message, all of it or nothing. Returns what was done, or `None` if there
@@ -1210,7 +1295,8 @@ fn block(store: &Store, email: &Email) -> Result<Option<Done>> {
 }
 
 /// The thread to the Trash, mine too; a draft is deleted for good instead
-/// (`Store::delete_draft`), nowhere to go, ⌘Z bringing it back. Not one there already.
+/// (`Store::delete_draft`), nowhere to go, ⌘Z bringing it back. Not one there already, nor one in
+/// Spam, which is only deleted for good (`Actions::delete_spam`).
 fn delete(store: &Store, email: &Email) -> Result<Option<Done>> {
     if email.thread_mailbox == Some(Mailbox::Trash) {
         return Ok(None);
@@ -1228,6 +1314,9 @@ fn delete(store: &Store, email: &Email) -> Result<Option<Done>> {
             held_out: false,
             revert: vec![Revert::Draft(Arc::new(gone))],
         }));
+    }
+    if is_spam(store, email.id)? {
+        return Ok(None);
     }
     let to = ThreadState::at(Mailbox::Trash);
     move_thread(store, email, to, Some(Mailbox::Trash), "Moved to Trash")
@@ -2270,10 +2359,12 @@ mod tests {
         revert(&store, &spam).unwrap();
         assert_eq!(store.thread_of(invoice).unwrap(), Some(thread));
         assert_eq!(store.thread(contract).unwrap().len(), 4);
-        // t takes the whole thread to the Trash, the lookalike's too; held out into the Trash on
-        // its own instead, s puts it back.
+        // Held out, and in the Trash on its own (another app put it there: t in Spam deletes for
+        // good), s puts it back.
         let spam = apply(&store, MailAction::Spam, invoice).unwrap().unwrap();
-        apply(&store, MailAction::Delete, invoice).unwrap().unwrap();
+        store
+            .set_thread_state(spam.thread_id, ThreadState::at(Mailbox::Trash))
+            .unwrap();
         assert_eq!(place(&store, invoice), Mailbox::Trash);
         assert_eq!(place(&store, contract), Mailbox::Inbox);
         apply(&store, MailAction::SortThrough, invoice)
@@ -2361,10 +2452,7 @@ mod tests {
             revert(&store, &out).unwrap();
             assert_eq!(status(&store, prize), ContactStatus::Spammer, "{action:?}");
         }
-        // Deleted from Spam, still one; blocked, they're blocked, and no spammer once let in.
-        let out = apply(&store, MailAction::Delete, prize).unwrap().unwrap();
-        assert_eq!(status(&store, prize), ContactStatus::Spammer);
-        revert(&store, &out).unwrap();
+        // Blocked, they're blocked, and no spammer once let in.
         let out = apply(&store, MailAction::Block, prize).unwrap().unwrap();
         assert_eq!(status(&store, prize), ContactStatus::Blocked);
         revert(&store, &out).unwrap();
@@ -3060,8 +3148,8 @@ mod tests {
         for action in [
             MailAction::Block,
             MailAction::ApproveSender,
-            MailAction::Spam,
             MailAction::Delete,
+            MailAction::Spam,
             MailAction::SortThrough,
         ] {
             let done = actions.perform(&store, action, id).unwrap();
@@ -3138,6 +3226,59 @@ mod tests {
         assert!(actions.can_redo());
         actions.empty_trash(&store).unwrap();
         assert!(!actions.can_redo());
+    }
+
+    #[test]
+    fn t_in_spam_deletes_for_good_and_never_moves_to_the_trash() {
+        let store = store();
+        let mut actions = Actions::default();
+        let spam = store.emails(Mailbox::Junk, 10).unwrap();
+        let (one, other) = (spam[0].id, spam[1].id);
+        let inbox = first(&store, Mailbox::Inbox, |_| true);
+        let trashed = first(&store, Mailbox::Trash, |_| true);
+        let ask = |ids: &[EmailId]| {
+            let asks = any_asks_first(&store, MailAction::Delete, ids).unwrap();
+            asks.map(|(ask, _)| ask)
+        };
+        assert_eq!(ask(&[one]), Some(Ask::Forever));
+        assert!(Ask::Forever.loses());
+        // Among mail for the Trash, it's what's asked about, wherever it is among them.
+        assert_eq!(ask(&[inbox, one]), Some(Ask::Forever));
+        assert_eq!(ask(&[inbox, trashed]), Some(Ask::Trash));
+        // Not asked, nothing's done to it.
+        let refused = actions.perform(&store, MailAction::Delete, one).unwrap();
+        assert!(refused.is_none());
+        assert_eq!(place(&store, one), Mailbox::Junk);
+
+        actions
+            .perform(&store, MailAction::ToggleRead, one)
+            .unwrap();
+        let deletion = spam_deletion(&store, &[inbox, one, trashed]).unwrap();
+        assert_eq!(
+            deletion,
+            SpamDeletion {
+                rows: vec![one],
+                doomed: vec![one],
+                threads: 1,
+                mine: 0,
+                others: vec![inbox, trashed],
+                to_trash: 1,
+            }
+        );
+        assert!(actions.delete_spam(&store, &deletion).unwrap().is_empty());
+        assert_eq!(store.email(one).unwrap(), None);
+        // Nothing for ⌘Z to put back; the rest is as it was.
+        assert!(!actions.can_undo());
+        assert_eq!(place(&store, other), Mailbox::Junk);
+        assert_eq!(place(&store, inbox), Mailbox::Inbox);
+
+        // Taken out of Spam while it was asked about, it stays.
+        let deletion = spam_deletion(&store, &[other]).unwrap();
+        actions
+            .perform(&store, MailAction::SortThrough, other)
+            .unwrap();
+        assert_eq!(actions.delete_spam(&store, &deletion).unwrap(), [other]);
+        assert_eq!(place(&store, other), Mailbox::Inbox);
     }
 
     #[test]

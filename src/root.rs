@@ -46,7 +46,7 @@ use crate::hover_card::HoverCard;
 use crate::images::ImageRequest;
 use crate::keys::*;
 use crate::layout;
-use crate::mail::{self, MailAction, MailEvent};
+use crate::mail::{self, MailAction, MailEvent, SpamDeletion};
 use crate::mail_list::{self, ListMode, MailList, MailListEvent};
 use crate::marks;
 use crate::navigation::{Drawer, Tab};
@@ -1598,6 +1598,32 @@ impl Asks for Root {
         if let Some(Some(done)) = result.log_err(format_args!("change message {id}")) {
             self.acted(&done, before, window, cx);
         }
+    }
+
+    /// Deleted for good, there's nothing to fly: the rows go, and the page of the thread open goes
+    /// on, as from one sorted. Those kept (`Mail::delete_spam`) stay marked, if they were.
+    fn delete_spam(&mut self, spam: &SpamDeletion, window: &mut Window, cx: &mut Context<Self>) {
+        let before = match spam.rows[..] {
+            [id] => Some((id, self.before(id, cx))),
+            _ => None,
+        };
+        let result = mail::mail(cx).update(cx, |mail, cx| mail.delete_spam(spam, cx));
+        let Some(kept) = result.log_err("delete from spam") else {
+            return;
+        };
+        if let Some((id, before)) = before
+            && let Some(thread) = before.open
+        {
+            if kept.is_empty() {
+                self.go_on(id, &thread, &before.listed, before.at, window, cx);
+                // ⌘Z never shows it again.
+                self.moved_on.pop();
+            }
+            return;
+        }
+        let marked: Vec<EmailId> = kept.iter().chain(&spam.others).copied().collect();
+        self.list
+            .update(cx, |list, cx| list.keep_marked(&marked, cx));
     }
 }
 
