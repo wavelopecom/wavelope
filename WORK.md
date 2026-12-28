@@ -76,6 +76,12 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-28 — `t` in Spam deletes for good
+
+- [x] `t` on a thread in Spam asks "Permanently delete this thread?" and deletes it, from the server too, instead of moving it to the Trash. It works on a row, an open thread, a thread in its own window and rows marked, and for spam among a search's results. `⌘Z` can't bring it back.
+- Decisions, defaults not asked about: mine in such a thread stays in Sent, as when Spam is emptied. Marked with mail that isn't spam, one question covers both and the rest goes to the Trash. A thread a message comes in to while it's asked about stays, and shakes.
+- [x] Checks: 648 Rust tests; 2,659 off screen; VM core and `spam` 275, 0 failed.
+
 ### 2026-12-27 — A tab's two dots, one over the other
 
 - [x] From `references/dots-overlap.html`, Cut, the first in front: it lies 2 over the second, which is cut out 1.25 around it, see-through. The dot behind is a whole one again as the one in front goes.
