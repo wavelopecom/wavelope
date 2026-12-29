@@ -397,7 +397,8 @@ pub fn button_key(key: &'static str, kind: ButtonKind, small: bool, theme: &Them
 }
 
 /// A button with its label, then the key that does the same at its right end: a message being
-/// written has them along the bottom of its sheet, a new sender's thread its Approve and Block.
+/// written has them along the bottom of its sheet, a new sender's thread its Approve, Block
+/// and Spam.
 pub fn key_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,

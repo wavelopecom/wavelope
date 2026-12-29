@@ -1,8 +1,8 @@
 //! Under the subject, what a thread says of its sender (`SenderNotice`; `references/
 //! sender-fade.html`): "New sender: address" in a plain line, or Blocked, or Spam, and under it
-//! the buttons, Approve and Block, Stop blocking, or Not spam. The window's top fades in, in the
-//! same color (`sender_fade.rs`). Approved, say, with the thread still on the page, it folds away
-//! and the sheets come up; undone, it's back.
+//! the buttons, Approve, Block and Spam, Stop blocking, or Not spam. The window's top fades in, in
+//! the same color (`sender_fade.rs`). Approved, say, with the thread still on the page, it folds
+//! away and the sheets come up; undone, it's back.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -10,7 +10,7 @@ use std::rc::Rc;
 use gpui::{Action, AnyElement, ClickEvent, Context, Window, canvas, div, prelude::*, px};
 
 use super::{BAND_GAP, EmailView, HEADING_GAP};
-use crate::keys::{ApproveSender, Block};
+use crate::keys::{ApproveSender, Block, Spam};
 use crate::layout;
 use crate::mail::SenderNotice;
 use crate::sender_fade::{TURNS, ease_out};
@@ -152,7 +152,8 @@ impl EmailView {
         )
     }
 
-    /// The buttons: what `q` does (`SenderNotice::way_out`), and for a new sender, Block.
+    /// The buttons: what `q` does (`SenderNotice::way_out`), and for a new sender, Block and
+    /// Spam (`x`: this thread, and they're a spammer).
     /// (`e` blocks from Spam too, without a button. In Blocked it does nothing.)
     fn sender_buttons(
         &self,
@@ -171,7 +172,7 @@ impl EmailView {
                         window.dispatch_action(action.boxed_clone(), cx);
                     }))
                     // Where it is, for the e2e test to click: `approve button`, `block button`,
-                    // `stop blocking button`, `not spam button`.
+                    // `spam button`, `stop blocking button`, `not spam button`.
                     .child(layout::logged(format!("{id} button")))
                 })
                 .into_any_element()
@@ -196,6 +197,13 @@ impl EmailView {
                 "E",
                 ButtonKind::Danger,
                 Box::new(Block),
+            ));
+            buttons.push(button(
+                "spam",
+                "Spam",
+                "X",
+                ButtonKind::Danger,
+                Box::new(Spam),
             ));
         }
         buttons

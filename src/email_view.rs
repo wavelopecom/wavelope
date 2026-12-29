@@ -5,9 +5,9 @@
 //! as the page scrolls (`subject.rs`). When it came is under the
 //! name, "3 hours ago" (a click shows the date in full, everywhere, until clicked again). A new or
 //! blocked sender's whole address is in a line under the subject, and in Spam anyone's, over the
-//! buttons, Approve and Block, Stop blocking, or Not spam (`sender_line.rs`), the window's top in
-//! that color (`sender_fade.rs`). Anything else done to a message is done with the keys (⌘/ lists
-//! them): there are no buttons beside it. In the main window or a window of its own.
+//! buttons, Approve, Block and Spam, Stop blocking, or Not spam (`sender_line.rs`), the window's
+//! top in that color (`sender_fade.rs`). Anything else done to a message is done with the keys
+//! (⌘/ lists them): there are no buttons beside it. In the main window or a window of its own.
 //!
 //! A message in a thread shows with the others, oldest first, each in full on a sheet of its
 //! own, one under the other (`GAP` apart).

@@ -129,8 +129,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("Spam's: with Not spam", not_spam.is_some())?;
     let approve = ui.at_since("approve button");
     ui.check("not a new sender's: no Approve", approve.is_none())?;
-    let block = ui.at_since("block button");
-    ui.check("nor Block: Not spam alone", block.is_none())?;
+    let others = ui.at_since("block button").or(ui.at_since("spam button"));
+    ui.check("nor Block or Spam: Not spam alone", others.is_none())?;
     let sender = ui.sql(&format!(
         "{} and c.spam",
         new_sender.replace("c.approved", "c.id")

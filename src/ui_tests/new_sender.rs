@@ -2,9 +2,10 @@
 //! subject, both gone once they're approved; its images chips until the sender's approved,
 //! marked read 3 seconds (on gpui's clock) after its end is on the page, its corner unfolding; its
 //! date in the margin, a click showing it in full and back; approving the sender by key and by the
-//! button there, ⌘Z after each; `x` moving it to Spam without asking, the page going on to the
-//! message under it, its sender a spammer; `q` on the row of a thread replied to (my reply, once
-//! it's read) approving its new sender; and one left before its 3 seconds are up, still unread.
+//! button there, ⌘Z after each; the Spam button and `x` moving it to Spam without asking, the page
+//! going on to the message under it, its sender a spammer; `q` on the row of a
+//! thread replied to (my reply, once it's read) approving its new sender; and one left before its
+//! 3 seconds are up, still unread.
 //! Selecting a word with a double-click (macOS counts the clicks) and copying it to the pasteboard
 //! are the VM's.
 
@@ -110,7 +111,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("remembered too", remembered.as_str(), "0")?;
 
     ui.step(
-        "q approves the sender, and its button does too, ⌘Z taking each back; x moves a new sender's message to Spam without asking",
+        "q approves the sender, and its button does too, ⌘Z taking each back; the Spam button and x move a new sender's message to Spam without asking",
     );
     ui.key_logs(
         "q",
@@ -156,6 +157,30 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let flag = ui.sql(approved);
     ui.equals("in the database", flag.as_str(), "0")?;
+    ui.wait(ms(400));
+    let (block, spam) = (ui.at("block button"), ui.at("spam button"));
+    ui.check(
+        &format!("a Spam button on the right of Block: {block:?}, {spam:?}"),
+        matches!((block, spam), (Some(block), Some(spam)) if spam.0 > block.0 && spam.1 == block.1),
+    )?;
+    ui.shot("spam-button");
+    ui.log_mark();
+    ui.click(spam.unwrap());
+    ui.wait(ms(350));
+    let moved = ui.log_since(&format!("moved email {recruiter} to spam"));
+    ui.check("a click on it moves the message to Spam", moved)?;
+    let asked = ui.log_has(&format!("asked about moving email {recruiter}"));
+    ui.check("without asking", !asked)?;
+    let mailbox = ui.mailbox_of(recruiter);
+    ui.equals("in the database", mailbox.as_str(), "junk")?;
+    ui.wait(ms(1000));
+    ui.log_mark();
+    ui.key("cmd-z");
+    ui.wait(ms(1500));
+    let back = ui.log_since(&format!("opened email {recruiter}"));
+    ui.check("⌘Z: back on the message", back)?;
+    let mailbox = ui.mailbox_of(recruiter);
+    ui.equals("in Sort through", mailbox.as_str(), "inbox")?;
     ui.log_mark();
     ui.key("x");
     ui.wait(ms(350));
