@@ -432,18 +432,6 @@ The first iteration of the CLI should now allow emailing sending, only writing d
 
 The agent should be able to get to all email raw details (headers, etc.) to be able to debug/analyze a spam email, etc.
 
-### Local AIs
-
-Write to or forward messages to AI agents, that are detected asynchronously when the app starts and show in a new Contacts > Agents drawer. We should support detecting Claude and Codex CLIs for now. 
-
-In a To:, Cc: or Bcc: fields I should then be able to select them by name, but they need to have special color, maybe some rainbow style.
-
-Once such email is sent, there should be an indicator under it, something like "Waiting for Claude to respond..." with how many seconds it's waiting.
-
-It should use the structured/schema output options of these CLIs where available.
-
-It should supply enough information about the email to the agent, so that it can be used for things like "Do you think this is legit?" and I forward it some message. So it should see all the headers, etc.
-
 ## Peak
 
 Hovering over top menu items brings up a few latest messages in some sort of a fan out list. Useful for quickly checking on News or jumping to recent email.
