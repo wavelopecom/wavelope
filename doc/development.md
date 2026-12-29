@@ -116,7 +116,7 @@ Paths are under `src/`.
 | `root/flights.rs` | what flies over the pages |
 | `root/more_menu.rs` | the ⋮ menu |
 | `root/history.rs` | back and forward through the pages shown |
-| `root/landing.rs` | where the page goes for what was undone or redone to show |
+| `root/landing.rs` | where the page goes for what was undone, redone or sent to show |
 | `root/contact_moves.rs` | contacts moved between drawers |
 | `root/drawers.rs` | the drawers along the bottom, and one coming up for a flight |
 | `root/find.rs` | the find field in the toolbar |

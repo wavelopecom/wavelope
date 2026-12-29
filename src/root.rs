@@ -621,12 +621,19 @@ impl Root {
             self.contacts.update(cx, |contacts, cx| contacts.reload(cx));
         }
         self.refresh_counts(cx);
+        let sent_in_thread = match event {
+            MailEvent::Sent { id, from: None } => Some(*id),
+            _ => None,
+        };
         if let Page::Email(view) = &self.page {
             let present = view.update(cx, |view, cx| view.reload(cx));
             if !present {
                 self.history.replace_next();
                 self.show_list(window, cx);
             }
+        }
+        if let Some(id) = sent_in_thread {
+            self.follow_to_sent(id, cx);
         }
         confirm::mail_changed(self, cx);
     }

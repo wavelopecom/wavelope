@@ -1,7 +1,7 @@
 //! Where the page goes for what was just done to show on it. What ⌘Z puts back (and ⇧⌘Z does
 //! again) shows where it is, if the page shows it already; if not, the page goes to the list it's
 //! in now, or a contact's group, it selected there. A message discarded as it was written is
-//! written on again.
+//! written on again. And a reply gone on with from Drafts, once sent, is under Sent.
 
 use gpui::{Context, Window};
 
@@ -92,5 +92,23 @@ impl Root {
         self.contacts
             .update(cx, |contacts, cx| contacts.select(id, cx));
         true
+    }
+
+    /// Reply `id`, a draft opened from Drafts, was sent, and it's in its thread, on the page: the
+    /// page is under Sent now, and back from it is Sent's list, it selected.
+    pub(super) fn follow_to_sent(&mut self, id: EmailId, cx: &mut Context<Self>) {
+        let in_drafts = !self.in_contacts && self.list.read(cx).shows_drafts();
+        if !in_drafts || !matches!(&self.page, Page::Email(view) if view.read(cx).shows(id)) {
+            return;
+        }
+        self.tab = Mailbox::Sent;
+        self.list.update(cx, |list, cx| {
+            list.set_mode(ListMode::Mailbox(Mailbox::Sent), cx);
+            list.select(id, cx);
+        });
+        // The same page, from another list: in its own place in the history.
+        self.history.replace_next();
+        log::debug!("email {id}, sent from drafts, is under sent");
+        cx.notify();
     }
 }

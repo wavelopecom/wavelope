@@ -2,7 +2,7 @@
 //! (or did again) is in, it selected: a message archived, two marked, one marked read, a contact
 //! moved; a message discarded as it was written is written on. Already on the page, the page
 //! stays. A reply closed is a line under the message it answers, and `r` or a click on it goes on
-//! with it, never a second one.
+//! with it, never a second one; one opened from Drafts and sent is under Sent.
 
 use std::time::Duration;
 
@@ -256,5 +256,32 @@ pub fn kept_reply(ui: &mut Ui) -> Checked {
     ui.key_logs("escape", "Escape", "closed compose")?;
     ui.wait(ms(1300));
 
-    ui.equals("none lost", drafts(ui), (before + 1).to_string())
+    ui.step("Opened from Drafts and sent, it's in its thread still, under Sent");
+    ui.key_logs("@", "⇧2: Writings", "showed tab sent")?;
+    ui.key_logs("shift-d", "⇧D: Drafts", "showed tab drafts")?;
+    let found = super::attachments::select(ui, draft);
+    ui.check("the reply, there", found)?;
+    ui.key_logs("enter", "Return goes on with it", &on)?;
+    ui.wait(ms(800));
+    ui.key_logs(
+        "cmd-enter",
+        "⌘Return sends it",
+        &format!("sent email {draft}"),
+    )?;
+    ui.wait(ms(1300));
+    ui.equals("under Sent now", ui.pulled_out(), "sent".into())?;
+    let left = ui.log_since("showed list") || ui.log_since("showed tab");
+    ui.check("the page still its thread", !left)?;
+    let line = ui.at_since(&line).is_some();
+    ui.check("no line under Jana's message", !line)?;
+    ui.shot("sent-from-drafts");
+    ui.key_logs("escape", "Escape: Sent's list", "showed list")?;
+    ui.equals("it selected", ui.selected(), Some(draft))?;
+    ui.key_logs(
+        "cmd-[",
+        "⌘[: its thread again",
+        &format!("went back to email {draft}"),
+    )?;
+    ui.key_logs("cmd-[", "⌘[: Drafts, before it", "went back to list drafts")?;
+    ui.equals("none kept", drafts(ui), before.to_string())
 }
