@@ -368,8 +368,9 @@ impl Theme {
         }
     }
 
-    /// Letter `index` of `letters` in an AI agent's name (`agents::name`): red to violet across
-    /// it, each as light as the others, to read on the sheet and the pills.
+    /// Letter `index` of `letters` in an AI agent's name (`agents::name`), or of an outline's
+    /// colors (`agents::outline`): red to violet across it, each as light as the others, to read
+    /// on the sheet and the pills.
     pub fn rainbow(&self, index: usize, letters: usize) -> Hsla {
         let across = index as f32 / (letters.max(2) - 1) as f32;
         let hue = 25. + across * 285.;

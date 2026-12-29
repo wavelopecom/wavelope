@@ -148,8 +148,6 @@ fn names(people: &[Person], email: EmailId, of: &str, theme: &Theme) -> AnyEleme
                 .child(SharedString::new_static("you"))
         } else if person.name.is_empty() {
             div().child(person.address.clone())
-        } else if person.agent.is_some() {
-            div().child(agents::name(person.name.clone(), theme))
         } else {
             div().child(person.name.clone())
         };
@@ -163,6 +161,10 @@ fn names(people: &[Person], email: EmailId, of: &str, theme: &Theme) -> AnyEleme
                 name.child(div().mr(px(4.)).child(ban))
             })
             .child(name)
+            // An AI agent, as beside its messages.
+            .when(person.agent.is_some(), |name| {
+                name.child(agents::badge(theme).ml(px(6.)))
+            })
             .when(comma, |name| name.child(div().child(",")));
         let what = format!("recipient {}{of}", person.address);
         let piece = match (person.me, person.contact) {

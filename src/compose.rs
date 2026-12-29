@@ -1425,13 +1425,7 @@ impl ComposeView {
                         div()
                             .flex_none()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            // On the accent's color, the text's own.
-                            .map(|name| match item.agent {
-                                Some(_) if !selected => {
-                                    name.child(agents::name(item.name.clone(), &theme))
-                                }
-                                _ => name.child(item.name.clone()),
-                            }),
+                            .child(item.name.clone()),
                     )
                 })
                 .child(address)

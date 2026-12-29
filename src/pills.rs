@@ -47,7 +47,7 @@ pub enum Kind {
     Unknown,
     /// Not an address at all: red, to fix before sending.
     Invalid,
-    /// An AI agent's: its name in the rainbow's colors (`agents::name`).
+    /// An AI agent's: as a contact's, outlined in the rainbow's colors (`agents::outline`).
     Agent,
     /// A blocked contact's address: red, their name after Blocked's icon; nothing's sent to them.
     Blocked,
@@ -141,7 +141,9 @@ pub fn render(
             theme.danger,
         ),
         (_, true) => (theme.pill, theme.accent, 1.5, theme.pill_text),
-        (Kind::Contact | Kind::Agent, false) => (theme.sheet, theme.pill_line, 1., theme.text),
+        (Kind::Contact, false) => (theme.sheet, theme.pill_line, 1., theme.text),
+        // Its outline is over it.
+        (Kind::Agent, false) => (theme.sheet, transparent, 1., theme.text),
         (Kind::Unknown, false) => (theme.hover, theme.border, 1., theme.text),
     };
     let x_color = match (kind, selected) {
@@ -162,10 +164,6 @@ pub fn render(
                     .opacity(0.75)
                     .child(format!("<{address}>")),
             )
-    } else if kind == Kind::Agent {
-        div()
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(agents::name(label, theme))
     } else {
         div().child(label)
     };
@@ -203,6 +201,14 @@ pub fn render(
             .child(layout::logged(what))
     });
     let what = format!("pill {address} in {field}");
+    // Over its border, which is inside the pill.
+    let outline = (kind == Kind::Agent && !selected).then(|| {
+        agents::outline(HEIGHT, theme)
+            .top(px(-width))
+            .left(px(-width))
+            .right(px(-width))
+            .bottom(px(-width))
+    });
     div()
         .id(SharedString::from(what.clone()))
         .relative()
@@ -226,6 +232,7 @@ pub fn render(
         .font_weight(FontWeight::MEDIUM)
         .text_color(text)
         .cursor_default()
+        .children(outline)
         .map(|pill| match (contact, tip) {
             (Some(contact), _) => {
                 let of = crate::hover_card::Of::new(contact, address.clone());

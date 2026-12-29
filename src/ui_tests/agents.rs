@@ -2,7 +2,7 @@
 //! off screen (the VM's scenario runs stand-ins). Contacts' Agents (⇧F), empty and then with
 //! Claude and Codex, each its mark for a picture; an agent's page, with nothing to approve, block
 //! or edit; `i`, `e` and `m` leaving them alone. A message forwarded to Claude, picked by name:
-//! its pill in the rainbow's colors, the line under what's sent saying it's waited for, and for
+//! its pill outlined in the rainbow's colors, the line under what's sent saying it's waited for, and for
 //! how long; an answer that failed, Try again, and the answer in the thread, in the inbox. What's
 //! sent to an agent alone never goes to the server.
 

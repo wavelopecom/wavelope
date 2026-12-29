@@ -4,8 +4,9 @@
 //! under the message sent says who it waits for, and for how long (`email_view/waiting.rs`). What
 //! was asked as the app quit is asked again as it starts.
 //!
-//! Their names are in the colors of the rainbow wherever I write to them (`name`), and beside what
-//! they wrote, their name has "AI" after it, outlined in them (`badge`).
+//! They're told by the colors of the rainbow: the outline of their pill in To, Cc and Bcc
+//! (`outline`), and of the "AI" after their name beside what they wrote and in a memo (`badge`);
+//! and their name itself in Contacts and where they're waited for (`name`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -199,17 +200,15 @@ pub fn name(name: impl Into<SharedString>, theme: &Theme) -> StyledText {
     StyledText::new(name).with_highlights(colors)
 }
 
-/// The badge's line, its corners, and how many pieces its top and bottom are in: gpui's gradients
-/// go from one color to another, and the rainbow has more.
-const BADGE_LINE: f32 = 1.5;
+/// The rainbow outline's line, and how many pieces its top and bottom are in: gpui's gradients go
+/// from one color to another, and the rainbow has more.
+const LINE: f32 = 1.5;
+const PIECES: usize = 6;
+/// The badge's corners.
 const BADGE_RADIUS: f32 = 5.;
-const BADGE_PIECES: usize = 6;
 
 /// "AI", in a small rounded outline in the rainbow's colors, from its left end to its right.
 pub fn badge(theme: &Theme) -> Div {
-    let colors: Vec<Hsla> = (0..=BADGE_PIECES)
-        .map(|at| theme.rainbow(at, BADGE_PIECES + 1))
-        .collect();
     div()
         .relative()
         .flex_none()
@@ -220,26 +219,31 @@ pub fn badge(theme: &Theme) -> Div {
         .font_weight(FontWeight::BOLD)
         .text_color(theme.heading)
         .child("AI")
-        .child(
-            canvas(
-                |_, _, _| {},
-                move |bounds, _, window, _| paint_outline(bounds, &colors, window),
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full(),
-        )
+        .child(outline(BADGE_RADIUS, theme).top_0().left_0().size_full())
 }
 
-/// The badge's outline, just inside `bounds`: an end with its two corners on each side, and
-/// between them the pieces of its top and bottom, each going from one of `colors` to the next.
-fn paint_outline(bounds: Bounds<Pixels>, colors: &[Hsla], window: &mut Window) {
-    let (line, radius) = (px(BADGE_LINE), px(BADGE_RADIUS));
+/// An outline in the rainbow's colors, its corners `radius` round (or as round as it's tall): the
+/// caller puts it over what it's around.
+pub fn outline(radius: f32, theme: &Theme) -> impl Styled + IntoElement + use<> {
+    let colors: Vec<Hsla> = (0..=PIECES)
+        .map(|at| theme.rainbow(at, PIECES + 1))
+        .collect();
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| paint_outline(bounds, px(radius), &colors, window),
+    )
+    .absolute()
+}
+
+/// The outline, just inside `bounds`: an end with its two corners on each side, and between them
+/// the pieces of its top and bottom, each going from one of `colors` to the next.
+fn paint_outline(bounds: Bounds<Pixels>, radius: Pixels, colors: &[Hsla], window: &mut Window) {
+    let line = px(LINE);
+    let radius = radius.min((bounds.size.height - line) / 2.);
     let (left, right) = (bounds.left() + line / 2., bounds.right() - line / 2.);
     let (top, bottom) = (bounds.top() + line / 2., bounds.bottom() - line / 2.);
     let (from, to) = (left + radius, right - radius);
-    let piece = (to - from) / BADGE_PIECES as f32;
+    let piece = (to - from) / PIECES as f32;
     for (at, colors) in colors.windows(2).enumerate() {
         let gradient = linear_gradient(
             90.,
