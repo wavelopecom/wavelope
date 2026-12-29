@@ -11,10 +11,10 @@
 //! from there (`references/drawers-empty.html`): the drawers' lists, search results (the Inbox's),
 //! and a message's page from any of them; not while a message's being written, on a page of its own
 //! or at the bottom of a thread (its band is along the page's bottom). Contacts' are its groups,
-//! Approved, New senders and Blocked (`a`, `s`, `d`), then Spammers at the right end, as Spam's is,
-//! a shield and its key (`x`): over the index and a contact's page. A message opened from a
-//! contact's page has its thread's tab's drawers instead (the Inbox's, or News's for a newsletter),
-//! as a message opened from that tab would.
+//! Approved, New senders, Blocked and Agents (`a`, `s`, `d`, `f`), then Spammers at the right end,
+//! as Spam's is, a shield and its key (`x`): over the index and a contact's page. A message opened
+//! from a contact's page has its thread's tab's drawers instead (the Inbox's, or News's for a
+//! newsletter), as a message opened from that tab would.
 //!
 //! Each is a pill as a tab is, its name in the toolbar's type and color. The open one lies on the
 //! open tab's pill (`Theme::tab_pill`, `theme::pill_shadow`; "pulled out", as the log has it): on a
@@ -681,7 +681,7 @@ mod tests {
         assert_eq!(caps(Tab::Inbox), ["A", "S", "D", "E", "X", "T"]);
         assert_eq!(caps(Tab::Writings), ["S", "D", "T"]);
         assert_eq!(caps(Tab::News), ["A", "S", "D", "E", "X", "T"]);
-        assert_eq!(caps(Tab::Contacts), ["A", "S", "D", "X"]);
+        assert_eq!(caps(Tab::Contacts), ["A", "S", "D", "F", "X"]);
     }
 
     #[test]

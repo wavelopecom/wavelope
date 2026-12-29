@@ -4249,12 +4249,16 @@ fn each_group_of_contacts_counts_those_its_list_shows() {
             counted
         })
     };
-    let [known, new, blocked, spammers] = counts(&store);
+    store
+        .set_agents(&[crate::agents::AgentKind::Claude])
+        .unwrap();
+    let [known, new, blocked, agents, spammers] = counts(&store);
+    assert_eq!(agents, 1);
     assert!(known > 0 && new > 0 && blocked > 0 && spammers > 0);
     // Blocking a known one: one fewer known, one more blocked.
     let jana = id_of(&store, "jana.novakova@zoznam.sk");
     store.set_sender_blocked(jana, true).unwrap();
-    assert_eq!(counts(&store), [known - 1, new, blocked + 1, spammers]);
+    assert_eq!(counts(&store), [known - 1, new, blocked + 1, 1, spammers]);
     // A new sender made a spammer: one fewer new sender, one more spammer; approved, known.
     let new_sender = (store.contacts().unwrap().into_iter())
         .find(|contact| contact.status() == ContactStatus::New)
@@ -4263,10 +4267,10 @@ fn each_group_of_contacts_counts_those_its_list_shows() {
     store.set_sender_spam(new_sender, true).unwrap();
     assert_eq!(
         counts(&store),
-        [known - 1, new - 1, blocked + 1, spammers + 1]
+        [known - 1, new - 1, blocked + 1, 1, spammers + 1]
     );
     store.set_sender_approved(new_sender, true).unwrap();
-    assert_eq!(counts(&store), [known, new - 1, blocked + 1, spammers]);
+    assert_eq!(counts(&store), [known, new - 1, blocked + 1, 1, spammers]);
     assert!(!store.contact(new_sender).unwrap().unwrap().spam);
 }
 
@@ -5226,6 +5230,47 @@ fn connecting_an_account_replaces_the_mail_here_and_keeps_me_and_my_settings() {
             .is_err(),
         "a server checked as set_sync_account checks it"
     );
+}
+
+#[test]
+fn a_version_34_database_takes_agents_and_keeps_writing_contacts_records() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 34;
+             INSERT INTO contacts (id, name, approved) VALUES (10, 'Jana', 1);
+             INSERT INTO contact_addresses (id, address, contact_id, position)
+             VALUES (10, 'jana@example.sk', 10, 0);
+             UPDATE records SET changed = 0;",
+            MIGRATIONS[..33].join(" ")
+        ))
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let changed = |id: ContactId| -> Option<i64> {
+        store
+            .connection
+            .query_row(
+                "SELECT changed FROM records WHERE contact_id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()
+            .unwrap()
+    };
+    let jana = ContactId(10);
+    assert_eq!(store.contact(jana).unwrap().unwrap().agent, None);
+    // Her face, drawn as it opened, is one already.
+    let before = changed(jana).expect("her record");
+    store
+        .connection
+        .execute("UPDATE contacts SET news = 1 WHERE id = 10", [])
+        .unwrap();
+    assert_eq!(changed(jana), Some(before + 1));
+    // An agent has none.
+    let claude = crate::agents::AgentKind::Claude;
+    assert!(store.set_agents(&[claude]).unwrap());
+    let agent = store.agent_contact(claude).unwrap().unwrap();
+    assert_eq!(changed(agent), None);
 }
 
 #[test]

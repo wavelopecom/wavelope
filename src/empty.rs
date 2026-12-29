@@ -113,6 +113,9 @@ fn source(drawn: Drawn) -> &'static str {
         Drawn::Contacts(ContactStatus::Spammer) => {
             return include_str!("../assets/empty/spammers.svg");
         }
+        Drawn::Contacts(ContactStatus::Agent) => {
+            return include_str!("../assets/empty/agents.svg");
+        }
     };
     match mailbox {
         Mailbox::Inbox => include_str!("../assets/empty/inbox.svg"),

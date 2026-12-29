@@ -28,7 +28,7 @@ source script/e2e/kit/e2e.sh
 
 # Every scenario, in the order they run: the full tier.
 scenarios=(launch new-sender spam drawers thread find history attachment reply sent-thread later compose
-  attach news window dark search toolbar relaunch recovery vacuum installed settings contacts jmap)
+  attach news window dark search toolbar relaunch recovery vacuum installed settings contacts agents jmap)
 # The core tier: what only macOS's own input, windows and clock can show, and what the app can't
 # do without (launching, reading through, sorting, writing, quitting).
 core=(launch drawers thread history reply later compose news dark relaunch)
@@ -48,8 +48,43 @@ start_app() {
   fi
   # The installed scenario's app, once installed, is given no database: it opens its own.
   [[ -z "${own:-}" ]] || database=()
+  # The AI agents are stand-ins, or none: a real one is never run.
+  mkdir -p "$dir/agents"
+  [[ "$scenario" != agents ]] || stand_in_agents "$dir/agents"
   exec env WAVELOPE_DEBUG=1 WAVELOPE_TICKS="$ticks" WAVELOPE_OPEN_IN_BACKGROUND=1 \
-    ${account[@]+"${account[@]}"} "$app" ${database[@]+"${database[@]}"} "$@"
+    ${account[@]+"${account[@]}"} "$app" ${database[@]+"${database[@]}"} --agents "$dir/agents" "$@"
+}
+# stand_in_agents <folder>: a claude there that keeps what it's asked (claude.mail) and answers once
+# there's a file "go" beside it, and a codex that says it can't, till there's a "go" too.
+stand_in_agents() {
+  cat >"$1/claude" <<'AGENT'
+#!/bin/sh
+here=${0%/*}
+cat >"$here/claude.mail"
+tries=0
+until [ -e "$here/go" ]; do
+  tries=$((tries + 1))
+  [ $tries -lt 600 ] || exit 1
+  sleep 0.1
+done
+echo '{"is_error": false, "structured_output": {"html": "<p>It looks <b>fine</b>.</p>"}}'
+AGENT
+  cat >"$1/codex" <<'AGENT'
+#!/bin/sh
+here=${0%/*}
+if [ "$1" = features ]; then
+  echo "shell_tool  stable  true"
+  exit
+fi
+cat >/dev/null
+[ -e "$here/go" ] || { echo "Not logged in" >&2; exit 1; }
+while [ $# -gt 0 ]; do
+  [ "$1" = -o ] && out=$2
+  shift
+done
+echo '{"html": "<p>Fine.</p>"}' >"$out"
+AGENT
+  chmod +x "$1/claude" "$1/codex"
 }
 # As each scenario starts, the app launched: the inbox loaded, and the sample's messages named.
 # (The jmap scenario has the server's mail, and waits for it itself.)
@@ -1137,6 +1172,75 @@ scenario_compose() {
   shot 08e-new-message-sent
 }
 
+scenario_agents() {
+  # The Agents drawer, an agent's page, the pill's colors, the waiting line and its seconds are
+  # tested off screen (src/ui_tests/agents.rs), where nothing's run. Here, programs run: the two
+  # stand-ins (stand_in_agents) found as the app starts, given a message, one failing and asked
+  # again, the other still at it as the app quits, and asked again as it starts.
+  local id
+  step "The agents are found as the app starts, and a message is forwarded to both"
+  check "claude and codex found" wait_for 10 log_has "found agents claude, codex"
+  key $KEY_RETURN
+  check "the first message opens" wait_for 3 log_has "opened email "
+  key $KEY_F
+  check "f forwards it" wait_for 3 log_has "opened compose (Forward("
+  type_text "cla"
+  check "Claude suggested by name" wait_for 3 log_has 'suggested for "cla": claude@agents.invalid'
+  type_text ",cod"
+  check "Codex too" wait_for 3 log_has 'suggested for "cod": codex@agents.invalid'
+  key $KEY_TAB
+  key $KEY_TAB
+  key $KEY_TAB
+  type_text "Do you think this is legit?"
+  log_mark
+  key $KEY_RETURN cmd
+  check "⌘Return sends it, and asks Claude" wait_for 5 log_since "asking claude about email "
+  id=$(sql "select max(email_id) from agent_questions")
+  check "and Codex" wait_for 5 log_since "asking codex about email $id"
+  check "nothing goes to the server" \
+    equals "$(sql "select count(*) from pending_changes where email_id = $id")" 0
+  check "Claude's given the message and its headers" \
+    wait_for 5 grep -q "Do you think this is legit" "$dir/agents/claude.mail"
+  check "the one forwarded among them" grep -q '"forwards"' "$dir/agents/claude.mail"
+
+  step "One that fails says why under the message; the other's still waited for"
+  check "Codex failed" wait_for 10 log_since "codex didn't answer email $id"
+  key $KEY_2 shift
+  check "⇧2: Sent" wait_for 3 log_since "showed tab sent"
+  key $KEY_RETURN
+  check "the message opened" wait_for 3 log_since "opened email $id"
+  check "Try again beside why" wait_for 3 log_since "ask codex again button of email $id"
+  check "Claude waited for, 5 seconds or more" \
+    wait_for 12 log_since "waiting for claude under email $id: 5 s"
+  shot agents-waiting
+
+  step "Quit meanwhile, the app asks again as it starts, and the answers come in"
+  key $KEY_Q cmd
+  check "⌘Q quits" wait_for 5 app_exited
+  log_mark
+  launch
+  check "Claude asked again" wait_for 10 log_since "asking claude about email $id"
+  check "not Codex, which failed" bash -c "! (tail -n +$log_start '$log' | grep -q 'asking codex')"
+  touch "$dir/agents/go"
+  check "Claude's answer comes in" wait_for 10 log_since "claude answered email $id with email "
+  key $KEY_2 shift
+  check "⇧2: Sent" wait_for 3 log_since "showed tab sent"
+  key $KEY_RETURN
+  check "the message opened" wait_for 3 log_since "opened email $id"
+  check "Try again still there" wait_for 3 log_since "ask codex again button of email $id"
+  sleep 0.6
+  # shellcheck disable=SC2046
+  click $(at "ask codex again button of email $id" | tr , ' ')
+  check "a click on it asks Codex again" wait_for 5 log_since "asking codex about email $id"
+  check "which answers" wait_for 10 log_since "codex answered email $id with email "
+  check "both answers in the inbox" equals "$(sql "select count(*) from emails e
+    join threads t on t.id = e.thread_id where t.mailbox = 'inbox'
+    and e.from_address like '%@agents.invalid'")" 2
+  check "nothing's waited for" equals "$(sql "select count(*) from agent_questions")" 0
+  sleep 0.6
+  shot agents-answered
+}
+
 scenario_contacts() {
   # The index and its drawers, a contact's page, editing, pictures, the suggestions under To and the
   # card over a page are tested off screen (src/ui_tests/contacts.rs, contact_moves.rs, edit_contact.rs,
@@ -1145,7 +1249,7 @@ scenario_contacts() {
   # suggestions (keys with no character of their own), an address dragged by its handle, the open
   # panel Choose… opens, and a contact's card over the page as macOS moves the mouse onto their
   # name.
-  step "Contacts' drawers: Tab and ⇧Tab go from one to the next, ⇧A, ⇧S, ⇧D and ⇧X open them"
+  step "Contacts' drawers: Tab and ⇧Tab go from one to the next, ⇧A, ⇧S, ⇧D, ⇧F and ⇧X open them"
   key $KEY_4 shift
   check "⇧4 shows the contacts" wait_for 3 log_has "showed tab contacts"
   check "on Approved, its drawer pulled out" wait_for 3 pulled_out_is approved

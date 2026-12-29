@@ -86,6 +86,7 @@ fn mail_goes_to(contact: &Contact) -> &'static str {
     match (contact.status(), contact.news) {
         (ContactStatus::Blocked, _) => "Blocked",
         (ContactStatus::Spammer, _) => "Spam",
+        (ContactStatus::Agent, _) => "Inbox",
         (ContactStatus::Known, true) => "News",
         (ContactStatus::Known, false) => "Inbox",
         (ContactStatus::New, true) => "News, as a new sender",
@@ -165,6 +166,11 @@ impl Store {
         for &id in ids {
             if !unique.contains(&id) {
                 unique.push(id);
+            }
+        }
+        for &id in &unique {
+            if self.contact(id)?.is_some_and(|contact| !contact.editable()) {
+                bail!("an agent isn't merged");
             }
         }
         if let Some(me) = self.me()?.map(|me| me.id)

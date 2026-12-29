@@ -28,7 +28,7 @@ const FACE_ATTEMPTS: u64 = 4096;
 /// (`Store::contact_picture`), which can be large.
 static CONTACT_SELECT: LazyLock<String> = LazyLock::new(|| {
     "SELECT c.id, c.name, c.company, c.approved, c.news, c.blocked, c.spam, c.first_seen_at,
-            c.picture IS NOT NULL AS has_picture, c.me,
+            c.picture IS NOT NULL AS has_picture, c.me, c.agent,
             (SELECT group_concat(a.address, char(10) ORDER BY a.position, a.address)
              FROM contact_addresses a WHERE a.contact_id = c.id) AS addresses
      FROM contacts c"
@@ -37,7 +37,7 @@ static CONTACT_SELECT: LazyLock<String> = LazyLock::new(|| {
 
 /// A sender (`sender_row`): an address `a` with its contact `c`'s name and flags.
 const SENDER_COLUMNS: &str = "a.id AS address_id, a.address, c.name, c.approved, c.news, c.blocked,
-     c.spam, c.first_seen_at, c.id AS contact_id, c.me";
+     c.spam, c.first_seen_at, c.id AS contact_id, c.me, c.agent";
 
 /// SQL: whether the message `email` (an alias of `emails`) came from the contact `contact` (an
 /// expression: a parameter), from any of its addresses. A thread is someone's when all the mail
@@ -89,6 +89,7 @@ fn sender_row(row: &Row) -> rusqlite::Result<Sender> {
         first_seen_at: first_seen.as_deref().and_then(parse_timestamp),
         contact_id: row.get("contact_id")?,
         me: row.get("me")?,
+        agent: row.get("agent")?,
     })
 }
 
@@ -111,6 +112,7 @@ fn contact_row(row: &Row) -> rusqlite::Result<Contact> {
         first_seen_at: first_seen.as_deref().and_then(parse_timestamp),
         has_picture: row.get("has_picture")?,
         me: row.get("me")?,
+        agent: row.get("agent")?,
     })
 }
 
@@ -139,10 +141,11 @@ impl Store {
     /// `contacts` lists, with an address, but me (in Approved, not someone approved).
     pub fn contacts_in(&self, group: ContactStatus) -> Result<usize> {
         let theirs = match group {
-            ContactStatus::Known => "c.approved AND NOT c.blocked AND NOT c.me",
+            ContactStatus::Known => "c.approved AND NOT c.blocked AND NOT c.me AND c.agent IS NULL",
             ContactStatus::New => "NOT c.approved AND NOT c.blocked AND NOT c.spam",
             ContactStatus::Spammer => "NOT c.approved AND NOT c.blocked AND c.spam",
             ContactStatus::Blocked => "c.blocked",
+            ContactStatus::Agent => "c.agent IS NOT NULL",
         };
         let count: i64 = self
             .connection
@@ -484,6 +487,7 @@ impl Store {
              LEFT JOIN contact_addresses a ON a.contact_id = c.id
              LEFT JOIN emails e ON e.from_address_id = a.id
              WHERE c.approved AND NOT c.news AND NOT c.blocked AND NOT c.me
+               AND c.agent IS NULL
              GROUP BY c.id
              ORDER BY count(e.id) DESC, c.id",
         )?;
@@ -579,7 +583,7 @@ impl Store {
     pub(super) fn give_faces(&self) -> Result<()> {
         let ids: Vec<ContactId> = self
             .connection
-            .prepare("SELECT id FROM contacts WHERE face_background IS NULL ORDER BY id")?
+            .prepare("SELECT id FROM contacts WHERE face_background IS NULL AND agent IS NULL ORDER BY id")?
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         if ids.is_empty() {

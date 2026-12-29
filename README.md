@@ -8,7 +8,7 @@
 
 </div>
 
-Wavelope is a mail app for the Mac, at home on the keyboard. One key archives a thread, puts it aside to get back to, or sends a newsletter's mail to a tab of its own. Mail from someone new is marked until you approve or block them, and nothing remote loads from it before that. The text of all your mail is on your Mac, so it opens at once, online or not.
+Wavelope is a mail app for the Mac, at home on the keyboard. One key archives a thread, puts it aside to get back to, or sends a newsletter's mail to a tab of its own. Mail from someone new is marked until you approve or block them, and nothing remote loads from it before that. The text of all your mail is on your Mac, so it opens at once, online or not. With Claude Code or Codex on the Mac, you can write or forward a message to them as to anyone else ("Do you think this is legit?"), and the answer comes into the thread.
 
 ![Wavelope's inbox with sample mail: a list of threads on paper sheets, unread ones with a folded blue corner, and drawers for the archive, Sort through and Get back to along the bottom](doc/sort-through.png)
 

@@ -4,6 +4,7 @@
 //! recipient is typed (`suggest`). No gpui: unit tested.
 
 use crate::address::{self, Address};
+use crate::agents::{self, AgentKind};
 use crate::query;
 use crate::store::{Contact, ContactId};
 
@@ -131,6 +132,8 @@ pub struct Suggestion {
     pub contact: ContactId,
     pub name: String,
     pub address: String,
+    /// It's an AI agent's.
+    pub agent: Option<AgentKind>,
 }
 
 impl Suggestion {
@@ -185,6 +188,7 @@ pub fn suggest(contacts: &[Contact], query: &str, taken: &[String]) -> Vec<Sugge
                 contact: contact.id,
                 name: contact.name.clone(),
                 address: address.clone(),
+                agent: contact.agent,
             })
         })
         .take(SUGGESTIONS)
@@ -208,6 +212,11 @@ pub fn clean_addresses(typed: &[String]) -> Result<Vec<String>, String> {
         }
         if !address::is_valid(&address) {
             return Err(format!("{address} isn't an e-mail address."));
+        }
+        if agents::is_agents(&address) {
+            return Err(format!(
+                "{address} is for AI agents on this Mac, which add themselves."
+            ));
         }
         addresses.push(address);
     }
@@ -235,6 +244,7 @@ mod tests {
             first_seen_at: None,
             has_picture: false,
             me: false,
+            agent: None,
         }
     }
 
@@ -352,6 +362,7 @@ mod tests {
             first_seen_at: None,
             has_picture: false,
             me: false,
+            agent: None,
         };
         assert!(matches(&jana, ""));
         assert!(matches(&jana, "novak"));
@@ -376,6 +387,7 @@ mod tests {
             first_seen_at: None,
             has_picture: false,
             me: false,
+            agent: None,
         };
         assert!(matches(&jana, "peter OR novak"));
         assert!(matches(&jana, "peter OR paul OR acme"));
@@ -407,6 +419,7 @@ mod tests {
             first_seen_at: None,
             has_picture: false,
             me: false,
+            agent: None,
         };
         let contacts = [
             person(1, "Adam Janík", &["adam@x.sk"], true, false),

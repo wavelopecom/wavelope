@@ -3,9 +3,9 @@
 //! to, Blocked, Spam and the Trash; Writings, whose drawers are Sent, Drafts and the Trash; News,
 //! whose drawers are its archive, the latest news (News itself), Read later, Blocked, Spam and the
 //! Trash; and Contacts, no mailbox's, whose drawers are its groups: the approved, the new senders,
-//! the blocked and the spammers (`ContactStatus::DRAWERS`). Blocked, Spam and the Trash are the
-//! same ones wherever they are, all their mail in them, and show under the tab they're opened from
-//! (`Tab::showing`).
+//! the blocked, the AI agents and the spammers (`ContactStatus::DRAWERS`). Blocked, Spam and the
+//! Trash are the same ones wherever they are, all their mail in them, and show under the tab
+//! they're opened from (`Tab::showing`).
 
 use crate::store::{ContactStatus, Mailbox};
 
@@ -36,9 +36,9 @@ impl Drawer {
 
     /// Its key: with ⇧, it opens it from a page of its section (`keys.rs`), and it's on it, in a
     /// keycap. Along the keyboard's left as the drawers are along the page: `a`, `s`, `d` the
-    /// first three of the Inbox's, News's and Contacts', Writings' `s` and `d`; Blocked `e`, Spam
-    /// `x` (Contacts' Spammers too) and the Trash `t`. Plain, the Inbox's move a message into
-    /// them, and News's a newsletter.
+    /// first three of the Inbox's, News's and Contacts', Writings' `s` and `d`; Contacts' Agents
+    /// `f`; Blocked `e`, Spam `x` (Contacts' Spammers too) and the Trash `t`. Plain, the Inbox's
+    /// move a message into them, and News's a newsletter.
     pub fn key(self) -> char {
         match self {
             Drawer::Mail(Mailbox::Archive | Mailbox::NewsArchive)
@@ -50,6 +50,7 @@ impl Drawer {
             Drawer::Mail(Mailbox::Blocked) => 'e',
             Drawer::Mail(Mailbox::Junk) | Drawer::Contacts(ContactStatus::Spammer) => 'x',
             Drawer::Mail(Mailbox::Trash) => 't',
+            Drawer::Contacts(ContactStatus::Agent) => 'f',
         }
     }
 
@@ -301,11 +302,13 @@ impl Mailbox {
 
 impl ContactStatus {
     /// Contacts' drawers, its groups: who's approved, who's written but isn't yet (nothing remote
-    /// of theirs loads), who's blocked, and the new senders whose mail was marked spam.
-    pub const DRAWERS: [ContactStatus; 4] = [
+    /// of theirs loads), who's blocked, the AI agents on this Mac, and the new senders whose mail
+    /// was marked spam.
+    pub const DRAWERS: [ContactStatus; 5] = [
         ContactStatus::Known,
         ContactStatus::New,
         ContactStatus::Blocked,
+        ContactStatus::Agent,
         ContactStatus::Spammer,
     ];
 
@@ -321,6 +324,7 @@ impl ContactStatus {
             ContactStatus::New => "New senders",
             ContactStatus::Blocked => "Blocked",
             ContactStatus::Spammer => "Spammers",
+            ContactStatus::Agent => "Agents",
         }
     }
 
@@ -331,6 +335,7 @@ impl ContactStatus {
             ContactStatus::New => "New senders",
             ContactStatus::Blocked => "Blocked Contacts",
             ContactStatus::Spammer => "Spammers",
+            ContactStatus::Agent => "Agents",
         }
     }
 
@@ -341,6 +346,7 @@ impl ContactStatus {
             ContactStatus::New => "new senders",
             ContactStatus::Blocked => "blocked senders",
             ContactStatus::Spammer => "spammers",
+            ContactStatus::Agent => "agents",
         }
     }
 
@@ -534,13 +540,16 @@ mod tests {
 
     #[test]
     fn contacts_drawers_are_its_groups_tab_going_through_them_around() {
-        use ContactStatus::{Blocked, Known, New, Spammer};
+        use ContactStatus::{Agent, Blocked, Known, New, Spammer};
         assert_eq!(
             Tab::Contacts.drawer_row(),
-            [Known, New, Blocked, Spammer].map(Drawer::Contacts)
+            [Known, New, Blocked, Agent, Spammer].map(Drawer::Contacts)
         );
         let names = ContactStatus::DRAWERS.map(ContactStatus::drawer_name);
-        assert_eq!(names, ["Approved", "New senders", "Blocked", "Spammers"]);
+        assert_eq!(
+            names,
+            ["Approved", "New senders", "Blocked", "Agents", "Spammers"]
+        );
         // Over the index, the approved and the blocked are contacts.
         let headings = ContactStatus::DRAWERS.map(ContactStatus::heading);
         assert_eq!(
@@ -549,12 +558,13 @@ mod tests {
                 "Approved Contacts",
                 "New senders",
                 "Blocked Contacts",
+                "Agents",
                 "Spammers"
             ]
         );
         // Spammers is as Spam's drawer: a shield, no name, no count.
         let named = Tab::Contacts.drawer_row().into_iter().map(Drawer::named);
-        assert_eq!(named.collect::<Vec<_>>(), [true, true, true, false]);
+        assert_eq!(named.collect::<Vec<_>>(), [true, true, true, true, false]);
         assert!(!Drawer::Contacts(Spammer).counted());
         assert_eq!(Drawer::Contacts(Spammer).tally(3), None);
         assert!(!Drawer::Mail(Mailbox::Junk).named() && !Drawer::Mail(Mailbox::Junk).counted());
@@ -565,7 +575,8 @@ mod tests {
         }
         assert_eq!(Known.step_drawer(true), New);
         assert_eq!(New.step_drawer(true), Blocked);
-        assert_eq!(Blocked.step_drawer(true), Spammer);
+        assert_eq!(Blocked.step_drawer(true), Agent);
+        assert_eq!(Agent.step_drawer(true), Spammer);
         assert_eq!(Spammer.step_drawer(true), Known);
         assert_eq!(Known.step_drawer(false), Spammer);
         // The others' row: their mailboxes.
@@ -590,7 +601,7 @@ mod tests {
         assert_eq!(keys(Tab::Inbox), "asdext");
         assert_eq!(keys(Tab::Writings), "sdt");
         assert_eq!(keys(Tab::News), "asdext");
-        assert_eq!(keys(Tab::Contacts), "asdx");
+        assert_eq!(keys(Tab::Contacts), "asdfx");
         // The Inbox's and News's first three are the keys that move mail into them.
         assert_eq!(Drawer::Mail(Mailbox::Later).key(), 'd');
         assert_eq!(Drawer::Mail(Mailbox::ReadLater).key(), 'd');

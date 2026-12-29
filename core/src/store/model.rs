@@ -10,6 +10,7 @@ use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRe
 
 use super::Mailbox;
 use crate::address::Address;
+use crate::agents::AgentKind;
 use crate::rich::TextFormat;
 use crate::spelling::Language;
 
@@ -331,6 +332,15 @@ pub struct Sender {
     pub contact_id: ContactId,
     /// It's mine: the address is one of Me's (`Contact::me`).
     pub me: bool,
+    /// It's an AI agent's (`Contact::agent`).
+    pub agent: Option<AgentKind>,
+}
+
+impl Sender {
+    /// Their mail can be approved, blocked, spam or news: not mine, nor an agent's.
+    pub fn sortable(&self) -> bool {
+        !self.me && self.agent.is_none()
+    }
 }
 
 id_type!(
@@ -373,19 +383,34 @@ pub struct Contact {
     /// Approved. Never a new sender, blocked, a spammer or in the news; their page is their card,
     /// with my signatures, and no mail.
     pub me: bool,
+    /// An AI agent on this Mac (`agents.rs`), in Agents: known, and nothing else. Not edited,
+    /// moved, merged or blocked, nor on the server.
+    pub agent: Option<AgentKind>,
 }
 
 /// What a contact is to me: known (approved), a new sender (not approved yet: nothing remote of
-/// theirs loads), blocked, or a spammer (a new sender whose mail was marked spam).
+/// theirs loads), blocked, or a spammer (a new sender whose mail was marked spam). Or an AI agent
+/// on this Mac.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ContactStatus {
     Known,
     New,
     Blocked,
     Spammer,
+    Agent,
 }
 
 impl Contact {
+    /// They can be edited, merged, and moved from a drawer to another: not an agent.
+    pub fn editable(&self) -> bool {
+        self.agent.is_none()
+    }
+
+    /// Their mail can be approved, blocked, spam or news: not mine, nor an agent's.
+    pub fn sortable(&self) -> bool {
+        !self.me && self.agent.is_none()
+    }
+
     /// The first of their addresses: their name without one, their language's, and mine, the one
     /// mail is sent from.
     pub fn first_address(&self) -> &str {
@@ -401,7 +426,9 @@ impl Contact {
     }
 
     pub fn status(&self) -> ContactStatus {
-        if self.blocked {
+        if self.agent.is_some() {
+            ContactStatus::Agent
+        } else if self.blocked {
             ContactStatus::Blocked
         } else if self.approved {
             ContactStatus::Known
@@ -576,6 +603,7 @@ pub struct DeletedDraft {
     pub(super) preview: Option<String>,
     pub(super) message_id: Option<String>,
     pub(super) references: String,
+    pub(super) forward_of: Option<EmailId>,
     pub(super) jmap_id: Option<JmapEmailId>,
     pub(super) server_mailboxes: Option<String>,
     pub(super) keywords: Option<String>,

@@ -52,6 +52,7 @@ mod files;
 
 use crate::LogErr;
 use crate::address::{self, Address};
+use crate::agents;
 use crate::avatars;
 use crate::confirm::{self, About, Back, Words};
 use crate::contacts::{self, Suggestion};
@@ -522,6 +523,8 @@ pub struct ComposeView {
     kind: ComposeKind,
     draft_id: Option<EmailId>,
     in_reply_to: Option<EmailId>,
+    /// The message it forwards.
+    forward_of: Option<EmailId>,
     /// What the database holds for the draft.
     saved: Option<Draft>,
     to: Entity<TextField>,
@@ -776,11 +779,19 @@ impl ComposeView {
         })
         .detach();
 
+        let forward_of = match kind {
+            ComposeKind::Forward(original) => Some(original),
+            ComposeKind::Draft(id) => (cx.store().forward_of(id))
+                .log_err("read what's forwarded")
+                .flatten(),
+            ComposeKind::New | ComposeKind::Reply(_) => None,
+        };
         let keyboard_before = input_source::current(window);
         let mut this = Self {
             kind,
             draft_id: start.draft_id,
             in_reply_to: draft.in_reply_to,
+            forward_of,
             saved: start.draft_id.map(|_| draft.clone()),
             to,
             cc,
@@ -1384,9 +1395,10 @@ impl ComposeView {
             let address = div()
                 .min_w_0()
                 .when(named, |address| address.text_color(faint))
-                .child(match named {
-                    true => format!("<{}>", item.address),
-                    false => item.address.to_string(),
+                .child(match (item.agent, named) {
+                    (Some(_), _) => agents::WHAT.to_string(),
+                    (None, true) => format!("<{}>", item.address),
+                    (None, false) => item.address.to_string(),
                 });
             div()
                 .id(("suggestion", index))
@@ -1412,7 +1424,13 @@ impl ComposeView {
                         div()
                             .flex_none()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(item.name.clone()),
+                            // On the accent's color, the text's own.
+                            .map(|name| match item.agent {
+                                Some(_) if !selected => {
+                                    name.child(agents::name(item.name.clone(), &theme))
+                                }
+                                _ => name.child(item.name.clone()),
+                            }),
                     )
                 })
                 .child(address)
@@ -1639,6 +1657,10 @@ impl ComposeView {
             .context("Couldn't save the draft")?;
         if self.draft_id != Some(id) {
             log::debug!("saved draft {id}");
+        }
+        // Which message it forwards, for an agent it's sent to (`Store::agent_question`).
+        if let Some(original) = self.forward_of.filter(|_| self.draft_id != Some(id)) {
+            (cx.store().set_forward_of(id, original)).log_err("keep what's forwarded");
         }
         self.draft_id = Some(id);
         self.saved = Some(draft);
@@ -2039,7 +2061,7 @@ impl ComposeView {
             .map(|(index, address)| {
                 let (kind, label, contact) = pills::label(address, &self.contacts);
                 let picture = contact
-                    .filter(|_| kind == pills::Kind::Contact)
+                    .filter(|_| matches!(kind, pills::Kind::Contact | pills::Kind::Agent))
                     .and_then(|contact| avatars::of(contact, cx));
                 let look = pills::Look {
                     kind,

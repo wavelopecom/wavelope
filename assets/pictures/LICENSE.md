@@ -1,0 +1,1 @@
+`claude.svg` has its mark from Simple Icons (https://simpleicons.org), CC0 1.0, and `codex.svg` from LobeHub's icons (https://github.com/lobehub/lobe-icons), MIT License, Copyright (c) 2023 LobeHub. Claude is a trademark of Anthropic, and Codex of OpenAI: the marks only say which agent is which.

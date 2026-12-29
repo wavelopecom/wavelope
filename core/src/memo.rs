@@ -11,6 +11,7 @@
 //! nobody, unsent, has none.
 
 use crate::address::{self, Address};
+use crate::agents::AgentKind;
 use crate::rich::Forward;
 use crate::store::{ContactId, Email, Store};
 
@@ -25,16 +26,19 @@ pub struct Person {
     pub me: bool,
     /// Their contact is blocked.
     pub blocked: bool,
+    /// An AI agent.
+    pub agent: Option<AgentKind>,
 }
 
 /// What the store knows of an address: its contact, their name, whether they're blocked, and
-/// whether it's one of mine (`Contact::me`).
+/// whether it's one of mine (`Contact::me`), or an AI agent's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Known {
     pub contact: ContactId,
     pub name: String,
     pub blocked: bool,
     pub me: bool,
+    pub agent: Option<AgentKind>,
 }
 
 /// Where replies go, when it isn't the sender.
@@ -75,6 +79,7 @@ fn person(address: Address, me: Option<&str>, contact: &impl Fn(&str) -> Option<
         name,
         me,
         blocked: !me && found.as_ref().is_some_and(|known| known.blocked),
+        agent: found.as_ref().and_then(|known| known.agent),
         contact: found.map(|known| known.contact),
         address: address.email,
     }
@@ -139,6 +144,7 @@ impl Memo {
                 contact: contact(me).map(|known| known.contact),
                 me: true,
                 blocked: false,
+                agent: None,
             }],
             (false, _) => Vec::new(),
         };
@@ -271,6 +277,7 @@ fn known(address: &str, store: &Store) -> Option<Known> {
         name: sender.name,
         blocked: sender.blocked,
         me: sender.me,
+        agent: sender.agent,
     })
 }
 
@@ -340,18 +347,21 @@ mod tests {
                 name: "Me".into(),
                 blocked: false,
                 me: true,
+                agent: None,
             }),
             "jana.novakova@zoznam.sk" => Some(Known {
                 contact: ContactId(7),
                 name: "Jana N.".into(),
                 blocked: false,
                 me: false,
+                agent: None,
             }),
             "kevin@growthloop-mail.com" => Some(Known {
                 contact: ContactId(17),
                 name: "Kevin".into(),
                 blocked: true,
                 me: false,
+                agent: None,
             }),
             _ => None,
         })

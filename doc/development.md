@@ -13,6 +13,7 @@ cargo run -- --db /tmp/mail.db --mail FILE.json  # a new one with a JSON file's 
 cargo run -- --db /tmp/mail.db --preview       # a new one, with the preview's threads and pictures
 cargo run -- --db /tmp/mail.db --my-picture FILE --my-signatures FILE.json  # a new one, with mine
 cargo run -- --db /tmp/mail.db --server URL --user NAME  # a new one, syncing with a JMAP account
+cargo run -- --db /tmp/mail.db --agents DIR    # looks for claude and codex in that folder alone
 WAVELOPE_DEBUG=1 cargo run -- --db /tmp/mail.db  # logs what it does to stderr, as the tests read it
 
 script/preview                    # build Wavelope.app and open it on a fresh scratch database
@@ -64,6 +65,7 @@ Paths are under `core/src/`.
 | `store/cache.rs` | downloaded attachments |
 | `store/contacts.rs`, `store/merge.rs`, `store/held.rs` | contacts, merging them, messages held out of a thread |
 | `store/dots.rs` | which dots beside the toolbar's tabs and on Spam's drawer are on, and the latest news and spam seen |
+| `agents.rs`, `store/agents.rs` | the AI agents: found, asked without their tools; what they're asked and told, and their answers as mail |
 | `store/settings.rs` | signatures, language rules, words, settings |
 | `store/sync.rs`, `store/records.rs`, `store/cards.rs` | the sync's side of the database, the records, the address book |
 | `sync.rs`, `sync/push.rs` | the sync: changes followed, status; the server's push stream |
@@ -128,6 +130,7 @@ Paths are under `src/`.
 | `email_view/texts.rs` | a message's text, its forwards and its images |
 | `email_view/files.rs` | a message's attachments: their rows, opening and saving them |
 | `email_view/reading.rs` | marking as read, and the pill that counts down |
+| `email_view/waiting.rs` | under a message sent to an AI agent, that it's waited for, or why it didn't answer |
 | `email_view/scrolling.rs` | the column gliding from message to message |
 | `email_view/subject.rs` | the subject going up into the toolbar as the page scrolls |
 | `email_view/sender_line.rs` | under the subject, that the sender's new or blocked, or that it's spam, and the buttons |
@@ -155,7 +158,8 @@ Paths are under `src/`.
 | `contact_list.rs` | the contacts' index |
 | `contact_card.rs`, `hover_card.rs` | a contact's card, on their page and over any page |
 | `contact_editor.rs` | editing and adding a contact |
-| `avatars.rs`, `feather.rs` | pictures as drawn, soft edges |
+| `agents.rs` | the AI agents looked for and asked in the background, and their names' colors |
+| `avatars.rs`, `feather.rs` | pictures as drawn (the spammers' and agents' are in `assets/pictures/`), soft edges |
 | `confirm.rs`, `confirm/bubble.rs`, `confirm/choices.rs` | questions, where their bubble goes, and what's picked in one |
 | `picture_crop.rs` | cropping a contact's picture |
 | `settings_page.rs`, `settings_page/account.rs`, `secret_field.rs` | Settings, its Account, and the token's field |

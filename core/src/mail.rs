@@ -12,6 +12,7 @@ use chrono::{DateTime, Utc};
 
 use crate::LogErr as _;
 use crate::address::Address;
+use crate::agents;
 use crate::store::{
     Contact, ContactEdit, ContactId, ContactStatus, DeletedDraft, Email, EmailId, HeldOut, Mailbox,
     MergePick, Moved, Purge, PutBack, Refiled, Role, Sender, Store, TRASH_DAYS, ThreadId,
@@ -513,7 +514,7 @@ impl Actions {
 /// switch goes back. Not for someone blocked (their mail goes to Blocked). Whether anything
 /// changed.
 pub fn set_contact_news(store: &Store, contact: &Contact, news: bool) -> Result<bool> {
-    if contact.news == news || contact.blocked || contact.me {
+    if contact.news == news || contact.blocked || !contact.sortable() {
         return Ok(false);
     }
     store.in_transaction(|store| {
@@ -886,7 +887,8 @@ fn their_sender(store: &Store, email: &Email) -> Result<Option<Sender>> {
         .thread(email.id)?
         .into_iter()
         .rev()
-        .find(|other| !other.is_outgoing());
+        // Not an agent's answer among them.
+        .find(|other| !other.is_outgoing() && !agents::is_agents(&other.from.email));
     match theirs {
         Some(theirs) => store.sender_of(theirs.id),
         None => Ok(None),
@@ -913,7 +915,7 @@ impl From<(ThreadId, ThreadState)> for Revert {
 /// (sent, or a draft, in the Trash too), for mail from an address of mine (I'm never blocked, a
 /// spammer or in the news), nor for mail without an address.
 fn sender_of(store: &Store, email: &Email) -> Result<Option<Sender>> {
-    Ok(store.sender_of(email.id)?.filter(|sender| !sender.me))
+    Ok(store.sender_of(email.id)?.filter(Sender::sortable))
 }
 
 /// The thread to the inbox (`file_thread`); a newsletter in News's drawers (or in the Trash from
@@ -1405,8 +1407,8 @@ pub fn move_contact(
     let Some(contact) = store.contact(id)? else {
         return Ok(None);
     };
-    // Me, nowhere but Approved.
-    if contact.status() == to || contact.me {
+    // Me, nowhere but Approved; an agent, but Agents.
+    if contact.status() == to || !contact.sortable() {
         return Ok(None);
     }
     let mut revert = vec![Revert::Sender {
@@ -1418,7 +1420,7 @@ pub fn move_contact(
     }];
     match to {
         // No key moves a contact there: their mail marked spam does.
-        ContactStatus::Spammer => return Ok(None),
+        ContactStatus::Spammer | ContactStatus::Agent => return Ok(None),
         ContactStatus::Known | ContactStatus::New if contact.blocked => {
             unblock_contact(store, id, &mut revert)?;
             if to == ContactStatus::Known {

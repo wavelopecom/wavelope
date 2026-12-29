@@ -81,8 +81,8 @@ use crate::original;
 use crate::quote_button;
 use crate::shake;
 use crate::store::{
-    Attachment, Email, EmailId, Mailbox, RemoteContent, Sender, Store, StoreContext as _, ThreadId,
-    Unsent,
+    AgentQuestion, Attachment, Email, EmailId, Mailbox, RemoteContent, Sender, Store,
+    StoreContext as _, ThreadId, Unsent,
 };
 use crate::text_field::TextField;
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
@@ -97,6 +97,7 @@ mod scrolling;
 mod sender_line;
 mod subject;
 mod texts;
+mod waiting;
 
 use reading::{Fading, PILL_FADE, PILL_HEIGHT, Reading};
 use scrolling::{Destination, JustSent, ToReply};
@@ -356,6 +357,10 @@ pub struct EmailView {
     landing: Option<Landing>,
     reading: Option<Reading>,
     fading: Option<Fading>,
+    /// What the AI agents haven't answered in the thread (`waiting.rs`).
+    questions: Vec<AgentQuestion>,
+    /// The page is drawn again as another second of the wait has gone by.
+    counting: bool,
     /// A reply being written, at the bottom of the thread.
     reply: Option<Entity<ComposeView>>,
     /// In the main window, the inbox's drawers are over the bottom of the page (but while a
@@ -479,6 +484,7 @@ impl EmailView {
         let subject = cx.new(|cx| TextField::read_only("", cx).centered());
         let settling = if messages.len() > 1 { SETTLE_FRAMES } else { 0 };
         let written_in = written_in(thread, cx);
+        let questions = waiting::questions(thread, cx);
         Some(cx.new(|cx| {
             let mut this = Self {
                 opened: id,
@@ -494,6 +500,8 @@ impl EmailView {
                 landing: None,
                 reading: None,
                 fading: None,
+                questions,
+                counting: false,
                 reply: None,
                 under_drawers: false,
                 just_sent: None,
@@ -643,6 +651,7 @@ impl EmailView {
             })
             .collect();
         self.written_in = written_in(self.thread, cx);
+        self.questions = waiting::questions(self.thread, cx);
         // Gone (held out of the thread), the one after it, or the last.
         let after = self.current.min(self.messages.len() - 1);
         self.current = self
@@ -1189,7 +1198,8 @@ impl EmailView {
                     .children(heading)
                     .children(sender_line)
                     .children(self.render_doubt(index, theme, cx))
-                    .child(sheet),
+                    .child(sheet)
+                    .children(self.render_waiting(index, theme, cx)),
             )
             .into_any_element()
     }
@@ -1382,6 +1392,7 @@ impl Render for EmailView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx).clone();
         let layout = Layout::for_window(window);
+        self.count_seconds(cx);
         // A quote's button turning.
         if (self.messages.iter())
             .any(|message| quote_button::turn(message.quote_shown, message.quote_turned, cx).1)

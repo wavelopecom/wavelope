@@ -16,6 +16,7 @@ use crate::dmarc::{self, Dmarc, Word};
 use crate::query::{self, Query};
 use crate::rich;
 
+mod agents;
 mod attaching;
 mod cache;
 pub use cache::file_name;
@@ -36,6 +37,7 @@ mod sync;
 #[cfg(test)]
 mod tests;
 
+pub use agents::AgentQuestion;
 pub use dots::SEEN_AFTER;
 pub use mailbox::Mailbox;
 pub use merge::{MergeChoice, MergeField, MergeOption, MergePick, Merging};
@@ -380,8 +382,12 @@ impl Store {
             Mailbox::Drafts => Role::Draft,
             _ => Role::Received,
         };
-        // Mine (sent, a draft) has no sender to approve, nor has mail without an address.
-        let sender = if role == Role::Received && crate::address::is_valid(email.from.email.trim())
+        // Mine (sent, a draft) has no sender to approve, nor has mail without an address. Nor mail
+        // that says it's from an agent: theirs is only written here (`agent_answered`).
+        let from = email.from.email.trim();
+        let sender = if role == Role::Received
+            && crate::address::is_valid(from)
+            && !crate::agents::is_agents(from)
         {
             Some(self.upsert_sender(&email.from, email.received_at)?)
         } else {
@@ -942,7 +948,8 @@ impl Store {
     /// Whether `email`'s remote content may load: only for my own mail, or a sender who's
     /// approved and not blocked, out of Spam. Anything else blocks it: a new sender, no sender at
     /// all, anything in Spam (spam goes before who sent it: a known sender's name on it may be
-    /// a lie), an error reading it. Anyone can write their address, or mine, on theirs: mail that
+    /// a lie), an AI agent (what it read may have it write a picture's address that carries mail
+    /// away), an error reading it. Anyone can write their address, or mine, on theirs: mail that
     /// may not be from who it says (`doubt`) loads nothing until I say so (`load_remote`).
     pub fn remote_content(&self, email: &Email) -> RemoteContent {
         match self.trust(email) {
@@ -977,7 +984,7 @@ impl Store {
             .prepare_cached(
                 "SELECT e.role IN ('sent', 'draft') AS mine,
                     coalesce(e.role = 'received' AND t.mailbox IS NOT 'junk'
-                             AND c.approved AND NOT c.blocked, 0) AS trusted,
+                             AND c.approved AND NOT c.blocked AND c.agent IS NULL, 0) AS trusted,
                     coalesce(c.me, 0) AS me, e.headers, e.jmap_id IS NOT NULL AS on_server,
                     e.load_remote,
                     (SELECT value FROM sync_state WHERE key = 'server') AS server

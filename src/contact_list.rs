@@ -33,6 +33,7 @@ use gpui::{
 };
 
 use crate::LogErr;
+use crate::agents;
 use crate::confirm::{self, About};
 use crate::contacts;
 use crate::debug_log as log;
@@ -498,6 +499,13 @@ impl ContactList {
             ids.remove(at);
             ids.insert(0, dot);
         }
+        // An agent is itself, and nobody else.
+        let agent = (self.contacts.iter())
+            .find(|contact| contact.agent.is_some() && ids.contains(&contact.id));
+        if let Some(agent) = agent {
+            log(format_args!("refused merging contact {}", agent.id));
+            return;
+        }
         match ids[..] {
             [] => {}
             [id] => log(format_args!("nothing to merge contact {id} with")),
@@ -937,7 +945,10 @@ impl ContactList {
             .line_height(px(NAME_LINE_HEIGHT))
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(theme.text)
-            .child(SharedString::from(contact.shown_name().to_string()));
+            .map(|name| match contact.agent {
+                Some(_) => name.child(agents::name(contact.shown_name().to_string(), theme)),
+                None => name.child(SharedString::from(contact.shown_name().to_string())),
+            });
         let address = card_addresses(contact).map(|addresses| {
             div()
                 .truncate()
@@ -978,8 +989,12 @@ impl ContactList {
 }
 
 /// The line under a contact's name on their card: all their addresses, in their order, by
-/// commas. Without a name, the first is their name, so the others (none: no line).
+/// commas; an agent's, what it is. Without a name, the first is their name, so the others (none:
+/// no line).
 fn card_addresses(contact: &Contact) -> Option<String> {
+    if contact.agent.is_some() {
+        return Some(agents::WHAT.into());
+    }
     let skip = usize::from(contact.name.trim().is_empty());
     let addresses = contact.addresses.get(skip..).unwrap_or_default();
     (!addresses.is_empty()).then(|| addresses.join(", "))
@@ -1005,7 +1020,7 @@ fn status_badges(contact: &Contact, searching: bool, theme: &Theme) -> Vec<gpui:
             theme.danger_background,
             1.,
         )),
-        ContactStatus::Known => {}
+        ContactStatus::Known | ContactStatus::Agent => {}
     }
     if contact.news && !contact.blocked {
         badges.push(ui::badge("News", theme.news_text, theme.news, 1.));
@@ -1039,6 +1054,7 @@ fn empty_words(group: ContactStatus) -> &'static str {
         ContactStatus::New => "No new senders.",
         ContactStatus::Blocked => "No one blocked.",
         ContactStatus::Spammer => "No spammers.",
+        ContactStatus::Agent => "No Claude Code or Codex on this Mac.",
     }
 }
 
@@ -1194,6 +1210,7 @@ mod tests {
             first_seen_at: None,
             has_picture: false,
             me: false,
+            agent: None,
         }
     }
 
@@ -1268,6 +1285,7 @@ mod tests {
         // Approved with only me in it: the drawing under my card, allowing for me.
         let me = Contact {
             me: true,
+            agent: None,
             ..contact(9, "Me")
         };
         let only_me = super::rows(std::slice::from_ref(&me), "", known);

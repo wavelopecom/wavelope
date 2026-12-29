@@ -104,7 +104,8 @@ impl Root {
             }
             _ => None,
         };
-        let Some(contact) = contact else {
+        // An agent is as it was found.
+        let Some(contact) = contact.filter(Contact::editable) else {
             return;
         };
         self.open_editor(Some(contact), None, window, cx);
@@ -120,7 +121,8 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         let contact = cx.store().contact(id);
-        let Some(contact) = contact.log_err("read a contact").flatten() else {
+        let contact = contact.log_err("read a contact").flatten();
+        let Some(contact) = contact.filter(Contact::editable) else {
             return;
         };
         if !save_before_leaving(Some(window), cx) {

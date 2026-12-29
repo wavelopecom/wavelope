@@ -399,17 +399,17 @@ impl Store {
         };
         Ok(MailHere {
             messages: count("SELECT count(*) FROM emails")?,
-            contacts: count("SELECT count(*) FROM contacts WHERE NOT me")?,
+            contacts: count("SELECT count(*) FROM contacts WHERE NOT me AND agent IS NULL")?,
             pending: self.pending_count()?,
         })
     }
 
     /// Makes this database sync with `account` in place of its mail, whatever it had: the sample
     /// mail, a file's, or another account's. The messages, their threads and attachments, the
-    /// contacts but me (my addresses stay mine), the changes not sent yet, how far the last
-    /// account's sync had got and which of its server's mailboxes were ours all go. My card, my
-    /// signatures, the language rules, the spellchecker's words and the settings stay, their
-    /// records never written (`records.rs`): the account's own, if it has them, are taken. No id
+    /// contacts but me (my addresses stay mine) and the AI agents, the changes not sent yet, how
+    /// far the last account's sync had got and which of its server's mailboxes were ours all go. My
+    /// card, my signatures, the language rules, the spellchecker's words and the settings stay,
+    /// their records never written (`records.rs`): the account's own, if it has them, are taken. No id
     /// is given again (AUTOINCREMENT). The sync writes too: stop it first (`sync::stop`).
     pub fn replace_account(&self, account: &SyncAccount) -> Result<()> {
         self.in_transaction(|store| {
@@ -420,8 +420,9 @@ impl Store {
                  DELETE FROM threads;
                  DELETE FROM mock_blobs;
                  DELETE FROM contact_addresses
-                 WHERE contact_id NOT IN (SELECT id FROM contacts WHERE me);
-                 DELETE FROM contacts WHERE NOT me;
+                 WHERE contact_id NOT IN (SELECT id FROM contacts
+                                          WHERE me OR agent IS NOT NULL);
+                 DELETE FROM contacts WHERE NOT me AND agent IS NULL;
                  DELETE FROM sync_state;
                  DELETE FROM cards;
                  UPDATE mailboxes SET jmap_id = NULL;

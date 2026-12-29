@@ -48,8 +48,8 @@ const SECTIONS: &[Section] = &[
                 "In News: open its archive, latest news, Read later",
             ),
             (
-                &["⇧A", "⇧S", "⇧D", "⇧X"],
-                "In Contacts: open Approved, New senders, Blocked, Spammers",
+                &["⇧A", "⇧S", "⇧D", "⇧F", "⇧X"],
+                "In Contacts: open Approved, New senders, Blocked, Agents, Spammers",
             ),
             (
                 &["Q"],

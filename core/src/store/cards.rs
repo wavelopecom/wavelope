@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use super::records::digest;
 use super::{ContactEdit, ContactId, PictureEdit, Store};
 use crate::address;
+use crate::agents;
 
 /// The uid of Wavelope's group of those in the news: the same for every Mac and account, so the
 /// rule that names it is the same everywhere, and a Mac new to the account finds the group
@@ -240,7 +241,7 @@ impl Store {
             // One that's no address (`jana@`) is passed over, not what else the card says.
             let emails: Vec<String> = (card.emails.iter())
                 .map(|email| email.trim().to_lowercase())
-                .filter(|email| address::is_valid(email))
+                .filter(|email| address::is_valid(email) && !agents::is_agents(email))
                 .collect();
             let made_here = match card.group {
                 true => None,
@@ -573,6 +574,8 @@ impl Store {
         }
         let wanted: Vec<_> = (self.contacts()?.into_iter())
             .filter(|contact| (contact.approved || contact.me) && !contact.blocked)
+            // An agent is this Mac's.
+            .filter(|contact| contact.agent.is_none())
             .filter(|contact| !contact.addresses.is_empty())
             .collect();
         let mut members = BTreeSet::new();

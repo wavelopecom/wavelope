@@ -8,7 +8,7 @@ use super::{
     Attachment, Change, DeletedDraft, Draft, EmailId, Mailbox, Role, Store, ThreadId, ThreadState,
     preview, settings::with_signature, timestamp,
 };
-use crate::{address, rich::Rich};
+use crate::{address, agents, rich::Rich};
 
 impl Store {
     /// Saves a draft, new (`id` is `None`) or again. Returns its id: another than `id` if that's
@@ -134,7 +134,7 @@ impl Store {
             let pending = store.queued_changes(id)?;
             let gone = store.connection.query_row(
                 "SELECT html, preview, message_id, references_header, jmap_id,
-                        server_mailboxes, keywords FROM emails WHERE id = ?1",
+                        server_mailboxes, keywords, forward_of FROM emails WHERE id = ?1",
                 [id],
                 |row| {
                     Ok(DeletedDraft {
@@ -143,6 +143,7 @@ impl Store {
                         preview: row.get("preview")?,
                         message_id: row.get("message_id")?,
                         references: row.get("references_header")?,
+                        forward_of: row.get("forward_of")?,
                         jmap_id: row.get("jmap_id")?,
                         server_mailboxes: row.get("server_mailboxes")?,
                         keywords: row.get("keywords")?,
@@ -216,6 +217,9 @@ impl Store {
                     gone.keywords.as_ref().filter(|_| withdrawn),
                 ],
             )?;
+            if let Some(original) = gone.forward_of {
+                store.set_forward_of(email.id, original)?;
+            }
             for attachment in &email.attachments {
                 store.connection.execute(
                     "INSERT INTO attachments (id, email_id, name, mime_type, size, blob_id, path, content_id)
@@ -242,7 +246,8 @@ impl Store {
     /// Message-ID of its own (so the sync can tell whether the server has it already, after a
     /// send that timed out), and a reply the References of what it answers. One to anyone
     /// blocked is refused (`blocked_recipients`), and stays a draft. (Phase 6 submits it over
-    /// JMAP.)
+    /// JMAP.) An AI agent it's to is asked it (`agent_questions`); to none but agents, it isn't
+    /// sent to the server at all.
     pub fn send_draft(&self, id: EmailId, signature: &str, at: DateTime<Utc>) -> Result<()> {
         self.in_transaction(|store| {
             let Some(email) = store.email(id)? else {
@@ -323,7 +328,19 @@ impl Store {
                     references
                 ],
             )?;
-            store.record_change(id, Change::Send)?;
+            // An agent answers here. No server has anything to do with one: with nobody else to
+            // get it, the message stays here, and the server's copy of the draft goes.
+            let recipients = lists.iter().flat_map(|list| address::parse_list(list));
+            if (recipients.into_iter()).all(|it| agents::is_agents(&it.email)) {
+                store.discard_edits(id)?;
+                if let Some(copy) = store.server_copy(id)?.and_then(|copy| copy.jmap_id) {
+                    store.forget_server_copy(id)?;
+                    store.retire_draft(id, &copy)?;
+                }
+            } else {
+                store.record_change(id, Change::Send)?;
+            }
+            store.ask_agents(id, &agents::among(&lists))?;
             if let Some(original) = email.in_reply_to {
                 store.join_thread_of(id, original)?;
             }
@@ -388,7 +405,7 @@ impl Store {
     }
 
     /// The References of a reply to `original` (RFC 5322): its References, then its Message-ID.
-    fn references_after(&self, original: EmailId) -> Result<String> {
+    pub(super) fn references_after(&self, original: EmailId) -> Result<String> {
         let found: Option<(Option<String>, String)> = self
             .connection
             .query_row(

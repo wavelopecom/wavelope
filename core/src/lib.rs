@@ -10,6 +10,7 @@
 
 pub mod account;
 pub mod address;
+pub mod agents;
 pub mod app_log;
 pub mod color;
 pub mod config;

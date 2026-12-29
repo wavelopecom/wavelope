@@ -5,6 +5,7 @@
 //! for trying the app and for its tests, and starts with sample mail.
 
 mod account;
+mod agents;
 mod attachments;
 mod avatars;
 mod color;
@@ -112,6 +113,8 @@ struct Args {
     /// as with `server` and `user`; one with mail or another account is left as it is (Settings
     /// says so).
     env_account: Option<store::SyncAccount>,
+    /// Look for the AI agents' apps in this folder alone (`agents.rs`): the tests'.
+    agents: Option<PathBuf>,
     /// Something done to the database from the command line instead of opening the app on it
     /// (`recovery.rs`).
     command: Option<Command>,
@@ -150,6 +153,7 @@ impl Args {
             server: None,
             user: None,
             env_account: None,
+            agents: None,
             command: None,
             into: None,
         }
@@ -187,6 +191,7 @@ impl Args {
                 Some("--my-signatures") => options.my_signatures = Some(path()?),
                 Some("--server") => options.server = Some(path()?.to_string_lossy().into()),
                 Some("--user") => options.user = Some(path()?.to_string_lossy().into()),
+                Some("--agents") => options.agents = Some(path()?),
                 Some("--into") => options.into = Some(path()?),
                 Some("--import") => {
                     anyhow::ensure!(options.command.is_none(), "one of --import and the others");
@@ -487,7 +492,7 @@ fn main() {
         std::process::exit(ui_tests::run(std::env::args().skip(2).collect()));
     }
     let overrides = account::Overrides::from_env();
-    let (store, archiving, vacuum, config) = Args::parse(std::env::args_os().skip(1))
+    let (store, archiving, vacuum, config, agents_in) = Args::parse(std::env::args_os().skip(1))
         .and_then(|args| args.only_installed_opens_mine(installed()))
         .and_then(|mut args| {
             app_log::start(&app_log::path_for(&args.database));
@@ -537,7 +542,7 @@ fn main() {
                 }
                 file
             });
-            Ok((store, archiving, vacuum, config))
+            Ok((store, archiving, vacuum, config, args.agents))
         })
         .unwrap_or_else(|error| {
             eprintln!("Wavelope can't start: {error:#}");
@@ -617,6 +622,9 @@ fn main() {
         ]);
 
         Spelling::load_in_background(cx);
+        if let Some(folder) = agents_in {
+            agents::look_only_in(folder, cx);
+        }
         launch(vacuum, main_window_now(cx), cx);
         cx.activate(true);
     });
@@ -636,7 +644,7 @@ fn launch(vacuum: Option<recovery::Due>, options: WindowOptions, cx: &mut App) -
 
 /// What runs on once the database is the app's: the account my file names taken up (or the
 /// database's written there, `config::on_start`), what's left in `Attachments/` that no message
-/// names cleared, the sync, and the Trash's purge.
+/// names cleared, the sync, the Trash's purge, and the AI agents looked for.
 pub fn started(cx: &mut App) {
     if let Some(file) = config::file(cx) {
         let done = config::on_start(file, cx.store());
@@ -654,6 +662,7 @@ pub fn started(cx: &mut App) {
         sync::start(path, cx);
     }
     mail::purge_hourly(cx);
+    agents::start(cx);
 }
 
 /// What the app sets up before its first window, the off-screen tests too (`ui_tests.rs`): the
@@ -827,6 +836,7 @@ mod startup_tests {
             vec!["--db", ""],
             vec!["--my-picture"],
             vec!["--my-signatures"],
+            vec!["--agents"],
             vec!["--server", "http://127.0.0.1:18080"],
             vec!["--user", "me@example.com"],
             vec!["--server", "--user", "me@example.com"],

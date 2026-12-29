@@ -16,6 +16,7 @@ use super::{
 };
 use crate::LogErr as _;
 use crate::address;
+use crate::agents;
 use crate::headers;
 use crate::jmap::{self, Client};
 use crate::store::{Change, EmailId, JmapEmailId, Mailbox, Origin, Outgoing, Pending, Role};
@@ -32,12 +33,13 @@ fn retry_after(attempts: u32) -> chrono::Duration {
     chrono::Duration::seconds(seconds.min(60 * 60))
 }
 
-/// A list of addresses as JMAP has them.
+/// A list of addresses as JMAP has them, but an AI agent's: that's nobody's outside this Mac.
 fn addresses(list: &str) -> Value {
     Value::Array(
         address::parse_list(list)
             .into_iter()
             .filter(|address| address::is_valid(address.email.trim()))
+            .filter(|address| !agents::is_agents(&address.email))
             .map(|address| json!({"name": address.name.trim(), "email": address.email.trim()}))
             .collect(),
     )
@@ -1006,4 +1008,19 @@ pub(super) fn body_structure(
                       "subParts": std::iter::once(body).chain(files).collect::<Vec<_>>()});
     }
     Some(body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_goes_out_without_the_agents_it_s_to() {
+        let named = addresses("Jana <jana@example.com>, Claude <claude@agents.invalid>");
+        assert_eq!(
+            named,
+            json!([{"name": "Jana", "email": "jana@example.com"}])
+        );
+        assert_eq!(addresses("CODEX@Agents.Invalid"), json!([]));
+    }
 }

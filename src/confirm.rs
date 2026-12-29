@@ -1252,6 +1252,7 @@ mod tests {
             first_seen_at: None,
             has_picture: false,
             me: false,
+            agent: None,
         };
         let other = |id, addresses: &[&str]| Contact {
             id: ContactId(id),

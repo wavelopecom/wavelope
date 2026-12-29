@@ -125,6 +125,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("who's blocked", loaded)?;
     let selected = ui.log_since(&format!("selected contact {kevin}"));
     ui.check("Kevin, the only one", selected)?;
+    ui.key_logs("tab", "Tab: Agents", "showed drawer agents")?;
     ui.key_logs("tab", "Tab: Spammers", "showed drawer spammers")?;
     let loaded = ui.log_since(&in_group(ui, "spammers"));
     ui.check("new senders whose mail came in as spam", loaded)?;
@@ -164,6 +165,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "⇧Tab: back to Spammers",
         "showed drawer spammers",
     )?;
+    ui.key_logs("shift-tab", "⇧Tab: Agents", "showed drawer agents")?;
     ui.key_logs(
         "shift-tab",
         "⇧Tab: Blocked",
@@ -177,9 +179,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     let selected = ui.log_since(&format!("selected contact {first}"));
     ui.check("its first selected", selected)?;
 
-    ui.step("⇧A, ⇧S, ⇧D and ⇧X open its drawers on its pages, as their keycaps say; not elsewhere");
+    ui.step(
+        "⇧A, ⇧S, ⇧D, ⇧F and ⇧X open its drawers on its pages, as their keycaps say; not elsewhere",
+    );
     ui.key_logs("shift-s", "⇧S: New senders", "showed drawer new senders")?;
     ui.key_logs("shift-d", "⇧D: Blocked", "showed drawer blocked senders")?;
+    ui.key_logs("shift-f", "⇧F: Agents", "showed drawer agents")?;
     ui.key_logs("shift-x", "⇧X: Spammers", "showed drawer spammers")?;
     ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
     ui.log_mark();

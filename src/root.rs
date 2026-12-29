@@ -1965,7 +1965,7 @@ impl Render for Root {
             .on_action(
                 cx.listener(|this, _: &ShowContacts, window, cx| this.show_contacts(window, cx)),
             )
-            // ⇧A, ⇧S, ⇧D, ⇧X on Contacts' pages: its drawers (`keys::drawer_bindings`).
+            // ⇧A, ⇧S, ⇧D, ⇧F, ⇧X on Contacts' pages: its drawers (`keys::drawer_bindings`).
             .on_action(cx.listener(|this, _: &ShowApproved, window, cx| {
                 this.show_contact_group(ContactStatus::Known, window, cx)
             }))
@@ -1977,6 +1977,9 @@ impl Render for Root {
             }))
             .on_action(cx.listener(|this, _: &ShowSpammers, window, cx| {
                 this.show_contact_group(ContactStatus::Spammer, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowAgents, window, cx| {
+                this.show_contact_group(ContactStatus::Agent, window, cx)
             }))
             .on_action(
                 cx.listener(|this, _: &EditContact, window, cx| this.edit_contact(window, cx)),

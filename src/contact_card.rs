@@ -214,6 +214,12 @@ fn status(contact: &Contact, theme: &Theme) -> (&'static str, &'static str, &'st
             "Their mail goes to Spam, and nothing remote loads from it.",
             theme.danger,
         ),
+        ContactStatus::Agent => (
+            "icons/square-pen.svg",
+            "Agent",
+            "Reads the thread you write to it in, and answers there.",
+            theme.accent,
+        ),
     }
 }
 
@@ -546,12 +552,13 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
         .bg(theme.contact_card)
         .child(who(card, theme, cx))
         .child(rule);
-    if hovering && contact.me {
-        // Mine: no switch, my mail goes nowhere.
+    if hovering && !contact.sortable() {
+        // Mine: no switch, my mail goes nowhere. Nor an agent's, which isn't edited either.
+        let edit = contact.editable().then(|| hover_edit(card, theme));
         return sheet
             .w(px(HOVER_WIDTH))
             .shadow(theme::sheet_shadow(theme))
-            .child(div().flex().justify_end().child(hover_edit(card, theme)))
+            .child(div().flex().justify_end().children(edit))
             .into_any_element();
     }
     if hovering {
@@ -585,6 +592,14 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
             .child("Signatures, under each message in its language")
             .into_any_element();
         (heading, Some(render_signatures(&card.signatures, theme)))
+    } else if contact.agent.is_some() {
+        let heading = div()
+            .flex_none()
+            .text_size(ui_px(15.))
+            .text_color(theme.secondary_text)
+            .child("Runs on this Mac, without its tools. What you send it goes to its own service.")
+            .into_any_element();
+        (heading, None)
     } else {
         let heading = div()
             .flex()
@@ -784,7 +799,11 @@ fn buttons(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
         .relative()
         .on_click(|_: &ClickEvent, window, cx| window.dispatch_action(Box::new(EditContact), cx))
         .child(layout::logged("edit contact button"));
-    let row = div().flex().gap(px(8.)).child(edit);
+    let row = div().flex().gap(px(8.));
+    if !contact.editable() {
+        return row.into_any_element();
+    }
+    let row = row.child(edit);
     if contact.status() == ContactStatus::Known || card.hovering() {
         return row.into_any_element();
     }
@@ -842,6 +861,7 @@ mod tests {
             first_seen_at: None,
             has_picture: false,
             me: false,
+            agent: None,
         };
         let one = height(&contact, &[]);
         contact.addresses.push("jana@work.example".into());
@@ -869,6 +889,7 @@ mod tests {
             first_seen_at: None,
             has_picture: false,
             me: false,
+            agent: None,
         };
         let hover = |address: &'static str| Kind::Hover {
             address: address.into(),
@@ -906,6 +927,7 @@ mod tests {
             first_seen_at: None,
             has_picture: false,
             me: false,
+            agent: None,
         };
         let theirs = height(&me, &[]);
         me.me = true;

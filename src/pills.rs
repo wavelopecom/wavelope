@@ -22,6 +22,7 @@ use gpui::{
 };
 
 use crate::address::{self, Address};
+use crate::agents;
 use crate::layout;
 use crate::margin;
 use crate::store::{Contact, ContactId};
@@ -46,6 +47,8 @@ pub enum Kind {
     Unknown,
     /// Not an address at all: red, to fix before sending.
     Invalid,
+    /// An AI agent's: its name in the rainbow's colors (`agents::name`).
+    Agent,
     /// A blocked contact's address: red, their name after Blocked's icon; nothing's sent to them.
     Blocked,
 }
@@ -71,7 +74,9 @@ pub fn label(address: &Address, contacts: &[Contact]) -> (Kind, String, Option<C
     };
     match contact {
         Some(contact) => (
-            if contact.blocked {
+            if contact.agent.is_some() {
+                Kind::Agent
+            } else if contact.blocked {
                 Kind::Blocked
             } else {
                 Kind::Contact
@@ -90,7 +95,7 @@ pub fn tip(address: &Address, kind: Kind) -> Option<String> {
     match kind {
         Kind::Invalid => Some("Not an address: double-click to fix it".into()),
         Kind::Unknown => Some(format!("{}\nNo contact has this address", address.email)),
-        Kind::Contact | Kind::Blocked => None,
+        Kind::Contact | Kind::Agent | Kind::Blocked => None,
     }
 }
 
@@ -136,7 +141,7 @@ pub fn render(
             theme.danger,
         ),
         (_, true) => (theme.pill, theme.accent, 1.5, theme.pill_text),
-        (Kind::Contact, false) => (theme.sheet, theme.pill_line, 1., theme.text),
+        (Kind::Contact | Kind::Agent, false) => (theme.sheet, theme.pill_line, 1., theme.text),
         (Kind::Unknown, false) => (theme.hover, theme.border, 1., theme.text),
     };
     let x_color = match (kind, selected) {
@@ -157,6 +162,10 @@ pub fn render(
                     .opacity(0.75)
                     .child(format!("<{address}>")),
             )
+    } else if kind == Kind::Agent {
+        div()
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(agents::name(label, theme))
     } else {
         div().child(label)
     };
@@ -257,6 +266,7 @@ mod tests {
             first_seen_at: None,
             has_picture: false,
             me: false,
+            agent: None,
         }
     }
 

@@ -25,6 +25,7 @@ use gpui::{
     linear_gradient, prelude::*, px,
 };
 
+use crate::agents;
 use crate::hover_card::Of;
 use crate::layout::log_position;
 use crate::margin;
@@ -147,6 +148,8 @@ fn names(people: &[Person], email: EmailId, of: &str, theme: &Theme) -> AnyEleme
                 .child(SharedString::new_static("you"))
         } else if person.name.is_empty() {
             div().child(person.address.clone())
+        } else if person.agent.is_some() {
+            div().child(agents::name(person.name.clone(), theme))
         } else {
             div().child(person.name.clone())
         };

@@ -858,6 +858,51 @@ pub(super) const MIGRATIONS: &[&str] = &[
     // 34: whether I had a message's remote content load though it may not be from who it says
     // (`Store::load_remote`).
     "ALTER TABLE emails ADD COLUMN load_remote INTEGER NOT NULL DEFAULT 0;",
+    // 35: the AI agents on this Mac are contacts (`store/agents.rs`): which one a contact is, what
+    // I wrote to them that isn't answered yet, with why not, and the message a draft forwards, for
+    // an agent to be given it as it came. They're this Mac's: no records for them on the server
+    // (26's triggers, but for them).
+    "ALTER TABLE contacts ADD COLUMN agent TEXT;
+     CREATE UNIQUE INDEX contacts_by_agent ON contacts (agent) WHERE agent IS NOT NULL;
+     ALTER TABLE emails ADD COLUMN forward_of INTEGER REFERENCES emails (id) ON DELETE SET NULL;
+     CREATE INDEX emails_by_forward_of ON emails (forward_of) WHERE forward_of IS NOT NULL;
+     CREATE TABLE agent_questions (
+         email_id INTEGER NOT NULL REFERENCES emails (id) ON DELETE CASCADE,
+         agent    TEXT NOT NULL,
+         error    TEXT,
+         PRIMARY KEY (email_id, agent)
+     );
+     DROP TRIGGER records_contact_added;
+     DROP TRIGGER records_contact_changed;
+     CREATE TRIGGER records_contact_added AFTER INSERT ON contacts
+     WHEN NEW.agent IS NULL AND (NEW.approved OR NEW.news OR NEW.blocked OR NEW.spam OR NEW.me
+          OR NEW.picture IS NOT NULL)
+     BEGIN
+         INSERT INTO records (uid, kind, contact_id)
+         VALUES ('urn:uuid:' || lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' ||
+                     substr(hex(randomblob(2)), 2) || '-' ||
+                     substr('89ab', 1 + (random() & 3), 1) ||
+                     substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))),
+                 'contact', NEW.id);
+     END;
+     CREATE TRIGGER records_contact_changed AFTER UPDATE ON contacts
+     WHEN NEW.agent IS NULL AND (NEW.name IS NOT OLD.name OR NEW.company IS NOT OLD.company
+          OR NEW.approved IS NOT OLD.approved OR NEW.news IS NOT OLD.news
+          OR NEW.blocked IS NOT OLD.blocked OR NEW.spam IS NOT OLD.spam OR NEW.me IS NOT OLD.me
+          OR NEW.picture IS NOT OLD.picture OR NEW.face_background IS NOT OLD.face_background
+          OR NEW.face_shirt IS NOT OLD.face_shirt)
+     BEGIN
+         INSERT INTO records (uid, kind, contact_id)
+         SELECT 'urn:uuid:' || lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' ||
+                    substr(hex(randomblob(2)), 2) || '-' ||
+                    substr('89ab', 1 + (random() & 3), 1) ||
+                    substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))),
+                'contact', NEW.id
+         WHERE (NEW.approved OR NEW.news OR NEW.blocked OR NEW.spam OR NEW.me
+                OR NEW.picture IS NOT NULL)
+           AND NOT EXISTS (SELECT 1 FROM records WHERE contact_id = NEW.id);
+         UPDATE records SET changed = changed + 1 WHERE contact_id = NEW.id;
+     END;",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

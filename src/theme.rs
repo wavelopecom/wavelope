@@ -357,13 +357,26 @@ impl Theme {
     /// The colors of one of Contacts' drawers: Approved, Blocked and Spammers gray, as Spam's;
     /// New senders New sender's purple, the line under its name too, there being someone to sort
     /// out. The others' lines are their own: Approved's Sent's green, Blocked's Blocked's,
-    /// Spammers' Spam's brown.
+    /// Spammers' Spam's brown, Agents' a blue of the rainbow's.
     pub fn contacts_drawer(&self, group: ContactStatus) -> DrawerColors {
         match group {
             ContactStatus::Known => self.plain_drawer(self.sections.sent),
             ContactStatus::New => self.new_senders,
             ContactStatus::Blocked => self.plain_drawer(self.sections.blocked),
             ContactStatus::Spammer => self.plain_drawer(self.sections.spam),
+            ContactStatus::Agent => self.plain_drawer(self.rainbow(4, 7)),
+        }
+    }
+
+    /// Letter `index` of `letters` in an AI agent's name (`agents::name`): red to violet across
+    /// it, each as light as the others, to read on the sheet and the pills.
+    pub fn rainbow(&self, index: usize, letters: usize) -> Hsla {
+        let across = index as f32 / (letters.max(2) - 1) as f32;
+        let hue = 25. + across * 285.;
+        // On a dark sheet, its text light.
+        match self.text.l > 0.5 {
+            false => oklch(0.560, 0.175, hue).into(),
+            true => oklch(0.780, 0.140, hue).into(),
         }
     }
 

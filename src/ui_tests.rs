@@ -15,6 +15,7 @@
 //! windows or real time stays in the VM.
 
 mod account;
+mod agents;
 mod archive;
 mod attachments;
 mod block;
@@ -81,6 +82,7 @@ use gpui::{
     TouchPhase, VisualTestAppContext, WindowBounds, point, px, size,
 };
 
+use crate::agents::AgentKind;
 use crate::store::StoreContext as _;
 use crate::{keys, sample, store::Store, theme, window_state};
 
@@ -137,6 +139,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("trash", trash::run),
     ("contacts", contacts::run),
     ("contact-moves", contact_moves::run),
+    ("agents", agents::run),
     ("merge", merge::run),
     ("preview", preview::run),
     ("vacuum", vacuum::run),
@@ -659,6 +662,21 @@ impl Ui {
     /// platform never calls): what the app does then.
     pub fn click_in_dock(&mut self) {
         self.cx.update(crate::root::show_main_window);
+        self.settle();
+    }
+
+    /// The agents `kinds` found on this Mac (`agents::found`): off screen, none is looked for.
+    pub fn find_agents(&mut self, kinds: &[AgentKind]) {
+        self.cx
+            .update(|cx| crate::agents::found(kinds, Vec::new(), cx));
+        self.settle();
+    }
+
+    /// What `kind` says to message `id`, in HTML, or why it says nothing (`agents::answered`).
+    pub fn agent_answers(&mut self, id: i64, kind: AgentKind, answer: Result<&str, &str>) {
+        let answer = answer.map(str::to_string).map_err(str::to_string);
+        self.cx
+            .update(|cx| crate::agents::answered(crate::store::EmailId(id), kind, answer, cx));
         self.settle();
     }
 

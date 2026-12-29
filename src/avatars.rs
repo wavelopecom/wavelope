@@ -1,7 +1,8 @@
 //! Contacts' pictures as they're drawn: their own, read from the database once
 //! (`Store::contact_picture`), or without one their stand-in (`stand_in`): a spammer's, the same
 //! for every spammer (a steaming pile, `assets/pictures/spammer.svg`), or anyone
-//! else's face (`faces.rs`, in their colors). Each is kept as gpui's image until it changes
+//! else's face (`faces.rs`, in their colors). An AI agent's is its own mark (`assets/pictures/`).
+//! Each is kept as gpui's image until it changes
 //! (`forget`, as a contact is saved); who's a spammer is read again after every change to the
 //! mail (`forget_spammers`). Drawn in a circle by `margin::picture_of`: beside their messages, on
 //! their rows in a list, on their card, on the index's, in the suggestions, on their pills and in
@@ -14,6 +15,7 @@ use std::sync::Arc;
 use gpui::{App, Global, Image, ImageFormat};
 
 use crate::LogErr;
+use crate::agents::AgentKind;
 use crate::debug_log;
 use crate::faces;
 use crate::store::{ContactId, StoreContext as _};
@@ -22,6 +24,9 @@ use crate::store::{ContactId, StoreContext as _};
 /// transparent ground so the picture's circle (`Theme::picture`) shows round it, light or
 /// dark (`references/spammer-picture.html`, Classic). 192 points, as big as a face is drawn.
 const SPAMMER: &[u8] = include_bytes!("../assets/pictures/spammer.svg");
+/// The AI agents' marks, each on its ground to its corners (`assets/pictures/LICENSE.md`).
+const CLAUDE: &[u8] = include_bytes!("../assets/pictures/claude.svg");
+const CODEX: &[u8] = include_bytes!("../assets/pictures/codex.svg");
 
 struct Avatars {
     /// Their own pictures (none: they have none).
@@ -33,6 +38,8 @@ struct Avatars {
     /// Those last drawn as one, for the log to say when that changes.
     drawn_as_spammers: RefCell<HashSet<ContactId>>,
     spammer: Arc<Image>,
+    claude: Arc<Image>,
+    codex: Arc<Image>,
     /// Me (`Contact::me`), read once: I'm always the same contact.
     me: RefCell<Option<Option<ContactId>>>,
 }
@@ -40,12 +47,15 @@ struct Avatars {
 impl Global for Avatars {}
 
 pub fn init(cx: &mut App) {
+    let svg = |svg: &[u8]| Arc::new(Image::from_bytes(ImageFormat::Svg, svg.to_vec()));
     cx.set_global(Avatars {
         own: RefCell::default(),
         faces: RefCell::default(),
         spammers: RefCell::default(),
         drawn_as_spammers: RefCell::default(),
-        spammer: Arc::new(Image::from_bytes(ImageFormat::Svg, SPAMMER.to_vec())),
+        spammer: svg(SPAMMER),
+        claude: svg(CLAUDE),
+        codex: svg(CODEX),
         me: RefCell::default(),
     });
 }
@@ -109,18 +119,28 @@ pub fn stand_in(id: ContactId, cx: &App) -> Option<Arc<Image>> {
     face(id, cx)
 }
 
-/// Contact `id`'s face, as it's made for them (`faces.rs`).
+/// Contact `id`'s face, as it's made for them (`faces.rs`), or an agent's mark.
 fn face(id: ContactId, cx: &App) -> Option<Arc<Image>> {
     let avatars = cx.try_global::<Avatars>()?;
     if let Some(kept) = avatars.faces.borrow().get(&id) {
         return kept.clone();
     }
-    let face = cx
-        .store()
-        .contact_face(id)
-        .log_err(format_args!("read the face of contact {id}"))
+    let agent = (cx.store().contact(id))
+        .log_err(format_args!("read contact {id}"))
         .flatten()
-        .map(|face| Arc::new(Image::from_bytes(ImageFormat::Png, face.png(faces::SIDE))));
+        .and_then(|contact| contact.agent);
+    let mark = agent.map(|agent| match agent {
+        AgentKind::Claude => avatars.claude.clone(),
+        AgentKind::Codex => avatars.codex.clone(),
+    });
+    let made = || {
+        cx.store()
+            .contact_face(id)
+            .log_err(format_args!("read the face of contact {id}"))
+            .flatten()
+            .map(|face| Arc::new(Image::from_bytes(ImageFormat::Png, face.png(faces::SIDE))))
+    };
+    let face = mark.or_else(made);
     avatars.faces.borrow_mut().insert(id, face.clone());
     face
 }

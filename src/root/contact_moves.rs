@@ -75,7 +75,9 @@ impl Root {
         let store = cx.store();
         let blocking: Vec<_> = (ids.iter())
             .filter_map(|&id| store.contact(id).ok().flatten())
-            .filter(|contact| to == ContactStatus::Blocked && !contact.blocked && !contact.me)
+            .filter(|contact| {
+                to == ContactStatus::Blocked && !contact.blocked && contact.sortable()
+            })
             .collect();
         // Beside their card (on their page, or the index), or the bar of those marked.
         let (question, what, about) = match &blocking[..] {

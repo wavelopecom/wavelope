@@ -100,6 +100,7 @@ actions!(
         ShowNewSenders,
         ShowBlockedSenders,
         ShowSpammers,
+        ShowAgents,
         EditContact,
         NewContact,
         NextDrawer,
@@ -373,6 +374,7 @@ fn drawer_bindings() -> Vec<KeyBinding> {
                         ContactStatus::Spammer => {
                             KeyBinding::new(keystrokes, ShowSpammers, context)
                         }
+                        ContactStatus::Agent => KeyBinding::new(keystrokes, ShowAgents, context),
                     }
                 }
             });
@@ -387,6 +389,7 @@ fn shifted(key: char) -> Option<&'static str> {
         'a' => "shift-a",
         's' => "shift-s",
         'd' => "shift-d",
+        'f' => "shift-f",
         'e' => "shift-e",
         'x' => "shift-x",
         't' => "shift-t",
@@ -539,7 +542,7 @@ mod tests {
         assert_eq!(keys(Tab::News), inbox);
         assert_eq!(
             keys(Tab::Contacts),
-            ["shift-a", "shift-s", "shift-d", "shift-x"]
+            ["shift-a", "shift-s", "shift-d", "shift-f", "shift-x"]
         );
     }
 

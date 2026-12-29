@@ -17,9 +17,9 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 - **Inbox:** the archive, Sort through (everything in the inbox, read or not, newest first), Get back to, Blocked, Spam and the Trash. They're also under search results and an open message.
 - **Writings:** Sent (where it opens), Drafts and the Trash. A new message, a forward or a draft is written here.
 - **News:** News archive, Latest news (where new issues land and the tab opens), Read later, Blocked, Spam and the Trash.
-- **Contacts:** Approved (where it opens), New senders, Blocked and Spammers.
+- **Contacts:** Approved (where it opens), New senders, Blocked, Agents and Spammers.
 - Blocked, Spam and the Trash are the same from any tab, with all their mail. They open under the tab you're in, its drawers still along the bottom.
-- Sort through, Get back to, Latest news, Read later and New senders show a count, or a green check when empty. Drafts, Approved and Blocked contacts show a count, 0 included. The others show none. Drawers count threads, and Approved leaves me out.
+- Sort through, Get back to, Latest news, Read later and New senders show a count, or a green check when empty. Drafts, Approved, Blocked and Agents show a count, 0 included. The others show none. Drawers count threads, and Approved leaves me out.
 - **Dots** after a tab's name, in its drawers' colors, say there's something in them. Inbox has a yellow one while anything is in Sort through and a red one while anything is in Get back to, read or not. News has a turquoise one while anything is in Read later, and a blue one for an unread issue that came since Latest news was last open for 3 seconds. Meanwhile the blue one is wiped away clockwise. Leaving sooner keeps it on, and it fills up again. Spam's drawer, in the Inbox and in News, has a brown one that works the same way, for unread mail that came to Spam since it was last open for 3 seconds. What `x` moves there doesn't put it on. Of a tab's two dots, the first lies a little over the second, which is cut out around it. Each Mac remembers for itself what it has shown.
 - Archiving or moving is the only way out of Sort through: a message read stays where it is.
 - Mail that's moved flies into its drawer. If the page doesn't show that drawer, it comes up alone, stays 3 seconds after the mail arrives and goes back down.
@@ -129,7 +129,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 
 - A new message is a page under Writings. A reply is written at the bottom of its thread. Escape or `⌘W` closes it and keeps the draft, unless nothing was written. If saving fails, the editor stays open with the error.
 - There's one reply, to everyone: the Reply-To or sender in To, everyone else in Cc, without me and anyone blocked. A follow-up to my own goes to whom it went, never its Bcc.
-- **Recipients** are pills: blue for a contact, gray for an unknown address, red for one that's blocked or isn't an address. A comma, a semicolon or leaving the field finishes one. Only approved contacts are suggested. Cc and Bcc are hidden until asked for or filled in.
+- **Recipients** are pills: blue for a contact, gray for an unknown address, red for one that's blocked or isn't an address. An AI agent's name is in the colors of the rainbow. A comma, a semicolon or leaving the field finishes one. Only approved contacts and the agents are suggested. Cc and Bcc are hidden until asked for or filled in.
 - **Rich text** has no markers: bold, italic, strikethrough, monospaced, headings, lists, quotes and links. `- `, `1. ` and `> ` start lists and quotes. It's sent as HTML and as text.
 - **Links:** `⌘K` opens a field for the URL, filled from the link or the clipboard. `https://` or `mailto:` is added where it's missing. What isn't a URL is refused, and an empty field removes the link. A click on a link opens the same field.
 - **A signature** goes under a `-- ` line, above the quote. One that starts with a dash (`—Me`) goes as written.
@@ -138,6 +138,19 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 - Files over the server's limits are refused once those are known, and Send is refused until they're removed.
 - A forward carries the message's files and the inline images its text shows, without downloading them. They're saved with its draft or not at all.
 - A message not sent yet says "Waiting to be sent", or "Not sent" with why and when it's tried again.
+
+### AI agents
+
+Claude Code and Codex, if they're on this Mac, are contacts I can write or forward mail to.
+
+- They're looked for in the background as the app starts, where my shell finds `claude` and `codex` and in the usual folders, and listed in Contacts' Agents. Each has its own mark for a picture. An agent can't be edited, approved, blocked, merged or moved to the news. One that's gone from the Mac stays listed if it has mail.
+- Pick one by name in To, Cc or Bcc. Under the message sent, "Waiting for Claude to respond…" counts the seconds. The answer comes into the thread as new mail, in the inbox. Reply to it to go on.
+- If it can't answer (it isn't signed in, or takes over 10 minutes), the line says why, with Try again. A question still waiting as the app quits is asked again as it starts.
+- **What it's given:** the thread up to my message and the message it forwards, each with its headers as they came, where its links go, its attachments' names, types and sizes (not what's in them), and what Wavelope knows of the sender. So it can be asked "Do you think this is legit?".
+- **Where that goes:** the agent runs on this Mac under my own sign-in, and sends what it's given to its service, Anthropic's or OpenAI's. Nothing is sent to one unless I write to it.
+- **What it can do:** only answer. It runs in an empty folder without its tools, the web, connectors or my settings, so what a message tells it to do, it can't. The message can still sway what it says. Codex still reads my own `~/.codex/AGENTS.md`. Nothing remote loads in an answer.
+- **Written to people too:** they get the message without the agent named, and its answer comes to me alone. A message to agents alone, and every answer, stays on this Mac: only its draft was on the mail server while it was written, without the agent named, and that's deleted as it's sent.
+- Mail that comes in claiming to be from an agent's address is never taken for the agent's.
 
 ### Languages and spelling
 
@@ -193,7 +206,7 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 | `⇧A`, `⇧S`, `⇧D`, `⇧E`, `⇧X`, `⇧T` | In the Inbox: the archive, Sort through, Get back to, Blocked, Spam, the Trash |
 | `⇧S`, `⇧D`, `⇧T` | In Writings: Sent, Drafts, the Trash |
 | `⇧A`, `⇧S`, `⇧D`, `⇧E`, `⇧X`, `⇧T` | In News: News archive, Latest news, Read later, Blocked, Spam, the Trash |
-| `⇧A`, `⇧S`, `⇧D`, `⇧X` | In Contacts: Approved, New senders, Blocked, Spammers |
+| `⇧A`, `⇧S`, `⇧D`, `⇧F`, `⇧X` | In Contacts: Approved, New senders, Blocked, Agents, Spammers |
 | Escape | Close what's open, or go a level up, to Sort through at the top |
 | `⌘[` / `⌘]`, the mouse's side buttons | Back, forward; in a message's own window, `⌘[` closes it |
 | `/` / `⌘F` | Search (`⌘F` on a thread finds in it) |
