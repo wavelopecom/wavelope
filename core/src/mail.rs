@@ -187,6 +187,9 @@ pub struct Done {
     /// It went (`to`) without its thread, held out of it (`Store::hold_out`): the thread stays
     /// where it is, on the page too.
     pub held_out: bool,
+    /// The page stays with it, where it went (`to`), rather than going on to the next: taken out
+    /// of Spam (`not_spam`), it's mail to read.
+    pub followed: bool,
     revert: Vec<Revert>,
 }
 
@@ -939,6 +942,7 @@ fn sort_through(store: &Store, email: &Email) -> Result<Option<Done>> {
             label: "Put back in its thread".into(),
             to: back.to,
             held_out: false,
+            followed: false,
             revert,
         }));
     }
@@ -987,6 +991,7 @@ fn let_in(store: &Store, email: &Email, sender: &Sender) -> Result<Option<Done>>
         label: format!("{address} isn't blocked now").into(),
         to,
         held_out: false,
+        followed: false,
         revert,
     }))
 }
@@ -1002,6 +1007,7 @@ fn toggle_read(store: &Store, email: &Email) -> Result<Done> {
         label: format!("Marked as {word}").into(),
         to: None,
         held_out: false,
+        followed: false,
         revert: vec![Revert::Seen {
             id: email.id,
             seen: email.seen,
@@ -1044,6 +1050,7 @@ fn toggle_thread_read(store: &Store, email: &Email) -> Result<Done> {
         label: format!("Marked as {word}").into(),
         to: None,
         held_out: false,
+        followed: false,
         revert,
     })
 }
@@ -1079,6 +1086,7 @@ fn spam(store: &Store, email: &Email) -> Result<Option<Done>> {
         label: "Moved to Spam".into(),
         to: Some(Mailbox::Junk),
         held_out: true,
+        followed: false,
         revert,
     }))
 }
@@ -1115,6 +1123,7 @@ fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
         label: format!("Approved {address}").into(),
         to: None,
         held_out: false,
+        followed: false,
         revert,
     }))
 }
@@ -1151,6 +1160,7 @@ fn stop_blocking(store: &Store, email: &Email, sender: &Sender) -> Result<Done> 
         label: format!("{address} isn't blocked now").into(),
         to,
         held_out: false,
+        followed: false,
         revert,
     })
 }
@@ -1176,6 +1186,7 @@ fn not_spam(store: &Store, email: &Email) -> Result<Option<Done>> {
             label,
             to: back.to,
             held_out: false,
+            followed: false,
             revert,
         }
     } else {
@@ -1191,6 +1202,10 @@ fn not_spam(store: &Store, email: &Email) -> Result<Option<Done>> {
         };
         move_thread(store, email, ThreadState::at(to), Some(to), label)?
             .context("the thread didn't move")?
+    };
+    let done = Done {
+        followed: true,
+        ..done
     };
     log::info!("marked email {} not spam", email.id);
     Ok(Some(done))
@@ -1222,6 +1237,7 @@ fn news(store: &Store, email: &Email) -> Result<Option<Done>> {
         label: format!("{address} goes to News now").into(),
         to: moved.then_some(Mailbox::News),
         held_out: false,
+        followed: false,
         revert,
     }))
 }
@@ -1257,6 +1273,7 @@ fn out_of_news(store: &Store, email: &Email) -> Result<Option<Done>> {
         label: format!("{address} goes to the Inbox now").into(),
         to: moved.then_some(Mailbox::Inbox),
         held_out: false,
+        followed: false,
         revert,
     }))
 }
@@ -1292,6 +1309,7 @@ fn block(store: &Store, email: &Email) -> Result<Option<Done>> {
         label: format!("Blocked {address}").into(),
         to: went.map(|_| Mailbox::Blocked),
         held_out: went.is_some_and(|(_, held_out)| held_out),
+        followed: false,
         revert,
     }))
 }
@@ -1314,6 +1332,7 @@ fn delete(store: &Store, email: &Email) -> Result<Option<Done>> {
             label: "Deleted the draft".into(),
             to: None,
             held_out: false,
+            followed: false,
             revert: vec![Revert::Draft(Arc::new(gone))],
         }));
     }
@@ -1374,6 +1393,7 @@ fn move_thread(
         label: label.into(),
         to,
         held_out: false,
+        followed: false,
         revert: vec![Revert::Thread {
             id: email.thread_id,
             state: before,
@@ -2398,8 +2418,10 @@ mod tests {
             store.pending_changes(prize).unwrap().last().unwrap(),
             "mailbox=inbox"
         );
+        // The page stays with it, there and back.
+        assert!(out.followed);
         // ⌘Z: back in Spam.
-        revert(&store, &out).unwrap();
+        assert!(revert(&store, &out).unwrap().followed);
         assert_eq!(thread_state(&store, prize), ThreadState::at(Mailbox::Junk));
         // Approved already (x on their mail since), q takes it out the same, and they stay
         // approved; out of Spam, q has nothing more to do.

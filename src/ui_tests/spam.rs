@@ -1,7 +1,8 @@
 //! Spam, a drawer with an icon for a name; and the lookalike's invoice, written in Maria's thread
 //! and held out of it into Spam: the line under its subject says where it was written (a link to
 //! it), `s` puts it back, ⌘Z holds it out again. A message in Spam says so in red, a new sender's
-//! too; `q` (or the button, Not spam) takes it out, back where it was, its sender as they were. A
+//! too; `q` (or the button, Not spam) takes it out, back where it was, its sender as they were, and
+//! the page stays with it there, on its page or on a list, ⌘Z and ⇧⌘Z taking it along too. A
 //! spammer's next message comes in to Spam, and `x` on a new sender's takes the rest of theirs in
 //! Sort through along (⌘Z, all back). Mail the server put in Junk does as `x` does: its new sender
 //! a spammer, the rest of theirs in Sort through along. A message in Spam in a window of its own is
@@ -147,9 +148,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.shot("spam-band");
 
     ui.step(
-        "q: not spam. It comes out of Spam to Sort through, where it'd have gone, its sender still new; ⌘Z puts it back",
+        "q: not spam. It comes out of Spam to Sort through, where it'd have gone, its sender still new, and the page stays with it there; ⌘Z puts it back",
     );
-    let next = ui.id_of("Vyhrali ste nový iPhone!");
     ui.key_logs(
         "q",
         "q: not spam",
@@ -163,11 +163,19 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("its sender still new", approved.as_str(), "0")?;
     let unmarked = ui.log_since("marked sender claims@lottery-intl.biz not spammer");
     ui.check("a new sender again, no spammer", unmarked)?;
-    let flew = ui.log_since(&format!("flew email {prize} to inbox"));
-    ui.check("its envelope flies to Sort through's drawer", flew)?;
-    let went_on = ui.log_since(&format!("opened email {next}"));
-    ui.check("the page goes on to the message under it in Spam", went_on)?;
-    ui.wait(ms(1300));
+    let stayed = ui.log_since(&format!("stayed with email {prize} in inbox"));
+    ui.check("the page stays with it", stayed)?;
+    ui.wait(ms(600));
+    let went_on = ui.log_since("opened email");
+    ui.check("not going on to another", !went_on)?;
+    ui.equals(
+        "Sort through's drawer pulled out, not Spam's",
+        ui.pulled_out(),
+        "inbox".into(),
+    )?;
+    let new = ui.at("approve button").is_some() && ui.at("spam button").is_some();
+    ui.check("a new sender's now, with their buttons", new)?;
+    ui.shot("not-spam");
     ui.key_logs(
         "cmd-z",
         "⌘Z undoes it",
@@ -177,6 +185,139 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("back in Spam", mailbox.as_str(), "junk")?;
     let spam = ui.sql(&new_sender.replace("c.approved", "c.spam"));
     ui.equals("its sender a spammer again", spam.as_str(), "1")?;
+    let stayed = ui.log_since(&format!("stayed with email {prize} in junk"));
+    ui.check("the page with it", stayed)?;
+    ui.wait(ms(600));
+    ui.equals("under Spam", ui.pulled_out(), "junk".into())?;
+    ui.key_logs(
+        "cmd-shift-z",
+        "⇧⌘Z: not spam again",
+        &format!("stayed with email {prize} in inbox"),
+    )?;
+    ui.key_logs("escape", "Escape: Sort through's list", "showed list")?;
+    ui.equals("under it", ui.pulled_out(), "inbox".into())?;
+    ui.equals("it selected", ui.selected(), Some(prize))?;
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z from there goes to it in Spam",
+        &format!("went to email {prize} in junk"),
+    )?;
+    ui.equals("selected", ui.selected(), Some(prize))?;
+    ui.wait(ms(1500));
+
+    ui.step("q on Spam's list goes to where it went, it selected; several marked, the first");
+    ui.key_logs(
+        "q",
+        "q on its row",
+        &format!("went to email {prize} in inbox"),
+    )?;
+    ui.equals("it selected", ui.selected(), Some(prize))?;
+    let flew = ui.log_since(&format!("flew email {prize} back from junk"));
+    ui.check("its envelope flies out of Spam to it", flew)?;
+    ui.wait(ms(400));
+    ui.shot("not-spam-on-the-list");
+    ui.wait(ms(1100));
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z: Spam",
+        &format!("went to email {prize} in junk"),
+    )?;
+    ui.wait(ms(1500));
+    ui.key_logs(
+        "cmd-shift-z",
+        "⇧⌘Z: Sort through again",
+        &format!("went to email {prize} in inbox"),
+    )?;
+    ui.wait(ms(1500));
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z: Spam",
+        &format!("went to email {prize} in junk"),
+    )?;
+    ui.wait(ms(1500));
+    let iphone = ui.id_of("Vyhrali ste nový iPhone!");
+    ui.key("g j v j v");
+    ui.log_mark();
+    ui.key("q");
+    ui.wait(ms(300));
+    let mailboxes = (ui.mailbox_of(prize), ui.mailbox_of(iphone));
+    ui.equals(
+        "two marked, both out of Spam",
+        (mailboxes.0.as_str(), mailboxes.1.as_str()),
+        ("inbox", "inbox"),
+    )?;
+    ui.equals("Sort through shown", ui.pulled_out(), "inbox".into())?;
+    let selected = ui.selected();
+    ui.check(
+        "one of them selected",
+        selected == Some(prize) || selected == Some(iphone),
+    )?;
+    ui.wait(ms(1500));
+    ui.key("cmd-z");
+    let mailboxes = (ui.mailbox_of(prize), ui.mailbox_of(iphone));
+    ui.equals(
+        "⌘Z: both in Spam",
+        (mailboxes.0.as_str(), mailboxes.1.as_str()),
+        ("junk", "junk"),
+    )?;
+    ui.equals("which shows", ui.pulled_out(), "junk".into())?;
+    ui.wait(ms(1500));
+
+    ui.step("q on the lookalike's invoice, held out of Maria's thread: the page is that thread, at it; ⌘Z, it alone");
+    ui.key("shift-g");
+    ui.key_logs(
+        "enter",
+        "G, Return: its page",
+        &format!("opened email {lookalike}"),
+    )?;
+    ui.key_logs(
+        "q",
+        "q: back in the thread, on the page",
+        &format!("stayed with email {lookalike} in inbox"),
+    )?;
+    ui.check("Maria's", ui.same_thread(lookalike, maria))?;
+    let whole = ui.log_since(&format!("showed thread of email {lookalike}: 4 messages"));
+    ui.check("its 4 messages", whole)?;
+    ui.wait(ms(800));
+    ui.shot("back-in-the-thread");
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z: out of it, in Spam",
+        &format!("stayed with email {lookalike} in junk"),
+    )?;
+    ui.check("on its own", !ui.same_thread(lookalike, maria))?;
+    let opened = ui.log_since(&format!("opened email {lookalike}"));
+    ui.check("its own page", opened)?;
+    ui.wait(ms(600));
+    ui.equals("under Spam", ui.pulled_out(), "junk".into())?;
+
+    ui.step("Found by a search, it stays on the page too, still a result");
+    ui.key_logs("escape", "Escape: Spam's list", "showed list")?;
+    ui.key_logs("/", "/ opens the search", "showed search")?;
+    ui.type_text("international draw");
+    ui.key("enter");
+    ui.key_logs(
+        "enter",
+        "the prize opened",
+        &format!("opened email {prize}"),
+    )?;
+    ui.log_mark();
+    ui.key("q");
+    ui.wait(ms(600));
+    let mailbox = ui.mailbox_of(prize);
+    ui.equals("q: in Sort through", mailbox.as_str(), "inbox")?;
+    let left = ui.log_since("showed list") || ui.log_since("opened email");
+    ui.check("the page still its own", !left)?;
+    ui.equals("its drawer pulled out", ui.pulled_out(), "inbox".into())?;
+    ui.key_logs("escape", "Escape: the results", "showed list")?;
+    ui.equals("it selected", ui.selected(), Some(prize))?;
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z undoes it",
+        &format!("undid Not spam of email {prize}"),
+    )?;
+    ui.key("escape");
+    ui.wait(ms(1300));
 
     ui.step(
         "An approved sender's message archived, then moved to Spam: the button there takes it back to the archive",
@@ -235,8 +376,10 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("back in the archive", archived)?;
     let mailbox = ui.mailbox_of(build);
     ui.equals("in the database too", mailbox.as_str(), "archive")?;
-    let flew = ui.log_since(&format!("flew email {build} to archive"));
-    ui.check("its envelope flies to the archive's drawer", flew)?;
+    let stayed = ui.log_since(&format!("stayed with email {build} in archive"));
+    ui.check("the page stays with it", stayed)?;
+    ui.wait(ms(600));
+    ui.equals("under the archive", ui.pulled_out(), "archive".into())?;
     let approved = ui.sql(
         "select c.approved from contacts c join contact_addresses a on a.contact_id = c.id
          where a.address = 'notifications@forge.dev'",

@@ -1,7 +1,8 @@
 //! Where the page goes for what was just done to show on it. What ⌘Z puts back (and ⇧⌘Z does
 //! again) shows where it is, if the page shows it already; if not, the page goes to the list it's
 //! in now, or a contact's group, it selected there. A message discarded as it was written is
-//! written on again. And a reply gone on with from Drafts, once sent, is under Sent.
+//! written on again. A reply gone on with from Drafts, once sent, is under Sent. And what's taken
+//! out of Spam (`q`) is stayed with, in the drawer it went to.
 
 use gpui::{Context, Window};
 
@@ -58,6 +59,57 @@ impl Root {
         let (&row, others) = rows.split_first()?;
         log::debug!("went to email {row} in {}", mailbox.code());
         Some((row, others.to_vec()))
+    }
+
+    /// Messages `ids` were taken out of drawer `from`, and the page stays with them where they are
+    /// now (`Done::followed`): the thread open stays open, or its list goes to the one they're
+    /// in, them selected, their envelope flying there out of `from`. False on a list of anything
+    /// but `from`'s mail (a search's, a contact's), where they still are.
+    pub(super) fn stay_with(
+        &mut self,
+        ids: &[EmailId],
+        from: Mailbox,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let listed = !self.in_contacts && *self.list.read(cx).mode() == ListMode::Mailbox(from);
+        match &self.page {
+            Page::Email(view) => {
+                let open = view.read(cx).thread_id();
+                let email = ids.first().and_then(|&id| {
+                    let email = cx.store().email(id);
+                    email.log_err("read a message").flatten()
+                });
+                let Some(email) = email else {
+                    return false;
+                };
+                if let Some(to) = email.thread_mailbox.filter(|_| listed) {
+                    self.section = self.drawer_keys(cx).showing(to);
+                    self.tab = to;
+                    self.list.update(cx, |list, cx| {
+                        list.set_mode(ListMode::Mailbox(to), cx);
+                        list.rows_loading(ids, cx);
+                        list.select(email.id, cx);
+                    });
+                    log::debug!("stayed with email {} in {}", email.id, to.code());
+                }
+                // The same page, from another list: in its own place in the history.
+                self.history.replace_next();
+                // Back in the thread it was held out of, or out of it again: that's the page.
+                if email.thread_id != open {
+                    self.open_email(email.id, window, cx);
+                }
+                cx.notify();
+                true
+            }
+            Page::List if listed => {
+                if let Some((row, others)) = self.go_to_mail(ids, window, cx) {
+                    self.fly_back(row, &others, from, cx);
+                }
+                true
+            }
+            _ => false,
+        }
     }
 
     /// The page shows one of contacts `moves` moved: their card on the index, or their page.

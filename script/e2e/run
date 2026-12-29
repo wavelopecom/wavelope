@@ -430,10 +430,22 @@ scenario_spam() {
   check "Spam, and Not spam, under its subject" wait_for 3 log_since "band of email $spam at "
   sleep 0.5
   shot_front 04a-spam-window
+  # In the main window, off screen (src/ui_tests/spam.rs).
+  log_mark
+  key $KEY_Q
+  check "q: not spam" wait_for 3 log_since "marked email $spam not spam"
+  sleep 0.6
+  check "its window stays open" windows_are 2
+  shot_front 04a-not-spam-window
   log_mark
   key $KEY_W cmd
   check "⌘W closes it" wait_for 3 log_since "closed the window of email $spam"
   check "one window again" wait_for 3 windows_are 1
+  key $KEY_Z cmd
+  check "⌘Z in the main window: in Spam again" \
+    wait_for 3 log_since "undid Not spam of email $spam"
+  # Its envelope lands and its row has its room again, the button under the list with it.
+  sleep 1.5
 
   # Tested off screen too (src/ui_tests/empty_spam.rs). Here, the real click and this Mac's clock:
   # the app's against the database's. The sample's spam made to have come just now, or a minute

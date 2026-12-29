@@ -1,6 +1,7 @@
 //! A message in a window of its own (O, ⌘O or ⌘-click, from any list): handy for reading the
 //! news alongside the inbox. The same keys work in it (on the current message of its thread);
-//! archiving the message, deleting it, or anything else that moves it, closes the window.
+//! archiving the message, deleting it, or anything else that moves it, closes the window (not
+//! taking it out of Spam).
 //! Escape closes it too. As in the main window, it's marked read once it's been open a while.
 //! A reply is written at the bottom of the thread, here; a forward in the main window. ⌘Z undoes
 //! only what's typed here: what was done to mail, in any window, is the main window's to undo.
@@ -172,7 +173,7 @@ impl Asks for EmailWindow {
         }
     }
 
-    /// Done, a message moved out of sight closes its window.
+    /// Done, a message moved out of sight closes its window. Taken out of Spam, it stays.
     fn act_on(
         &mut self,
         action: MailAction,
@@ -182,10 +183,19 @@ impl Asks for EmailWindow {
     ) {
         let result = mail::mail(cx).update(cx, |mail, cx| mail.perform(action, id, cx));
         // Held out of the thread here, the thread stays.
-        if let Some(Some(done)) = result.log_err(format_args!("change message {id}"))
-            && done.moved()
-            && !done.held_out
-        {
+        let Some(Some(done)) = result.log_err(format_args!("change message {id}")) else {
+            return;
+        };
+        if done.followed {
+            // Back in the thread it was held out of: that's the page now.
+            if done.thread_id != self.view.read(cx).thread_id()
+                && let Some(view) = EmailView::open(id, cx)
+            {
+                window.focus(&view.focus_handle(cx), cx);
+                self.view = view;
+                cx.notify();
+            }
+        } else if done.moved() && !done.held_out {
             self.close(&CloseWindow, window, cx);
         }
     }

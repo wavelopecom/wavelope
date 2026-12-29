@@ -1083,6 +1083,14 @@ impl Root {
             }
             return;
         }
+        // Taken out of Spam, the page stayed with it: with it back in Spam too.
+        if done.followed
+            && let Some(from) = came_back
+            && matches!(&self.page, Page::Email(view) if view.read(cx).shows(id))
+            && self.stay_with(&[id], from, window, cx)
+        {
+            return;
+        }
         // Back in its list: select it there, its thread's row (which may show another of its
         // messages).
         let row = self.list.update(cx, |list, cx| {
@@ -1693,7 +1701,7 @@ impl Root {
     }
 
     /// Something was `done` to a message that showed as `before` says: flies it where it went, and
-    /// goes on from its page.
+    /// goes on from its page. Or stays with it, taken out of Spam (`Done::followed`).
     fn acted(
         &mut self,
         done: &mail::Done,
@@ -1701,6 +1709,9 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if done.followed && self.stay_with(&[done.email_id], Mailbox::Junk, window, cx) {
+            return;
+        }
         // From the sheet the page shows, the envelope of what moved (a thread's: maybe not it).
         // A row that's left the list shrinks into it there, the rows under it rising into its
         // room.
@@ -1763,7 +1774,8 @@ impl Root {
     }
 
     /// Something was `done` to several messages, whose rows were where `from` says (`rows_of`):
-    /// those that left the list fold into envelopes, which gather into one that flies.
+    /// those that left the list fold into envelopes, which gather into one that flies. Taken out
+    /// of Spam, the page goes to them.
     fn acted_on_rows(
         &mut self,
         done: &[mail::Done],
@@ -1771,6 +1783,12 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let followed: Vec<EmailId> = (done.iter())
+            .filter_map(|done| done.followed.then_some(done.email_id))
+            .collect();
+        if !followed.is_empty() && self.stay_with(&followed, Mailbox::Junk, window, cx) {
+            return;
+        }
         let cursor = self.list.read(cx).selected();
         let row_of = |id: EmailId| from.get(&id).map(|&(row, _)| row);
         let lead = (done.iter().filter(|done| done.to.is_some())).min_by_key(|done| {
