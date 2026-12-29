@@ -74,6 +74,7 @@ use crate::keys::{
     DeleteThread, FirstEmail, LastEmail, NextEmail, OpenOriginal, PreviousEmail, ToggleQuote,
 };
 use crate::layout::{self, Layout};
+use crate::mail::{self, MailEvent};
 use crate::mail_list;
 use crate::margin::{self, Side, Who};
 use crate::memo::{self, Memo};
@@ -81,7 +82,7 @@ use crate::original;
 use crate::quote_button;
 use crate::shake;
 use crate::store::{
-    AgentQuestion, Attachment, Email, EmailId, Mailbox, RemoteContent, Sender, Store,
+    AgentQuestion, Attachment, Email, EmailId, KeptReply, Mailbox, RemoteContent, Sender, Store,
     StoreContext as _, ThreadId, Unsent,
 };
 use crate::text_field::TextField;
@@ -92,6 +93,7 @@ mod band;
 mod files;
 mod finding;
 mod image_menu;
+mod kept;
 mod reading;
 mod scrolling;
 mod sender_line;
@@ -359,6 +361,8 @@ pub struct EmailView {
     fading: Option<Fading>,
     /// What the AI agents haven't answered in the thread (`waiting.rs`).
     questions: Vec<AgentQuestion>,
+    /// The replies begun in the thread and kept as drafts (`kept.rs`).
+    kept_replies: Vec<KeptReply>,
     /// The page is drawn again as another second of the wait has gone by.
     counting: bool,
     /// A reply being written, at the bottom of the thread.
@@ -402,6 +406,8 @@ pub struct EmailView {
     /// case they never come.
     settling: u8,
     _reply_subscription: Option<Subscription>,
+    /// A draft saved or kept, in any window, may be a reply in the thread.
+    _drafts: Subscription,
     /// Up to how big square images are left out changed (`images::small_squares`): every
     /// message shows again.
     _small_squares: Subscription,
@@ -485,6 +491,7 @@ impl EmailView {
         let settling = if messages.len() > 1 { SETTLE_FRAMES } else { 0 };
         let written_in = written_in(thread, cx);
         let questions = waiting::questions(thread, cx);
+        let kept_replies = kept::replies(thread, cx);
         Some(cx.new(|cx| {
             let mut this = Self {
                 opened: id,
@@ -501,6 +508,7 @@ impl EmailView {
                 reading: None,
                 fading: None,
                 questions,
+                kept_replies,
                 counting: false,
                 reply: None,
                 under_drawers: false,
@@ -516,6 +524,11 @@ impl EmailView {
                 left: false,
                 settling,
                 _reply_subscription: None,
+                _drafts: cx.subscribe(&mail::mail(cx), |this: &mut Self, _, event, cx| {
+                    if let MailEvent::DraftChanged | MailEvent::DraftKept { .. } = event {
+                        this.read_kept_replies(cx);
+                    }
+                }),
                 _small_squares: crate::images::observe_small_squares(cx, |this: &mut Self, cx| {
                     if this.reload(cx) {
                         cx.notify();
@@ -652,6 +665,7 @@ impl EmailView {
             .collect();
         self.written_in = written_in(self.thread, cx);
         self.questions = waiting::questions(self.thread, cx);
+        self.kept_replies = kept::replies(self.thread, cx);
         // Gone (held out of the thread), the one after it, or the last.
         let after = self.current.min(self.messages.len() - 1);
         self.current = self
@@ -692,6 +706,30 @@ impl EmailView {
         if let Some(reply) = self.reply.clone() {
             reply.update(cx, |reply, cx| reply.focus(window, cx));
         } else {
+            // A reply to it that's kept: on with that one, not another.
+            let kind = match kind {
+                ComposeKind::Reply(id) => (cx.store().kept_reply_to(id)?).map_or(kind, |draft| {
+                    log::debug!("going on with draft {draft}, a reply to email {id}");
+                    ComposeKind::Draft(draft)
+                }),
+                kind => kind,
+            };
+            // Being written in another window: there, as two would write over each other.
+            if let ComposeKind::Draft(draft) = kind
+                && let Some(there) = compose::written_elsewhere(draft, window, cx)
+            {
+                log::debug!("draft {draft} is being written in another window");
+                cx.defer(move |cx| {
+                    there
+                        .update(cx, |_, window, _| {
+                            if !crate::off_screen() {
+                                window.activate_window();
+                            }
+                        })
+                        .ok();
+                });
+                return Ok(());
+            }
             let reply = ComposeView::open(kind, Place::Thread(self.scroll.clone()), window, cx)?;
             self._reply_subscription = Some(cx.subscribe_in(
                 &reply,
@@ -1200,7 +1238,8 @@ impl EmailView {
                     .children(sender_line)
                     .children(self.render_doubt(index, theme, cx))
                     .child(sheet)
-                    .children(self.render_waiting(index, theme, cx)),
+                    .children(self.render_waiting(index, theme, cx))
+                    .children(self.render_kept_reply(index, theme, cx)),
             )
             .into_any_element()
     }

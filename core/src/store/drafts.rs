@@ -5,10 +5,17 @@ use chrono::{DateTime, Utc};
 use rusqlite::{OptionalExtension, params};
 
 use super::{
-    Attachment, Change, DeletedDraft, Draft, EmailId, Mailbox, Role, Store, ThreadId, ThreadState,
-    preview, settings::with_signature, timestamp,
+    Attachment, Change, DeletedDraft, Draft, EmailId, KeptReply, Mailbox, Role, Store, ThreadId,
+    ThreadState, preview, settings::with_signature, timestamp,
 };
 use crate::{address, agents, rich::Rich};
+
+/// The drafts answering a thread's messages, the one written last first.
+pub(super) const KEPT_REPLIES: &str = "SELECT d.id, d.in_reply_to, d.body
+     FROM emails e CROSS JOIN emails d ON d.in_reply_to = e.id
+     JOIN threads t ON t.id = d.thread_id
+     WHERE e.thread_id = ?1 AND d.role = 'draft' AND t.mailbox IS NOT 'trash'
+     ORDER BY d.received_at DESC, d.id DESC";
 
 impl Store {
     /// Saves a draft, new (`id` is `None`) or again. Returns its id: another than `id` if that's
@@ -116,6 +123,37 @@ impl Store {
             ],
         )?;
         Ok(EmailId(self.connection.last_insert_rowid()))
+    }
+
+    /// The replies to `thread`'s messages begun and kept as drafts, the one written last for each
+    /// message (any others are in Drafts too): what the thread shows under it, and what replying
+    /// to it goes on with.
+    pub fn kept_replies(&self, thread: ThreadId) -> Result<Vec<KeptReply>> {
+        let mut statement = self.connection.prepare_cached(KEPT_REPLIES)?;
+        let rows = statement.query_map([thread], |row| {
+            Ok(KeptReply {
+                draft: row.get("id")?,
+                answers: row.get("in_reply_to")?,
+                text: preview(&row.get::<_, String>("body")?),
+            })
+        })?;
+        let mut kept: Vec<KeptReply> = Vec::new();
+        for reply in rows {
+            let reply = reply?;
+            if kept.iter().all(|newer| newer.answers != reply.answers) {
+                kept.push(reply);
+            }
+        }
+        Ok(kept)
+    }
+
+    /// The reply to message `id` begun and kept as a draft, the one written last.
+    pub fn kept_reply_to(&self, id: EmailId) -> Result<Option<EmailId>> {
+        let Some(thread) = self.thread_of(id)? else {
+            return Ok(None);
+        };
+        let kept = self.kept_replies(thread)?;
+        Ok((kept.iter().find(|reply| reply.answers == id)).map(|reply| reply.draft))
     }
 
     /// Deletes a draft for good (discarded, deleted, or emptied before it was closed), its thread

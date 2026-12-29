@@ -637,6 +637,16 @@ pub fn save_before_leaving(window: Option<&Window>, cx: &mut App) -> bool {
     })
 }
 
+/// The window draft `id` is being written in, if that's another than `window`.
+pub fn written_elsewhere(id: EmailId, window: &Window, cx: &App) -> Option<AnyWindowHandle> {
+    let editors = &cx.try_global::<Editors>()?.0;
+    (editors.iter().filter_map(|editor| editor.upgrade())).find_map(|editor| {
+        let editor = editor.read(cx);
+        let here = editor.window == window.window_handle();
+        (editor.draft_id == Some(id) && !editor.finished && !here).then_some(editor.window)
+    })
+}
+
 impl ComposeView {
     /// Writing `kind`, in `place`, with the keyboard in it. `Err` if what it answers or
     /// forwards (or the draft) is gone.
@@ -846,6 +856,11 @@ impl ComposeView {
         // A reply starts above the quoted text.
         let at_end = start.focus != Field::Body || start.draft_id.is_some();
         this.focus_field(start.focus, at_end, window, cx);
+        // Gone on with, after what's written in it, not the empty line kept above the quote.
+        if start.draft_id.is_some() && this.in_reply_to.is_some() {
+            let body = this.body.clone();
+            body.update(cx, |body, cx| body.move_cursor_after_text(window, cx));
+        }
         input_source::select_for(language, window);
         this
     }

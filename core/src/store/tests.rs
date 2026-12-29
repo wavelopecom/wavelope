@@ -1236,6 +1236,56 @@ fn a_draft_deleted_for_good_goes_with_its_thread_and_comes_back_as_it_was() {
 }
 
 #[test]
+fn a_reply_kept_is_its_messages_the_one_written_last_until_its_sent_or_gone() {
+    let store = Store::open_in_memory().unwrap();
+    let lunch = incoming("jana@example.com", "Lunch", "Friday?", 1);
+    let lunch = store.insert_incoming(&lunch).unwrap();
+    let thread = thread_of(&store, lunch);
+    let reply = |body: &str| Draft {
+        to: "jana@example.com".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Re: Lunch".into(),
+        body: format!("{body}\n\nOn Friday, Jana wrote:\n> Friday?"),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: Some(lunch),
+    };
+    assert_eq!(store.kept_reply_to(lunch).unwrap(), None);
+    let first = store.save_draft(None, &reply("Yes"), at(2)).unwrap();
+    let second = store.save_draft(None, &reply("No"), at(3)).unwrap();
+    let kept = |draft, text: &str| {
+        vec![KeptReply {
+            draft,
+            answers: lunch,
+            text: text.into(),
+        }]
+    };
+    // One for a message, the last written, without the quote.
+    assert_eq!(store.kept_replies(thread).unwrap(), kept(second, "No"));
+    // Written in again, the first is.
+    store
+        .save_draft(Some(first), &reply("Yes, at noon"), at(4))
+        .unwrap();
+    assert_eq!(
+        store.kept_replies(thread).unwrap(),
+        kept(first, "Yes, at noon")
+    );
+    assert_eq!(store.kept_reply_to(lunch).unwrap(), Some(first));
+    // Sent, it's a message of the thread; the other's still kept, till it's discarded.
+    store.send_draft(first, "", at(5)).unwrap();
+    assert_eq!(store.kept_reply_to(lunch).unwrap(), Some(second));
+    assert_eq!(store.kept_reply_to(first).unwrap(), None);
+    let gone = store.delete_draft(second).unwrap().unwrap();
+    assert_eq!(store.kept_replies(thread).unwrap(), []);
+    store.restore_draft(&gone).unwrap();
+    assert_eq!(store.kept_replies(thread).unwrap(), kept(second, "No"));
+    // Nor one in the Trash.
+    move_thread(&store, second, Mailbox::Trash);
+    assert_eq!(store.kept_reply_to(lunch).unwrap(), None);
+}
+
+#[test]
 fn a_drafts_files_are_copied_here_removed_kept_through_a_discard_and_sent() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join("mail.sqlite")).unwrap();
@@ -3339,6 +3389,10 @@ fn queries_over_a_large_mailbox_go_by_the_threads_or_senders_not_all_the_mail() 
         (
             changes::SPAM_DOOMED,
             "emails_by_thread_role (thread_id=? AND role=?)",
+        ),
+        (
+            drafts::KEPT_REPLIES,
+            "emails_by_in_reply_to (in_reply_to=?)",
         ),
         (
             dots::LAST_IN,

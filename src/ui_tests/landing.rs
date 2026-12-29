@@ -1,11 +1,18 @@
 //! Landing on what was just done. ⌘Z and ⇧⌘Z from another page go to the list what they put back
 //! (or did again) is in, it selected: a message archived, two marked, one marked read, a contact
 //! moved; a message discarded as it was written is written on. Already on the page, the page
-//! stays.
+//! stays. A reply closed is a line under the message it answers, and `r` or a click on it goes on
+//! with it, never a second one.
 
 use std::time::Duration;
 
 use super::{Checked, MAIL, Ui};
+
+fn drafts(ui: &Ui) -> String {
+    ui.sql(&format!(
+        "select count(*) from {MAIL} where mailbox = 'drafts'"
+    ))
+}
 
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
@@ -166,4 +173,88 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("escape", "Escape keeps it", "closed compose")?;
     let body = ui.sql(&format!("select body from emails where id = {draft}"));
     ui.equals("whole, and gone on with", body, "Hello. Again.".into())
+}
+
+/// A reply kept: shown in its thread, gone on with, sent.
+pub fn kept_reply(ui: &mut Ui) -> Checked {
+    let ms = Duration::from_millis;
+    let dinner = ui.id_of("Večera v sobotu?");
+    let before: i64 = drafts(ui).parse().unwrap();
+    ui.load_spelling();
+
+    ui.step("A reply closed is a line under the message it answers");
+    let found = super::attachments::select(ui, dinner);
+    ui.check("Jana's message", found)?;
+    ui.key_logs(
+        "enter",
+        "Return opens it",
+        &format!("opened email {dinner}"),
+    )?;
+    ui.key_logs("r", "r starts a reply", "opened compose (Reply")?;
+    ui.wait(ms(500));
+    ui.type_text("See you there.");
+    ui.advance(ms(1000));
+    let draft: i64 = ui
+        .sql(&format!(
+            "select id from emails where role = 'draft' and in_reply_to = {dinner}"
+        ))
+        .parse()
+        .unwrap();
+    let line = format!("draft {draft} under email {dinner} it answers");
+    let shown = ui.at_since(&line).is_some();
+    ui.check("no line while it's written", !shown)?;
+    ui.key_logs("escape", "Escape closes it", "closed compose")?;
+    ui.wait(ms(1300));
+    let shown = ui.at_since(&line).is_some();
+    ui.check("Draft, and what's written, under Jana's message", shown)?;
+    ui.shot("draft-line");
+
+    ui.step("r goes on with it, not another; so does a click on the line");
+    let on = format!("opened compose (Draft({draft}))");
+    ui.key_logs("r", "r on her message", &on)?;
+    ui.wait(ms(500));
+    ui.shot("reply-again");
+    ui.type_text(" Promise.");
+    ui.advance(ms(1000));
+    ui.key_logs("escape", "Escape", "closed compose")?;
+    ui.equals("one draft still", drafts(ui), (before + 1).to_string())?;
+    let body = ui.sql(&format!("select body from emails where id = {draft}"));
+    let whole = body.starts_with("See you there. Promise.") && body.contains("\n> Ahoj,");
+    ui.check("gone on with, its quote under it", whole)?;
+    ui.wait(ms(1300));
+    let at = ui.at(&line).expect("the line drawn");
+    ui.log_mark();
+    ui.click(at);
+    ui.check("a click goes on with it too", ui.log_since(&on))?;
+    ui.key_logs("escape", "Escape", "closed compose")?;
+    ui.key_logs("escape", "Escape: the list", "showed list")?;
+    ui.key_logs("r", "r on her row, in the list, too", &on)?;
+    ui.wait(ms(500));
+
+    ui.step("Written here, it isn't written in another window as well");
+    ui.key_logs("escape", "Escape", "closed compose")?;
+    ui.wait(ms(1300));
+    ui.key_logs("r", "r", &on)?;
+    let elsewhere = ui.replying_elsewhere(dinner);
+    ui.check("not from her message's own window", !elsewhere)?;
+    let said = ui.log_has(&format!("draft {draft} is being written in another window"));
+    ui.check("which leaves it to the one it's in", said)?;
+    ui.key_logs("escape", "Escape", "closed compose")?;
+    ui.wait(ms(1300));
+
+    ui.step("Discarded and brought back with ⌘Z, it's written on, in its thread");
+    ui.key_logs("r", "r", &on)?;
+    ui.key("cmd-shift-backspace");
+    ui.wait(ms(350));
+    ui.key_logs("enter", "discarded", &format!("discarded draft {draft}"))?;
+    ui.wait(ms(300));
+    let gone = ui.at_since(&line).is_none();
+    ui.check("no line for it", gone)?;
+    ui.key_logs("cmd-z", "⌘Z", &on)?;
+    let page = ui.log_since("showed compose");
+    ui.check("not on a page of its own", !page)?;
+    ui.key_logs("escape", "Escape", "closed compose")?;
+    ui.wait(ms(1300));
+
+    ui.equals("none lost", drafts(ui), (before + 1).to_string())
 }

@@ -594,6 +594,16 @@ pub struct Draft {
     pub in_reply_to: Option<EmailId>,
 }
 
+/// A reply begun and kept as a draft, for the thread it answers to show (`Store::kept_replies`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeptReply {
+    pub draft: EmailId,
+    /// The message it answers.
+    pub answers: EmailId,
+    /// What's written in it, on one line, without the quote: maybe nothing yet.
+    pub text: String,
+}
+
 /// A draft deleted for good (`Store::delete_draft`), as it was: what an undo puts back
 /// (`Store::restore_draft`), under its own id, in its own thread.
 #[derive(Clone, Debug, PartialEq)]

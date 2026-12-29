@@ -132,6 +132,7 @@ Paths are under `src/`.
 | `email_view/files.rs` | a message's attachments: their rows, opening and saving them |
 | `email_view/reading.rs` | marking as read, and the pill that counts down |
 | `email_view/waiting.rs` | under a message sent to an AI agent, that it's waited for, or why it didn't answer |
+| `email_view/kept.rs` | under a message, the reply to it that's kept as a draft |
 | `email_view/scrolling.rs` | the column gliding from message to message |
 | `email_view/subject.rs` | the subject going up into the toolbar as the page scrolls |
 | `email_view/sender_line.rs` | under the subject, that the sender's new or blocked, or that it's spam, and the buttons |

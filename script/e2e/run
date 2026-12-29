@@ -849,6 +849,46 @@ scenario_reply() {
   shot 07a-reply-quote
   key $KEY_Q ctrl
   check "⌃Q again hides it" wait_for 3 log_since "compose quote: hidden"
+  # Closed, it's a line under her message, and r goes on with it (src/ui_tests/landing.rs).
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape closes it" wait_for 3 log_since "closed compose"
+  check "a line under Jana's message says so" \
+    wait_for 3 log_since "draft $reply under email $dinner it answers at "
+  check "the U.S. keyboard again" wait_for 3 keyboard_is en
+  sleep 1.3
+  shot 07a-reply-kept
+  log_mark
+  key $KEY_O
+  check "o: her message in a window of its own too" \
+    wait_for 3 log_since "opened email $dinner in a new window"
+  check "in front" wait_for 3 bash -c "[[ \"\$('$helper' window $app_pid front)\" != '$WX $WY $WW $WH' ]]"
+  sleep 0.5
+  key $KEY_R
+  check "r goes on with it there" wait_for 3 log_since "opened compose (Draft($reply))"
+  sleep 0.5
+  # The main window's edge, beside the one over it.
+  click 12 $((WH / 2))
+  check "a click on the main window: in front" \
+    wait_for 3 bash -c "[[ \"\$('$helper' window $app_pid front)\" == '$WX $WY $WW $WH' ]]"
+  log_mark
+  key $KEY_R
+  check "r leaves it to the window it's written in" \
+    wait_for 3 log_since "draft $reply is being written in another window"
+  check "which comes to the front" \
+    wait_for 3 bash -c "[[ \"\$('$helper' window $app_pid front)\" != '$WX $WY $WW $WH' ]]"
+  sleep 0.5
+  key $KEY_W cmd
+  check "⌘W closes the reply" wait_for 3 log_since "closed compose"
+  key $KEY_W cmd
+  check "and again, the window" wait_for 3 windows_are 1
+  sleep 0.5
+  log_mark
+  key $KEY_R
+  check "r goes on with it here, not another" wait_for 3 log_since "opened compose (Draft($reply))"
+  check "with the Slovak keyboard" wait_for 3 keyboard_is sk
+  sleep 0.5
+  shot 07a-reply-again
   check "the reply's place is on screen" wait_for 3 log_has "reply in its thread at "
   reply_at=$(at "reply in its thread")
   key $KEY_RETURN cmd

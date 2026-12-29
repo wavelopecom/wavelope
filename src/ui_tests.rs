@@ -120,6 +120,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("blocked-recipients", blocked_recipients::run),
     ("later", later::run),
     ("landing", landing::run),
+    ("kept-reply", landing::kept_reply),
     ("compose", compose::run),
     ("drafts", drafts::run),
     ("writing", writing::run),
@@ -680,6 +681,29 @@ impl Ui {
         self.cx
             .update(|cx| crate::agents::answered(crate::store::EmailId(id), kind, answer, cx));
         self.settle();
+    }
+
+    /// `r` on message `id` in a window of its own (off screen too), closed after: whether a reply
+    /// opened there.
+    pub fn replying_elsewhere(&mut self, id: i64) -> bool {
+        let before = self.cx.update(|cx| cx.windows());
+        self.cx
+            .update(|cx| crate::email_window::open(crate::store::EmailId(id), cx));
+        self.settle();
+        let opened = (self.cx.update(|cx| cx.windows()).into_iter())
+            .find(|window| !before.contains(window))
+            .expect("the message's window");
+        self.log_mark();
+        self.cx.simulate_keystrokes(opened, "r");
+        self.settle();
+        let replying = self.log_since("opened compose");
+        self.cx.update(|cx| {
+            opened
+                .update(cx, |_, window, _| window.remove_window())
+                .expect("close the message's window")
+        });
+        self.settle();
+        replying
     }
 
     /// Starts what deletes the Trash's and Spam's old mail for good, as the app does on its own
