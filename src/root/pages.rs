@@ -470,11 +470,11 @@ impl Root {
                     ComposeEvent::Closed { kept: Some(id) } => {
                         this.show_kept_draft(*id, window, cx)
                     }
-                    // Sent too (its envelope on its way to the Sent drawer), it's back to where
-                    // it was written from.
-                    ComposeEvent::Sent { .. }
-                    | ComposeEvent::Closed { kept: None }
-                    | ComposeEvent::Discarded => this.close_compose_page(window, cx),
+                    // Sent, its envelope on its way to the Sent drawer: the message, in Sent.
+                    ComposeEvent::Sent { id } => this.show_sent(*id, window, cx),
+                    ComposeEvent::Closed { kept: None } | ComposeEvent::Discarded => {
+                        this.close_compose_page(window, cx)
+                    }
                 }
             },
         )
@@ -494,7 +494,14 @@ impl Root {
         self.list.update(cx, |list, cx| list.select(id, cx));
     }
 
-    /// Sent, closed with nothing kept or discarded: back to the page there was before.
+    /// Sent: its own page, under Writings, where its envelope flies. Back from it is Sent, it
+    /// selected.
+    fn show_sent(&mut self, id: EmailId, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_tab(Mailbox::Sent, window, cx);
+        self.open_email(id, window, cx);
+    }
+
+    /// Closed with nothing kept, or discarded: back to the page there was before.
     fn close_compose_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Page::Compose { back, .. } = self.page.clone() else {
             return;

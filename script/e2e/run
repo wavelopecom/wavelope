@@ -1163,10 +1163,8 @@ scenario_compose() {
     bash -c "sqlite3 '$db' 'select body from emails where id = $silvester' | head -4 | tr '\\n' '|' | grep -q '^Beriem aj sánky.|- chlieb|- mlieko|Pozor na cestu. Teraz|$'"
   check "its sheet flies to the Sent drawer" wait_for 3 log_since "flew email $silvester to sent"
   check "it's in Sent" equals "$(mailbox_of "$silvester")" sent
-  check "and the page is the one it was written from: the drafts' list" \
-    wait_for 3 log_since "showed list"
-  check "not Sent" bash -c "! (tail -n +$log_start '$log' | grep -q 'showed tab sent')"
-  check "which doesn't list it any more" wait_for 3 log_since "loaded $((drafts - 1)) emails in drafts"
+  check "and the page is its own" wait_for 3 log_since "opened email $silvester"
+  check "in Sent" wait_for 3 pulled_out_is sent
   check "the keyboard back to U.S." wait_for 3 keyboard_is en
   sleep 0.6
   shot 08e-new-message-sent
@@ -1205,10 +1203,7 @@ scenario_agents() {
 
   step "One that fails says why under the message; the other's still waited for"
   check "Codex failed" wait_for 10 log_since "codex didn't answer email $id"
-  key $KEY_2 shift
-  check "⇧2: Sent" wait_for 3 log_since "showed tab sent"
-  key $KEY_RETURN
-  check "the message opened" wait_for 3 log_since "opened email $id"
+  check "the page is the message's own" wait_for 3 log_since "opened email $id"
   check "Try again beside why" wait_for 3 log_since "ask codex again button of email $id"
   check "Claude waited for, 5 seconds or more" \
     wait_for 12 log_since "waiting for claude under email $id: 5 s"
@@ -2363,7 +2358,7 @@ scenario_jmap() {
   log_mark
   key $KEY_2 shift
   check "⇧2 shows Sent" wait_for 3 log_since "showed tab sent"
-  check "its row: not sent" wait_for 3 log_since "email $plans in the list: not sent"
+  check "its row: not sent" wait_for 3 log_has "email $plans in the list: not sent"
   sleep 0.6
   shot 20e-not-sent-row
   log_mark

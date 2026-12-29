@@ -113,12 +113,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("nothing of it goes to the server", queued.as_str(), "0")?;
 
     ui.step("What's sent says who it waits for, and for how long");
-    ui.key_logs("@", "⇧2: Writings, on Sent", "showed tab sent")?;
-    ui.key_logs(
-        "enter",
-        "the message to Claude opened",
-        &format!("opened email {id}"),
-    )?;
+    ui.log_mark();
+    let pulled_out = ui.pulled_out();
+    ui.equals("sent, its own page, in Sent", pulled_out.as_str(), "sent")?;
     ui.wait(ms(3200));
     // Down to the page's end: in a window as low as CI's, the line's under the drawers.
     let middle = (ui.width() / 2, ui.height() / 2);

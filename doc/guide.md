@@ -128,6 +128,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 ### Writing
 
 - A new message is a page under Writings. A reply is written at the bottom of its thread. Escape or `⌘W` closes it and keeps the draft, unless nothing was written. If saving fails, the editor stays open with the error.
+- A new message or a forward sent goes on to its own page, in Sent, and Escape from there is Sent, with it selected. A reply stays in its thread. Closed instead, with a draft kept, it goes on to Drafts.
 - There's one reply, to everyone: the Reply-To or sender in To, everyone else in Cc, without me and anyone blocked. A follow-up to my own goes to whom it went, never its Bcc.
 - **Recipients** are pills: blue for a contact, gray for an unknown address, red for one that's blocked or isn't an address. An AI agent's name is in the colors of the rainbow. A comma, a semicolon or leaving the field finishes one. Only approved contacts and the agents are suggested. Cc and Bcc are hidden until asked for or filled in.
 - **Rich text** has no markers: bold, italic, strikethrough, monospaced, headings, lists, quotes and links. `- `, `1. ` and `> ` start lists and quotes. It's sent as HTML and as text.

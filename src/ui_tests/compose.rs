@@ -303,17 +303,19 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("its sheet flies to the Sent drawer", flew)?;
     let mailbox = ui.mailbox_of(silvester);
     ui.equals("it's in Sent", mailbox.as_str(), "sent")?;
-    let list = ui.log_since("showed list");
-    ui.check(
-        "and the page is the one it was written from: the drafts' list",
-        list,
-    )?;
-    let sent = ui.log_since("showed tab sent");
-    ui.check("not Sent", !sent)?;
-    let listed = ui.log_since(&format!("loaded {} emails in drafts", drafts - 1));
-    ui.check("which doesn't list it any more", listed)?;
+    let opened = ui.log_since(&format!("opened email {silvester}"));
+    ui.check("and the page is its own", opened)?;
+    let pulled_out = ui.pulled_out();
+    ui.equals("under Writings, in Sent", pulled_out.as_str(), "sent")?;
     ui.wait(ms(600));
     ui.shot("new-message-sent");
+    ui.key_logs("escape", "Escape: Sent", "showed list")?;
+    ui.equals("it selected there", ui.selected(), Some(silvester))?;
+    ui.key_logs(
+        "shift-d",
+        "⇧D: Drafts, which doesn't list it any more",
+        &format!("loaded {} emails in drafts", drafts - 1),
+    )?;
 
     ui.step("t deletes a draft for good, not to the Trash: nothing flies; ⌘Z brings it back");
     let draft = ui.selected().expect("a draft selected");

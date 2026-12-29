@@ -242,9 +242,8 @@ pub fn run(ui: &mut Ui) -> Checked {
         "select change from pending_changes where email_id = {plans}"
     ));
     ui.equals("its sending queued", queued.as_str(), "send")?;
-    ui.log_mark();
-    ui.key_logs("@", "⇧2 shows Writings, on Sent", "showed tab sent")?;
-    let row = ui.log_since(&format!("email {plans} in the list: waiting to be sent"));
+    ui.key_logs("escape", "Escape from it: Sent", "showed list")?;
+    let row = ui.log_has(&format!("email {plans} in the list: waiting to be sent"));
     ui.check("its row: waiting to be sent", row)?;
     ui.wait(ms(600));
     ui.shot("waiting-row");
