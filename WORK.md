@@ -30,6 +30,9 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### App
 
+- [ ] `⌘Z` after going elsewhere puts mail back, a discarded draft or a moved contact, and nothing on the page shows it. In another list an envelope even flies back to where its row isn't. It should go to what was put back. Seen off screen with archiving undone in News, a new message discarded over the inbox, and a contact's move undone in the inbox.
+- [ ] A reply closed with Escape keeps its draft, but the thread doesn't show there is one, and `r` starts a second. It should open the one there is.
+- [ ] A reply opened from Drafts and sent stays in its thread, right, but under Drafts: its drawer is pulled out, and Escape goes to Drafts.
 - [ ] Two databases in one folder share its `Attachments/`, and the sweep at launch could clear the other's files. Seen in the code, not tried.
 - [ ] Search stops at 200 threads and says "200 messages" as if that were all.
 - [ ] The time a message has been read counts down in a window behind another, and under a question.
@@ -75,6 +78,13 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Another project's copy of the e2e kit may not have the `log_since` fix (94ae2f9): vendor it there with the skill's `bin/vendor`, then run its suite.
 
 ## Done
+
+### 2026-12-29 — What's sent is what's shown, and an agent's AI badge (`local-ais`)
+
+- [x] A new message or a forward sent goes on to its own page, in Sent, its envelope flying there. Escape is Sent, it selected. Before, it went back to the page it was written from. A reply stays in its thread, as it did.
+- [x] Beside a message an AI agent wrote, its name has "AI" after it in a small rounded outline in the rainbow's colors.
+- Looked at for the same: where every other action leaves you. What doesn't land on what was just done is under Pending, App.
+- [x] Checks: 671 Rust tests; 2,695 off screen; VM full 641 before this, then core, `agents`, `jmap`, `attach` and `window` 382, 0 failed.
 
 ### 2026-12-29 — Claude and Codex written to as contacts (`local-ais`)
 
