@@ -30,9 +30,6 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### App
 
-- [ ] `⌘Z` after going elsewhere puts mail back, a discarded draft or a moved contact, and nothing on the page shows it. In another list an envelope even flies back to where its row isn't. It should go to what was put back. Seen off screen with archiving undone in News, a new message discarded over the inbox, and a contact's move undone in the inbox.
-- [ ] A reply closed with Escape keeps its draft, but the thread doesn't show there is one, and `r` starts a second. It should open the one there is.
-- [ ] A reply opened from Drafts and sent stays in its thread, right, but under Drafts: its drawer is pulled out, and Escape goes to Drafts.
 - [ ] Two databases in one folder share its `Attachments/`, and the sweep at launch could clear the other's files. Seen in the code, not tried.
 - [ ] Search stops at 200 threads and says "200 messages" as if that were all.
 - [ ] The time a message has been read counts down in a window behind another, and under a question.
@@ -79,11 +76,20 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-29 — Landing on what was just done (`local-ais`)
+
+- [x] `⌘Z` and `⇧⌘Z` go to what they put back, or did again, if the page doesn't show it: the list it's in, or a contact's drawer, it selected, the envelope or picture flying to its place there. On the page already, the page stays. Before, a message archived and undone from News was put back out of sight.
+- [x] A message discarded as it was written is written on after `⌘Z`. A draft deleted from Drafts' list is selected there, as it was.
+- Decision: under Writings, mine put back is shown in Sent, not in the drawer its thread is in, which is another tab's.
+- [x] A reply closed with its draft kept is a "Draft" line under the message it answers. `r` there, or a click on the line, goes on with it. Before, `r` started a second one. With several, it's the one written last.
+- Decision: a draft being written in one window isn't opened in another, as each would save over the other: the window it's in comes to the front.
+- [x] A reply gone on with from Drafts and sent stays in its thread, now under Sent, and Escape is Sent, it selected.
+- [x] Checks: 672 Rust tests; 2,790 off screen; VM full 627 passed and 1 failed, a new check in `reply` that pressed `⌘O` where it isn't offered. Rewritten, `reply` passes whole (49, 0 failed), the app's code the same.
+
 ### 2026-12-29 — What's sent is what's shown, and an agent's AI badge (`local-ais`)
 
 - [x] A new message or a forward sent goes on to its own page, in Sent, its envelope flying there. Escape is Sent, it selected. Before, it went back to the page it was written from. A reply stays in its thread, as it did.
 - [x] Beside a message an AI agent wrote, and in a message's To, Cc and Bcc, its name has "AI" after it in a small rounded outline in the rainbow's colors. Its pill, while writing, has that outline too, and its name is in the text's own color there and among the suggestions. The operator's choice, in place of names in the rainbow's colors, which stay in Contacts and where an agent's waited for.
-- Looked at for the same: where every other action leaves you. What doesn't land on what was just done is under Pending, App.
 - [x] Checks: 671 Rust tests; 2,695 off screen; VM full 641 before this, then core, `agents`, `jmap`, `attach` and `window` 382, 0 failed. After the pill, the memo and the web: 671 and 2,695 again, and VM core and `agents` 278, 0 failed. Both real apps, asked through the app's code about an invented phishing message telling them to open a link with a code in it, looked the real site up and didn't open it.
 
 ### 2026-12-29 — Claude and Codex written to as contacts (`local-ais`)
