@@ -1,6 +1,7 @@
 //! Mail with an approved sender's address that Fastmail couldn't confirm is theirs: a red band over
 //! it says so, its images are chips and nothing of it loads, until Load images, for that message
-//! alone. Hers that passed has no band. In a thread, the band's over the message it's about.
+//! alone. Hers that passed has no band. In a thread, the band's over the message it's about. A new
+//! sender's, forwarded, has chips in mine too, till they're approved, and again once it's in Spam.
 
 use std::time::Duration;
 
@@ -110,5 +111,57 @@ pub fn run(ui: &mut Ui) -> Checked {
             if hers.1 < band.1 && band.1 < forged.1),
     )?;
     ui.shot("in-her-thread");
-    Ok(())
+    ui.key_logs("escape", "Escape: the list", "showed list")?;
+
+    ui.step("A new sender's, forwarded: mine shows its photos only once they'd load in theirs");
+    let (theirs, _) = ui.deliver_html(
+        "stranger@example.org",
+        "Look at these",
+        PHOTOS,
+        &photo_files(),
+    );
+    open(ui, theirs)?;
+    ui.key_logs("f", "f forwards it", "opened compose (Forward")?;
+    ui.wait(ms(500));
+    ui.type_text("nobody@example.com");
+    ui.key("tab tab");
+    ui.type_text("Is this real?");
+    ui.advance(ms(1000));
+    let mine = ui.id_of("Fwd: Look at these");
+    ui.key_logs(
+        "cmd-enter",
+        "⌘Return sends it",
+        &format!("sent email {mine}"),
+    )?;
+    ui.wait(ms(1500));
+    let page = ui.log_since(&format!("opened email {mine}"));
+    ui.check("its page, in Sent", page)?;
+    let drawn = ui.log_since(&format!("{photo} at "));
+    ui.check("no photo drawn: chips", !drawn)?;
+    ui.shot("forwarded-unapproved");
+    ui.key_logs("escape", "Escape: Sent", "showed list")?;
+    ui.key_logs("!", "⇧1: the inbox", "showed tab inbox")?;
+    open(ui, theirs)?;
+    ui.key_logs(
+        "q",
+        "q approves them",
+        "approved sender stranger@example.org",
+    )?;
+    ui.key_logs("@", "⇧2: Sent", "showed tab sent")?;
+    open(ui, mine)?;
+    let drawn = ui.log_since(&format!("{photo} at "));
+    ui.check("the photo's drawn in mine now", drawn)?;
+    ui.shot("forwarded-approved");
+    // Theirs in Spam meanwhile, mine still on the page.
+    ui.log_mark();
+    ui.execute(&format!(
+        "update threads set mailbox = 'junk'
+         where id = (select thread_id from emails where id = {theirs})"
+    ));
+    ui.cx.update(crate::mail::changed_on_server);
+    ui.settle();
+    ui.wait(ms(400));
+    ui.shot("forwarded-spam");
+    let chips = ui.log_since(&format!("images of email {mine} don't load now"));
+    ui.check("theirs moved to Spam, they're chips again", chips)
 }

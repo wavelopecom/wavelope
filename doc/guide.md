@@ -54,6 +54,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 ### Remote content
 
 - Remote images load only in my outgoing mail and in mail from approved, unblocked senders, never in Spam. Any error blocks them (`Store::remote_content`).
+- My own mail that forwards or answers a message loads images only if that message would now: not if its sender isn't approved, or it's in Spam. Approving them later brings the images back. If that message isn't here any more, or I wrote mine in another app that didn't say which it was, anything forwarded or quoted in it keeps mine from loading any.
 - Anyone can write an approved sender's address on their mail. If Fastmail delivered it and couldn't confirm the domain sent it, a red band over the message says so and nothing remote loads, until Load images, for that message alone. A DMARC pass confirms it. If the domain has no DMARC, so does its own DKIM signature or SPF. Mail brought in from elsewhere, which Fastmail never checked, loads as usual.
 - Mail from one of my own addresses loads nothing without a DMARC pass by Fastmail. No other server's word is taken for either.
 - For anyone else, an image is a chip in the text. A click opens its link in the browser, or a picture that came with the message in its app. An attachment that isn't a picture by its type and its name is never opened from a chip, only from its row.

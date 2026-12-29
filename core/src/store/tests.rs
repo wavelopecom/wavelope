@@ -11,6 +11,80 @@ fn at(minutes: i64) -> DateTime<Utc> {
 }
 
 #[test]
+fn mine_loads_what_it_forwards_or_answers_only_as_that_would() {
+    let store = Store::open_in_memory().unwrap();
+    crate::sample::seed_at(&store, Utc::now()).unwrap();
+    let email = |id: EmailId| store.email(id).unwrap().unwrap();
+    let remote = |id: EmailId| store.remote_content(&email(id));
+    let from = |address: &str| -> EmailId {
+        let sql = "SELECT id FROM emails WHERE from_address = ?1 AND role = 'received' LIMIT 1";
+        (store.connection)
+            .query_row(sql, [address], |row| row.get(0))
+            .unwrap()
+    };
+    let write = |subject: &str, body: Rich, answers: Option<EmailId>, forwards: Option<EmailId>| {
+        let draft = Draft {
+            to: "peter@example.sk".into(),
+            cc: String::new(),
+            bcc: String::new(),
+            subject: subject.into(),
+            body: body.to_text(),
+            rich: Some(body.to_json()),
+            language: Language::EnglishUs,
+            in_reply_to: answers,
+        };
+        let id = store.save_draft(None, &draft, Utc::now()).unwrap();
+        if let Some(original) = forwards {
+            store.set_forward_of(id, original).unwrap();
+        }
+        id
+    };
+    let emma = from("emma@talenthub.io");
+    let forward = crate::format::forward_body(&email(emma));
+    let reply = crate::format::reply_body(&email(emma));
+    let forwarded = write("Fwd: Roles", forward.clone(), None, Some(emma));
+    let answered = write("Re: Roles", reply.clone(), Some(emma), None);
+    // An answer to my own, and one sent.
+    let again = write("Re: Roles", Rich::plain("And?"), Some(answered), None);
+    store.send_draft(forwarded, "", Utc::now()).unwrap();
+    let all = || [forwarded, answered, again].map(remote);
+    // A new sender's: nothing, till they're approved. Then in Spam, nothing again.
+    assert_eq!(all(), [RemoteContent::Blocked; 3]);
+    let sender = store.sender_of(emma).unwrap().unwrap().contact_id;
+    store.set_sender_approved(sender, true).unwrap();
+    assert_eq!(all(), [RemoteContent::Allowed; 3]);
+    let thread = store.thread_of(emma).unwrap().unwrap();
+    store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Junk))
+        .unwrap();
+    assert_eq!(all(), [RemoteContent::Blocked; 3]);
+    store
+        .set_thread_state(thread, ThreadState::at(Mailbox::Inbox))
+        .unwrap();
+    // Gone, it can't be known, approved or not: nothing. What's only mine still does.
+    (store.connection)
+        .execute("DELETE FROM emails WHERE id = ?1", [emma])
+        .unwrap();
+    assert_eq!(
+        [forwarded, answered].map(remote),
+        [RemoteContent::Blocked; 2]
+    );
+    let mine = write("Photos", Rich::plain("Here they are."), None, None);
+    assert_eq!(remote(mine), RemoteContent::Allowed);
+    // As it looks, for want of an original: by the subject alone too.
+    for (subject, body) in [
+        ("Roles", forward),
+        ("Roles", reply),
+        ("Fwd: Roles", Rich::plain("Look")),
+    ] {
+        assert_eq!(
+            remote(write(subject, body, None, None)),
+            RemoteContent::Blocked
+        );
+    }
+}
+
+#[test]
 fn remote_content_loads_only_for_my_own_mail_and_approved_senders_out_of_spam() {
     let store = Store::open_in_memory().unwrap();
     crate::sample::seed_at(&store, Utc::now()).unwrap();

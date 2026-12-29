@@ -52,10 +52,16 @@ pub use changes::Change;
 use rows::*;
 use schema::{MIGRATIONS, SCHEMA, migrate};
 
+/// How many of my own messages, each answering the one before, `Store::mine_loads` goes back
+/// through to someone else's.
+const MOST_ANSWERED: usize = 50;
+
 /// How far a message's sender is trusted (`Store::trust`): what `Store::remote_content` and
 /// `Store::doubt` go by.
 enum Trust {
-    /// Mine, or an approved sender's.
+    /// I wrote it, answering or forwarding these messages, if any (`Store::mine_loads`).
+    Mine(Vec<EmailId>),
+    /// An approved sender's, or mine with nothing in it that mayn't load.
     Allowed,
     /// Neither, or it can't be known.
     Blocked,
@@ -950,11 +956,15 @@ impl Store {
     /// all, anything in Spam (spam goes before who sent it: a known sender's name on it may be
     /// a lie), an AI agent (what it read may have it write a picture's address that carries mail
     /// away), an error reading it. Anyone can write their address, or mine, on theirs: mail that
-    /// may not be from who it says (`doubt`) loads nothing until I say so (`load_remote`).
+    /// may not be from who it says (`doubt`) loads nothing until I say so (`load_remote`). And
+    /// mine has others' mail in it, forwarded or quoted: it loads only what that would, on its own
+    /// (`mine_loads`).
     pub fn remote_content(&self, email: &Email) -> RemoteContent {
         match self.trust(email) {
             Trust::Allowed | Trust::Doubtful { load: true } => RemoteContent::Allowed,
-            Trust::Blocked | Trust::Doubtful { load: false } => RemoteContent::Blocked,
+            Trust::Mine(_) | Trust::Blocked | Trust::Doubtful { load: false } => {
+                RemoteContent::Blocked
+            }
         }
     }
 
@@ -964,7 +974,7 @@ impl Store {
         match self.trust(email) {
             Trust::Doubtful { load: true } => Some(RemoteContent::Allowed),
             Trust::Doubtful { load: false } => Some(RemoteContent::Blocked),
-            Trust::Allowed | Trust::Blocked => None,
+            Trust::Mine(_) | Trust::Allowed | Trust::Blocked => None,
         }
     }
 
@@ -977,6 +987,43 @@ impl Store {
     }
 
     fn trust(&self, email: &Email) -> Trust {
+        self.trust_within(email, MOST_ANSWERED)
+    }
+
+    /// `trust`, of mine going no further than `answered` messages back.
+    fn trust_within(&self, email: &Email, answered: usize) -> Trust {
+        match self.trust_sender(email) {
+            Trust::Mine(originals) => match self.mine_loads(email, &originals, answered) {
+                Ok(true) => Trust::Allowed,
+                Ok(false) | Err(_) => Trust::Blocked,
+            },
+            trust => trust,
+        }
+    }
+
+    /// Whether `email`, mine, loads remote content: not only my words are in it. Answering or
+    /// forwarding `originals`, as each of them does now: one in Spam since, or its sender
+    /// approved, and it changes. With none known (deleted, or sent from elsewhere), only if
+    /// nothing in it is someone else's.
+    fn mine_loads(&self, email: &Email, originals: &[EmailId], answered: usize) -> Result<bool> {
+        if originals.is_empty() {
+            return Ok(!crate::rich::shown(email).has_others(&email.subject));
+        }
+        let Some(answered) = answered.checked_sub(1) else {
+            return Ok(false);
+        };
+        for &original in originals {
+            let original = self.email(original)?.context("the original is gone")?;
+            let trust = self.trust_within(&original, answered);
+            if !matches!(trust, Trust::Allowed | Trust::Doubtful { load: true }) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Who wrote `email`, and what's known of them.
+    fn trust_sender(&self, email: &Email) -> Trust {
         // Read role, filing, trust, the headers and the server in one snapshot, even with a
         // concurrent sync.
         let read = self
@@ -986,7 +1033,7 @@ impl Store {
                     coalesce(e.role = 'received' AND t.mailbox IS NOT 'junk'
                              AND c.approved AND NOT c.blocked AND c.agent IS NULL, 0) AS trusted,
                     coalesce(c.me, 0) AS me, e.headers, e.jmap_id IS NOT NULL AS on_server,
-                    e.load_remote,
+                    e.load_remote, e.forward_of, e.in_reply_to,
                     (SELECT value FROM sync_state WHERE key = 'server') AS server
              FROM emails e JOIN threads t ON t.id = e.thread_id
              LEFT JOIN contact_addresses a ON a.id = e.from_address_id
@@ -996,7 +1043,9 @@ impl Store {
             .and_then(|mut statement| {
                 statement.query_row(params![email.id, email.from.email], |row| {
                     if row.get("mine")? {
-                        return Ok(Trust::Allowed);
+                        let originals: [Option<EmailId>; 2] =
+                            [row.get("forward_of")?, row.get("in_reply_to")?];
+                        return Ok(Trust::Mine(originals.into_iter().flatten().collect()));
                     }
                     if !row.get::<_, bool>("trusted")? {
                         return Ok(Trust::Blocked);

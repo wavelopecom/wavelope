@@ -63,6 +63,15 @@ impl Rich {
         (own, forwards)
     }
 
+    /// Whether there's someone else's mail in it, by how it looks: quoted, or forwarded (or
+    /// `subject` says it is).
+    pub fn has_others(&self, subject: &str) -> bool {
+        self.paragraphs.iter().any(|paragraph| paragraph.quote > 0)
+            || self.end_quote().is_some()
+            || says_forward(subject)
+            || !self.split_forwards(subject).1.is_empty()
+    }
+
     /// The line a list shows for a message that came in (`preview`): what it says, never a
     /// forward's header. With nothing written above what it forwards, what that says.
     pub fn message_preview(&self, subject: &str, limit: usize) -> String {

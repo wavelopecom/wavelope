@@ -190,7 +190,11 @@ impl Texts {
         });
         self.address
             .update(cx, |field, cx| field.set_rich_text(&linked, Vec::new(), cx));
-        self.images_load = images_load(cx.store(), email);
+        let load = images_load(cx.store(), email);
+        if self.images_load && !load {
+            debug_log(format_args!("images of email {} don't load now", email.id));
+        }
+        self.images_load = load;
         self.small_squares = crate::images::small_squares(cx);
         let all = rich::shown(email);
         self.inline = all.inline_images();
@@ -336,8 +340,9 @@ pub(super) fn some_paragraph(rich: Rich) -> Rich {
     }
 }
 
-/// Whether a message's images load: an approved sender's, or mine (`Store::remote_content`, as
-/// its original's do). Anyone else's never load anything.
+/// Whether a message's images load: an approved sender's, or mine with nothing in it of anyone
+/// else's that wouldn't (`Store::remote_content`, as its original's do). Anyone else's never load
+/// anything.
 pub(super) fn images_load(store: &Store, email: &Email) -> bool {
     store.remote_content(email) == RemoteContent::Allowed
 }
