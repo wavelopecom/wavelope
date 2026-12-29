@@ -76,6 +76,16 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-29 — Claude and Codex written to as contacts (`local-ais`)
+
+- [x] The two command-line apps are looked for in the background as the app starts, and those found are contacts in a new drawer, Contacts' Agents (`⇧F`), each with its own mark built in. Picked by name in To, Cc or Bcc, their names are in the colors of the rainbow. Under what's sent: "Waiting for Claude to respond…" with the seconds, or why it didn't answer, with Try again. The answer comes into the thread as mail.
+- They answer by a JSON schema (`claude -p --json-schema`, `codex exec --output-schema`), and are given the thread and the message it forwards with raw headers, links' real targets, attachments' names and what's known of the sender.
+- Decision, a default not asked about: no tools, files, web, connectors or settings for either, as mail is written by anyone. Codex has no one switch for that, so every feature it lists is turned off, and it isn't asked if the list can't be read or its shell isn't on it. It still reads the user's own `~/.codex/AGENTS.md`.
+- Decisions, defaults not asked about: an agent's address (`claude@agents.invalid`) never goes out, so what's sent to agents alone, and every answer, stays on this Mac. People written to as well get the message without the agent named. An answer loads nothing remote. It has 10 minutes. A question survives a restart. An answer brings its thread back from the archive or the Trash, as new mail does, and leaves it in Spam.
+- `--agents DIR` looks in that folder alone. The VM's runs always have it, with stand-ins or nothing, so no real agent is ever run there; off screen nothing is run at all.
+- Quitting leaves an agent that's still answering to finish by itself: its answer is lost, and it's asked again at the next launch.
+- [x] Checks: 671 Rust tests; 2,691 off screen; VM core, `agents`, `contacts`, `toolbar` and `search` 375, 0 failed. Both real apps asked once with an invented phishing message: Claude answered in 6 seconds, Codex in 9.
+
 ### 2026-12-28 — `t` in Spam deletes for good
 
 - [x] `t` on a thread in Spam asks "Permanently delete this thread?" and deletes it, from the server too, instead of moving it to the Trash. It works on a row, an open thread, a thread in its own window and rows marked, and for spam among a search's results. `⌘Z` can't bring it back.
