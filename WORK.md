@@ -76,6 +76,13 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-29 — Taken out of Spam, a message is stayed with (`spam-button`)
+
+- [x] `q` in Spam (Not spam) keeps the message open, now under the drawer it went to. On Spam's list, the page goes to that drawer's list, it selected, its envelope flying out of Spam to its row. Before, the page went on to the next in Spam.
+- `⌘Z` and `⇧⌘Z` take the page along the same way. Held out of someone else's thread, the message is shown back in it. Several marked: the page goes to the first one's list. From a search or a contact's page, the page stays where it is. A window of its own stays open.
+- Decision, a default not asked about: only `q`. `s`, `a` and `d` in Spam sort as anywhere, the page going on to the next, and so does Stop blocking in Blocked.
+- [x] Checks: 672 Rust tests; 2,835 off screen; VM core, `spam`, `new-sender` and `window` 339 passed and 1 failed, a check in `spam` that clicked before the list had settled after `⌘Z`. With a wait there, `spam` passes whole (24, 0 failed), the app's code the same.
+
 ### 2026-12-29 — A Spam button for a new sender (`spam-button`)
 
 - [x] A new sender's message has Spam under its subject, on the right of Approve and Block. It does what `x` does: the thread goes to Spam without asking, they're a spammer, and `⌘Z` takes it back. Mail in Blocked or Spam keeps its one button.
