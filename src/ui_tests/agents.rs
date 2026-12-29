@@ -120,6 +120,10 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("opened email {id}"),
     )?;
     ui.wait(ms(3200));
+    // Down to the page's end: in a window as low as CI's, the line's under the drawers.
+    let middle = (ui.width() / 2, ui.height() / 2);
+    ui.scroll(middle, -200, 5, 20);
+    ui.wait(ms(1200));
     let waiting = format!("waiting for claude under email {id}: ");
     let seconds = |ui: &Ui| -> Option<u32> {
         (ui.lines_since().iter().rev())
@@ -141,6 +145,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(300));
     let again = ui.at_since(&format!("ask claude again button of email {id}"));
     ui.check("Try again under it", again.is_some())?;
+    let drawers = ui.at("drawer sent").expect("Sent's drawer").1;
+    let clear = again.is_some_and(|again| again.1 < drawers - 20);
+    ui.check(
+        &format!("clear of the drawers ({again:?}, over {drawers})"),
+        clear,
+    )?;
     ui.shot("failed");
     ui.log_mark();
     ui.click(again.unwrap());
