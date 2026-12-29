@@ -434,7 +434,7 @@ The agent should be able to get to all email raw details (headers, etc.) to be a
 
 ### Local AIs
 
-Write to or forward messages to AI agents, that are detected asynchronously when the app starts and show in a new Contacts > Agents drawer. We should support detecting Claude and Codes CLIs for now. 
+Write to or forward messages to AI agents, that are detected asynchronously when the app starts and show in a new Contacts > Agents drawer. We should support detecting Claude and Codex CLIs for now. 
 
 In a To:, Cc: or Bcc: fields I should then be able to select them by name, but they need to have special color, maybe some rainbow style.
 
