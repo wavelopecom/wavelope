@@ -65,7 +65,7 @@ Paths are under `core/src/`.
 | `store/cache.rs` | downloaded attachments |
 | `store/contacts.rs`, `store/merge.rs`, `store/held.rs` | contacts, merging them, messages held out of a thread |
 | `store/dots.rs` | which dots beside the toolbar's tabs and on Spam's drawer are on, and the latest news and spam seen |
-| `agents.rs`, `store/agents.rs` | the AI agents: found, asked without their tools; what they're asked and told, and their answers as mail |
+| `agents.rs`, `store/agents.rs` | the AI agents: found, asked with no tools but the web; what they're asked and told, and their answers as mail |
 | `store/settings.rs` | signatures, language rules, words, settings |
 | `store/sync.rs`, `store/records.rs`, `store/cards.rs` | the sync's side of the database, the records, the address book |
 | `sync.rs`, `sync/push.rs` | the sync: changes followed, status; the server's push stream |

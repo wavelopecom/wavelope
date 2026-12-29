@@ -597,7 +597,10 @@ fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
             .flex_none()
             .text_size(ui_px(15.))
             .text_color(theme.secondary_text)
-            .child("Runs on this Mac, without its tools. What you send it goes to its own service.")
+            .child(
+                "Looks things up on the web, but can't reach your files. What you send goes to its \
+                 own service.",
+            )
             .into_any_element();
         (heading, None)
     } else {
