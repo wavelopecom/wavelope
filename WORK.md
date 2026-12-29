@@ -82,7 +82,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [x] Found by the operator: a spammer's image was drawn in my forward of it. `Store::remote_content` allowed anything in mail I sent, whoever wrote it. The original's window (`⇧O`) and a quote shown in a reply had the same hole.
 - Mine now goes by the message it forwards or answers, as that is now: moved to Spam or its sender blocked, mine shows chips too, and approved, it draws them. An answer to my own goes back to whoever it was first written to.
 - Decision, the operator's: with that message gone (Spam is deleted after 30 days) or unknown, nothing loads. Older forwards and quotes with images are chips for good, as which message they were of wasn't kept.
-- Decision, the operator's: what's sent still has the images. What loads for whom I write to is their app's to decide.
+- Decision, a default the operator questioned the other way of and hasn't confirmed: what's sent still has the images. What loads for whom I write to is their app's to decide.
 - [x] Checks: 673 Rust tests; 2,849 off screen; VM core, `agents` and `attach` 313, 0 failed.
 
 ### 2026-12-29 — Taken out of Spam, a message is stayed with (`spam-button`)
