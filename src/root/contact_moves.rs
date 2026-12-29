@@ -176,7 +176,8 @@ impl Root {
 
     /// ⌘Z undid moving contacts `moves`: the first one's picture flies back out of the drawer to
     /// their card, if it shows (on the index, or their page), which unfolds out of it, the others'
-    /// splitting from it to theirs: `flew contact N back from CODE`.
+    /// splitting from it to theirs: `flew contact N back from CODE`. If none of them shows, the
+    /// page goes to the index they're back in first.
     pub(super) fn undid_contact_moves(
         &mut self,
         moves: &[ContactMove],
@@ -188,6 +189,13 @@ impl Root {
             return;
         };
         let (id, from) = (lead.contact, lead.to);
+        if matches!(self.page, Page::Contacts) {
+            self.contacts.update(cx, |contacts, cx| contacts.reload(cx));
+        }
+        let opened = !self.shows_contacts(moves, cx);
+        if opened && !self.go_to_contacts(moves, window, cx) {
+            return;
+        }
         let on_index = matches!(self.page, Page::Contacts);
         // Nothing flies: they're selected where they are.
         if cx.reduce_motion() {
@@ -203,8 +211,8 @@ impl Root {
         let (lifts, size) = match &self.page {
             Page::Contacts => {
                 let ids: Vec<ContactId> = moves.iter().map(|moved| moved.contact).collect();
-                let lifts =
-                    (self.contacts).update(cx, |contacts, cx| contacts.land(&ids, started, cx));
+                let lifts = (self.contacts)
+                    .update(cx, |contacts, cx| contacts.land(&ids, opened, started, cx));
                 (lifts, contact_list::PICTURE)
             }
             Page::List if self.list.read(cx).contact().is_some_and(|c| c.id == id) => {

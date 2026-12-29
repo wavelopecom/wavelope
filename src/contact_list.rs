@@ -441,10 +441,11 @@ impl ContactList {
     /// Undone, contacts `ids` moved back from another drawer, their pictures flying back from
     /// `started`: the index read again, the first of them selected, and each card unfolding out of
     /// its picture as it lands, its room opening for it (or, listed still, a search's, fading out
-    /// first). Returns those listed, top down, and where each one's picture goes, for the flight.
+    /// first; not on an index just gone to for them, `opened`). Returns those listed, top down, and where each one's picture goes, for the flight.
     pub fn land(
         &mut self,
         ids: &[ContactId],
+        opened: bool,
         started: Instant,
         cx: &mut Context<Self>,
     ) -> Vec<(ContactId, Lift)> {
@@ -458,7 +459,7 @@ impl ContactList {
                 id,
                 started,
                 direction: Direction::Back,
-                stays: before.contains(&id),
+                stays: !opened && before.contains(&id),
                 lift: lift.clone(),
             });
             lifts.push((id, lift));

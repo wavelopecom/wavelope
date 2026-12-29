@@ -506,6 +506,11 @@ pub fn run(ui: &mut Ui) -> Checked {
         "select subject from emails where id = {discarded}"
     ));
     ui.equals("as it was", subject.as_str(), "Not this one")?;
+    let writing = ui.log_since(&format!("opened compose (Draft({discarded}))"));
+    ui.check("and on its page, to go on writing it", writing)?;
+    ui.wait(ms(500));
+    ui.shot("discarded-back");
+    ui.key_logs("escape", "Escape keeps it", "showed tab drafts")?;
     let selected = ui.selected();
     ui.equals("selected in the drafts' list", selected, Some(discarded))?;
 

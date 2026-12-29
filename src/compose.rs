@@ -66,7 +66,7 @@ use crate::keys::CloseWindow;
 use crate::languages;
 use crate::layout;
 use crate::layout::Layout;
-use crate::mail::{self, MailAction};
+use crate::mail;
 use crate::margin::{self, Side, Who};
 use crate::pills;
 use crate::quote_button;
@@ -1784,7 +1784,7 @@ impl ComposeView {
         });
     }
 
-    /// Deletes the draft for good (`MailAction::Delete` on a draft: ⌘Z brings it back), with
+    /// Deletes the draft for good (`Mail::discard_writing`: ⌘Z goes on writing it), with
     /// what's written since it was last saved.
     fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.finished {
@@ -1797,7 +1797,7 @@ impl ComposeView {
         }
         if let Some(id) = self.draft_id.filter(|_| !gone) {
             let mail = mail::mail(cx);
-            match mail.update(cx, |mail, cx| mail.perform(MailAction::Delete, id, cx)) {
+            match mail.update(cx, |mail, cx| mail.discard_writing(id, cx)) {
                 Ok(Some(_)) => log::info!("discarded draft {id}"),
                 Ok(None) => {}
                 Err(error) => {

@@ -561,6 +561,19 @@ impl MailList {
             .map(|email| email.id)
     }
 
+    /// The rows of messages `ids`' threads, top down, loading the rest of the mailbox if none of
+    /// them is in the pages loaded.
+    pub fn rows_loading(&mut self, ids: &[EmailId], cx: &mut Context<Self>) -> Vec<EmailId> {
+        if self.first_of(ids, cx).is_none() {
+            self.load_rest(cx);
+        }
+        let rows: HashSet<EmailId> = ids.iter().filter_map(|&id| self.row_for(id, cx)).collect();
+        self.ids()
+            .into_iter()
+            .filter(|id| rows.contains(id))
+            .collect()
+    }
+
     /// Done with the rows marked but `ids` (an action refused them): only they stay marked, `v`
     /// off.
     pub fn keep_marked(&mut self, ids: &[EmailId], cx: &mut Context<Self>) {

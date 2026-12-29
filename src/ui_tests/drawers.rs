@@ -205,7 +205,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(1_400));
     let place = ui.mailbox_of(sent);
     ui.equals("back in Sent", place.as_str(), "sent")?;
-    ui.key_logs("shift-s", "⇧S: Sent, Writings' still", "showed tab sent")?;
+    ui.equals(
+        "the page there too, Writings' still",
+        ui.pulled_out().as_str(),
+        "sent",
+    )?;
+    ui.equals("it selected", ui.selected(), Some(sent))?;
 
     ui.step(
         "Blocked, Spam and the Trash are News's too: ⇧E ⇧X ⇧T open them with News still open, \

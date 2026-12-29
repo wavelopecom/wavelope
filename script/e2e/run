@@ -1001,6 +1001,16 @@ scenario_later() {
   check "⌘Z puts it back again" wait_for 3 log_since "undid Moved to Sort through of email $q4"
   check "in Get back to" equals "$(mailbox_of "$q4")" later
   sleep 1.3
+  key $KEY_S
+  check "S again" wait_for 3 log_since "moved email $q4 to inbox"
+  sleep 1.3
+  key $KEY_3 shift
+  check "⇧3: News" wait_for 3 log_since "showed tab news"
+  log_mark
+  key $KEY_Z cmd
+  check "⌘Z from there goes back to Get back to" wait_for 3 log_since "went to email $q4 in later"
+  check "it selected" wait_for 3 selected_is "$q4"
+  sleep 1.3
 }
 
 scenario_compose() {

@@ -572,6 +572,18 @@ pub fn run(ui: &mut Ui) -> Checked {
         "⌘Z: Emma a new sender again",
         &format!("undid moving contact {emma} to drawer approved"),
     )?;
+    let index = ui.log_since("showed drawer new senders");
+    ui.check("not on the page, his: to New senders' index", index)?;
+    ui.key_logs(
+        "enter",
+        "she's selected there: Return opens her page",
+        &format!("showed contact {emma}"),
+    )?;
+    ui.key_logs(
+        "l",
+        "l: his, after hers",
+        &format!("showed contact {lukas}"),
+    )?;
     ui.key_logs(
         "h",
         "h: her page, before his",

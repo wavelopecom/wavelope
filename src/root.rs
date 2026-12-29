@@ -69,6 +69,7 @@ mod drawers;
 mod find;
 mod flights;
 mod history;
+mod landing;
 mod more_menu;
 mod pages;
 mod toolbar;
@@ -998,8 +999,10 @@ impl Root {
     }
 
     /// ⌘Z (outside a text field): puts back what the last action changed, and shows that
-    /// message again: on its page, if it was sorted from there and the page went on. A contact
-    /// moved, back in their drawer (`undid_contact_moves`).
+    /// message again: on its page, if it was sorted from there and the page went on; where it is
+    /// on the page; or in the list it's back in, which the page goes to (`landing.rs`). A contact
+    /// moved, back in their drawer (`undid_contact_moves`). A draft discarded as it was written is
+    /// written on.
     fn undo(&mut self, _: &text_field::Undo, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
         let result = mail::mail(cx).update(cx, |mail, cx| mail.undo(cx));
@@ -1010,6 +1013,10 @@ impl Root {
             }
             _ => return,
         };
+        let writing = mail::mail(cx).update(cx, |mail, _| mail.was_being_written(&group));
+        if let Some(draft) = writing {
+            return self.write(ComposeKind::Draft(draft), window, cx);
+        }
         // Done to many rows at once (marked): they're back in the list, the first selected, and
         // one envelope flies back, to it, those of the others splitting from it.
         let [done] = &group[..] else {
@@ -1027,7 +1034,14 @@ impl Root {
                     (back.into_iter()).filter(|&id| Some(id) != first).collect();
                 (first, others, came_back)
             });
-            if let (Page::List, Some(to), Some(from)) = (&self.page, first, came_back) {
+            if !self.shows_any(&ids, cx) {
+                let from = group.iter().find_map(|done| done.to);
+                if let Some((to, others)) = self.go_to_mail(&ids, window, cx)
+                    && let Some(from) = from
+                {
+                    self.fly_back(to, &others, from, cx);
+                }
+            } else if let (Page::List, Some(to), Some(from)) = (&self.page, first, came_back) {
                 self.fly_back(to, &others, from, cx);
             }
             return;
@@ -1069,7 +1083,16 @@ impl Root {
             list.select(id, cx);
             list.row_for(id, cx)
         });
-        // Only when the list shows (another message may be open meanwhile), to its row.
+        // It isn't on the page (another list, another message, the contacts): to where it is.
+        if !self.shows_any(&[id], cx) {
+            if let Some((row, _)) = self.go_to_mail(&[id], window, cx)
+                && let Some(from) = came_back
+            {
+                self.fly_back(row, &[], from, cx);
+            }
+            return;
+        }
+        // Only when the list shows (its thread may be open), to its row.
         if let Some(from) = came_back
             && matches!(self.page, Page::List)
         {
@@ -1079,7 +1102,7 @@ impl Root {
 
     /// ⇧⌘Z (outside a text field): does what ⌘Z undid last again, unasked, and shows it as it
     /// showed the first time: the envelopes (or a contact's picture) fly off, and the page goes on
-    /// from a message sorted on it.
+    /// from a message sorted on it. What the page doesn't show, it goes to, where it is after.
     fn redo(&mut self, _: &text_field::Redo, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
         // Where it is now, before it goes.
@@ -1094,9 +1117,14 @@ impl Root {
         match next {
             mail::Undo::Contacts(moves) => {
                 let selected = self.selected_contact(cx);
-                if redo(cx).is_some()
-                    && let Some(to) = moves.first().map(|moved| moved.to)
-                {
+                let shown = self.shows_contacts(&moves, cx);
+                if redo(cx).is_none() {
+                    return;
+                }
+                if !shown {
+                    self.list.update(cx, |list, cx| list.reload(cx));
+                    self.go_to_contacts(&moves, window, cx);
+                } else if let Some(to) = moves.first().map(|moved| moved.to) {
                     let moved: Vec<_> = moves.iter().map(|moved| moved.contact).collect();
                     self.contacts_moved(&moved, to, selected, window, cx);
                 }
@@ -1104,16 +1132,18 @@ impl Root {
             mail::Undo::Mail(group) if group.len() == 1 => {
                 let id = group[0].email_id;
                 let before = self.before(id, cx);
-                let shows = on_list || before.open.is_some();
+                let shown = self.shows_any(&[id], cx);
                 if redo(cx).is_none() {
+                    return;
+                }
+                if !shown {
+                    self.go_to_mail(&[id], window, cx);
                     return;
                 }
                 // Its row isn't on screen: its paper fades in as it folds. (Not one still in the
                 // air from before, if nothing flies now.)
                 let nowhere = on_list && before.from.is_none() && group[0].to.is_some();
-                if shows {
-                    self.acted(&group[0], before, window, cx);
-                }
+                self.acted(&group[0], before, window, cx);
                 if let Some(flight) = self.flight.as_mut().filter(|_| nowhere) {
                     flight.nowhere = true;
                 }
@@ -1131,7 +1161,12 @@ impl Root {
                     true => self.rows_of(&ids, cx),
                     false => HashMap::new(),
                 };
+                let shown = self.shows_any(&ids, cx);
                 if redo(cx).is_none() {
+                    return;
+                }
+                if !shown {
+                    self.go_to_mail(&ids, window, cx);
                     return;
                 }
                 self.acted_on_rows(&group, from, window, cx);

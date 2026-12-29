@@ -2,6 +2,7 @@
 //! windows. Every window shares one `Mail`, and listens to it to stay up to date: a message
 //! archived in its own window disappears from the main window's list.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use anyhow::Result;
@@ -42,6 +43,8 @@ pub enum MailEvent {
 pub struct Mail {
     /// What's been done since launch, for ⌘Z.
     actions: Actions,
+    /// The drafts discarded as they were written (not from Drafts' list): ⌘Z goes on writing them.
+    discarded_writing: HashSet<EmailId>,
 }
 
 impl EventEmitter<MailEvent> for Mail {}
@@ -164,6 +167,23 @@ impl Mail {
             None => shake::start(email_id, cx),
         }
         Ok(done)
+    }
+
+    /// Discards draft `id` as it's written (`MailAction::Delete`): ⌘Z goes on writing it.
+    pub fn discard_writing(&mut self, id: EmailId, cx: &mut Context<Self>) -> Result<Option<Done>> {
+        let done = self.perform(MailAction::Delete, id, cx)?;
+        if done.is_some() {
+            self.discarded_writing.insert(id);
+        }
+        Ok(done)
+    }
+
+    /// Whether what was just undone is a draft discarded as it was written.
+    pub fn was_being_written(&mut self, undone: &[Done]) -> Option<EmailId> {
+        let [done] = undone else {
+            return None;
+        };
+        (self.discarded_writing.remove(&done.email_id)).then_some(done.email_id)
     }
 
     /// Does `action` to each of the messages `ids`, one thing for ⌘Z to undo

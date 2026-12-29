@@ -42,6 +42,7 @@ mod forward;
 mod history;
 mod hover_card;
 mod image_menu;
+mod landing;
 mod later;
 mod link_editor;
 mod link_menu;
@@ -118,6 +119,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("memo", memo::run),
     ("blocked-recipients", blocked_recipients::run),
     ("later", later::run),
+    ("landing", landing::run),
     ("compose", compose::run),
     ("drafts", drafts::run),
     ("writing", writing::run),
