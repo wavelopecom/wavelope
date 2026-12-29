@@ -434,7 +434,15 @@ The agent should be able to get to all email raw details (headers, etc.) to be a
 
 ### Local AIs
 
-Write to or forward messages to AI agents, configured in contacts. Only available to be done locally on the same machine as the AI. Stuff like, "improve this email for me", draft a response to this "...".
+Write to or forward messages to AI agents, that are detected asynchronously when the app starts and show in a new Contacts > Agents drawer. We should support detecting Claude and Codes CLIs for now. 
+
+In a To:, Cc: or Bcc: fields I should then be able to select them by name, but they need to have special color, maybe some rainbow style.
+
+Once such email is sent, there should be an indicator under it, something like "Waiting for Claude to respond..." with how many seconds it's waiting.
+
+It should use the structured/schema output options of these CLIs where available.
+
+It should supply enough information about the email to the agent, so that it can be used for things like "Do you think this is legit?" and I forward it some message. So it should see all the headers, etc.
 
 ## Peak
 
