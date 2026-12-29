@@ -76,6 +76,12 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-29 — A Spam button for a new sender (`spam-button`)
+
+- [x] A new sender's message has Spam under its subject, on the right of Approve and Block. It does what `x` does: the thread goes to Spam without asking, they're a spammer, and `⌘Z` takes it back. Mail in Blocked or Spam keeps its one button.
+- Decision, a default not asked about: its words are red, as Block's are. Their page in Contacts keeps Approve and Block alone.
+- [x] Checks: 672 Rust tests; 2,796 off screen; VM core, `new-sender` and `spam` 315, 0 failed.
+
 ### 2026-12-29 — Landing on what was just done (`local-ais`)
 
 - [x] `⌘Z` and `⇧⌘Z` go to what they put back, or did again, if the page doesn't show it: the list it's in, or a contact's drawer, it selected, the envelope or picture flying to its place there. On the page already, the page stays. Before, a message archived and undone from News was put back out of sight.
