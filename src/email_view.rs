@@ -885,6 +885,7 @@ impl EmailView {
                 Side::Theirs
             },
             name: email.from.short().to_string().into(),
+            agent: (message.sender.as_ref()).is_some_and(|sender| sender.agent.is_some()),
             when: self.render_date(index, cx),
             current: index == self.current,
             contact: contact.map(|contact| margin::Link {

@@ -171,6 +171,12 @@ pub fn run(ui: &mut Ui) -> Checked {
          thread_id = (select thread_id from emails where id = {id})"
     ));
     ui.equals("its answer in the inbox", filed.as_str(), "inbox")?;
+    let answer = ui.sql("select max(id) from emails");
+    let badge = |ui: &Ui, id: &str| ui.at(&format!("AI badge of email {id}")).is_some();
+    ui.check("AI after its name, beside its answer", badge(ui, &answer))?;
+    ui.check("none after mine", !badge(ui, &id.to_string()))?;
+    ui.scroll(middle, -200, 5, 20);
+    ui.wait(ms(1200));
     ui.shot("answered");
     ui.check("Codex wasn't asked", !ui.log_has("asking codex"))?;
     ui.check("and is still a contact", contact_of(ui, "codex") == codex)

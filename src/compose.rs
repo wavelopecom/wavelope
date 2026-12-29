@@ -180,6 +180,7 @@ pub fn me(what: &'static str, cx: &App) -> Who {
     Who {
         side: Side::Mine,
         name: name.into(),
+        agent: false,
         when: div().child(what).into_any_element(),
         current: true,
         contact: None,

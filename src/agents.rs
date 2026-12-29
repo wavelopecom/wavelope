@@ -4,18 +4,23 @@
 //! under the message sent says who it waits for, and for how long (`email_view/waiting.rs`). What
 //! was asked as the app quit is asked again as it starts.
 //!
-//! Their names are in the colors of the rainbow wherever I write to them (`name`).
+//! Their names are in the colors of the rainbow wherever I write to them (`name`), and beside what
+//! they wrote, their name has "AI" after it, outlined in them (`badge`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use gpui::{App, AppContext as _, Global, HighlightStyle, SharedString, StyledText, Subscription};
+use gpui::{
+    App, Bounds, Div, FontWeight, Global, HighlightStyle, Hsla, PathBuilder, Pixels, SharedString,
+    StyledText, Subscription, Window, canvas, div, fill, linear_color_stop, linear_gradient, point,
+    prelude::*, px, size,
+};
 
 use crate::LogErr;
 use crate::mail::{self, MailEvent};
 use crate::store::{EmailId, StoreContext as _};
-use crate::theme::Theme;
+use crate::theme::{Theme, ui_px};
 pub use wavelope_core::agents::AgentKind;
 use wavelope_core::agents::{self as core, Agent};
 
@@ -192,4 +197,76 @@ pub fn name(name: impl Into<SharedString>, theme: &Theme) -> StyledText {
         })
         .collect();
     StyledText::new(name).with_highlights(colors)
+}
+
+/// The badge's line, its corners, and how many pieces its top and bottom are in: gpui's gradients
+/// go from one color to another, and the rainbow has more.
+const BADGE_LINE: f32 = 1.5;
+const BADGE_RADIUS: f32 = 5.;
+const BADGE_PIECES: usize = 6;
+
+/// "AI", in a small rounded outline in the rainbow's colors, from its left end to its right.
+pub fn badge(theme: &Theme) -> Div {
+    let colors: Vec<Hsla> = (0..=BADGE_PIECES)
+        .map(|at| theme.rainbow(at, BADGE_PIECES + 1))
+        .collect();
+    div()
+        .relative()
+        .flex_none()
+        .px(px(6.))
+        .py(px(2.))
+        .text_size(ui_px(11.))
+        .line_height(ui_px(14.))
+        .font_weight(FontWeight::BOLD)
+        .text_color(theme.heading)
+        .child("AI")
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| paint_outline(bounds, &colors, window),
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+}
+
+/// The badge's outline, just inside `bounds`: an end with its two corners on each side, and
+/// between them the pieces of its top and bottom, each going from one of `colors` to the next.
+fn paint_outline(bounds: Bounds<Pixels>, colors: &[Hsla], window: &mut Window) {
+    let (line, radius) = (px(BADGE_LINE), px(BADGE_RADIUS));
+    let (left, right) = (bounds.left() + line / 2., bounds.right() - line / 2.);
+    let (top, bottom) = (bounds.top() + line / 2., bounds.bottom() - line / 2.);
+    let (from, to) = (left + radius, right - radius);
+    let piece = (to - from) / BADGE_PIECES as f32;
+    for (at, colors) in colors.windows(2).enumerate() {
+        let gradient = linear_gradient(
+            90.,
+            linear_color_stop(colors[0], 0.),
+            linear_color_stop(colors[1], 1.),
+        );
+        for y in [bounds.top(), bounds.bottom() - line] {
+            let origin = point(from + piece * at as f32, y);
+            window.paint_quad(fill(Bounds::new(origin, size(piece, line)), gradient));
+        }
+    }
+    // The ends over the pieces' own, a hair further in: no seam where they meet.
+    let hair = px(0.5);
+    let radii = point(radius, radius);
+    for (side, corner, inner, sweep, color) in [
+        (left, from, from + hair, false, colors[0]),
+        (right, to, to - hair, true, colors[colors.len() - 1]),
+    ] {
+        let mut end = PathBuilder::stroke(line);
+        end.move_to(point(inner, top));
+        end.line_to(point(corner, top));
+        end.arc_to(radii, px(0.), false, sweep, point(side, top + radius));
+        end.line_to(point(side, bottom - radius));
+        end.arc_to(radii, px(0.), false, sweep, point(corner, bottom));
+        end.line_to(point(inner, bottom));
+        if let Ok(end) = end.build() {
+            window.paint_path(end, color);
+        }
+    }
 }

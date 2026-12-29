@@ -13,6 +13,7 @@ use gpui::{
     px,
 };
 
+use crate::agents;
 use crate::confirm::{self, About};
 use crate::hover_card;
 use crate::layout::{self, Layout, MARGIN_COMPACT_GAP, MARGIN_COMPACT_WIDTH, MARGIN_GAP};
@@ -41,6 +42,8 @@ pub enum Side {
 pub struct Who {
     pub side: Side,
     pub name: SharedString,
+    /// They're an AI agent: "AI" after their name (`agents::badge`).
+    pub agent: bool,
     /// Under the name: when it came (or what's being written). (Where the message is, its
     /// drawer pulled out under it; whether its sender's new, the line under the subject; who it
     /// went to, and a Reply-To that isn't the sender, its memo at the top of its sheet: `memo.rs`.)
@@ -145,6 +148,7 @@ fn column(
     mine: bool,
     picture: Option<Div>,
     name: Div,
+    badge: Option<Div>,
     when: Div,
     found: Option<Div>,
     link: Option<Link>,
@@ -166,7 +170,14 @@ fn column(
         .when(mine, |this| this.items_start())
         .when(!mine, |this| this.items_end().text_right())
         .children(picture.map(|picture| to_contact(picture.mb(px(10.)), link.clone(), "picture")))
-        .child(to_contact(name.line_height(ui_px(21.)), link, "name"))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .child(to_contact(name.line_height(ui_px(21.)), link, "name"))
+                .children(badge),
+        )
         .child(
             when.mt(px(2.))
                 .text_size(ui_px(14.))
@@ -223,6 +234,7 @@ pub fn beside(sheet: AnyElement, width: f32, who: Who, layout: Layout, theme: &T
     let Who {
         side,
         name,
+        agent,
         when,
         current,
         contact: link,
@@ -233,12 +245,16 @@ pub fn beside(sheet: AnyElement, width: f32, who: Who, layout: Layout, theme: &T
     let mine = side == Side::Mine;
     let mark = move || email.map(|email| confirm::mark(About::Sender(email)));
     let (name, when) = name_and_when(name, when, current, link.is_some(), theme);
+    let badge = agent.then(|| {
+        let what = email.map(|email| layout::logged(format!("AI badge of email {email}")));
+        agents::badge(theme).children(what)
+    });
     let place = div().relative().w(px(width));
     if layout.names {
         let top = if picture.is_some() { PICTURE_TOP } else { 0. };
         let picture = picture.map(|image| picture_of(PICTURE, Some(image), theme));
         let found = found.map(|count| found_chip(count, theme));
-        let column = column(mine, picture, name, when, found, link, width, layout)
+        let column = column(mine, picture, name, badge, when, found, link, width, layout)
             .top(px(top))
             .children(mark());
         place.child(sheet).child(column)
@@ -258,6 +274,7 @@ pub fn beside(sheet: AnyElement, width: f32, who: Who, layout: Layout, theme: &T
             .when(mine, |this| this.justify_end())
             .line_height(px(LINE_HEIGHT))
             .child(to_contact(name.min_w_0().truncate(), link.clone(), "name"))
+            .children(badge)
             .child(ui::name_dot(theme))
             // Cut short only if it's long (a message not sent saying why: `email_view.rs`).
             .child(when.min_w_0().truncate().text_size(ui_px(14.)));

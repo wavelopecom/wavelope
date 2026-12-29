@@ -144,7 +144,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 Claude Code and Codex, if they're on this Mac, are contacts I can write or forward mail to.
 
 - They're looked for in the background as the app starts, where my shell finds `claude` and `codex` and in the usual folders, and listed in Contacts' Agents. Each has its own mark for a picture. An agent can't be edited, approved, blocked, merged or moved to the news. One that's gone from the Mac stays listed if it has mail.
-- Pick one by name in To, Cc or Bcc. Under the message sent, "Waiting for Claude to respond…" counts the seconds. The answer comes into the thread as new mail, in the inbox. Reply to it to go on.
+- Pick one by name in To, Cc or Bcc. Under the message sent, "Waiting for Claude to respond…" counts the seconds. The answer comes into the thread as new mail, in the inbox. Beside it, the agent's name has "AI" after it, outlined in the colors of the rainbow. Reply to it to go on.
 - If it can't answer (it isn't signed in, or takes over 10 minutes), the line says why, with Try again. A question still waiting as the app quits is asked again as it starts.
 - **What it's given:** the thread up to my message and the message it forwards, each with its headers as they came, where its links go, its attachments' names, types and sizes (not what's in them), and what Wavelope knows of the sender. So it can be asked "Do you think this is legit?".
 - **Where that goes:** the agent runs on this Mac under my own sign-in, and sends what it's given to its service, Anthropic's or OpenAI's. Nothing is sent to one unless I write to it.
