@@ -191,13 +191,20 @@ pub const MAIL: &str =
 /// A frame, as the window draws them while something moves.
 const FRAME: Duration = Duration::from_millis(16);
 
-/// How many scenarios run at once.
-const AT_ONCE: usize = 6;
+/// How many scenarios run at once: half as many on GitHub's runners, of 4 cores. Two of them froze
+/// whole during these tests on one day, each window drawn by a GPU that's shared and virtual.
+fn at_once() -> usize {
+    if on_ci() { 3 } else { 6 }
+}
+
+fn on_ci() -> bool {
+    std::env::var_os("CI").is_some()
+}
+
 /// The longest a scenario may take before it's stopped: it only catches one that hangs. GitHub's
 /// runners take up to ten times as long as a Mac here, some of them twice as long as others.
 fn time_limit() -> Duration {
-    let on_ci = std::env::var_os("CI").is_some();
-    Duration::from_secs(if on_ci { 180 } else { 60 })
+    Duration::from_secs(if on_ci() { 180 } else { 60 })
 }
 
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -268,7 +275,7 @@ pub fn run(args: Vec<String>) -> i32 {
     let queue = Mutex::new(names.iter().copied().enumerate().collect::<Vec<_>>());
     let (done, results) = mpsc::channel();
     std::thread::scope(|scope| {
-        for _ in 0..AT_ONCE.min(names.len()) {
+        for _ in 0..at_once().min(names.len()) {
             let (queue, done) = (&queue, done.clone());
             scope.spawn(move || {
                 while let Some((index, name)) = {

@@ -32,7 +32,8 @@ jobs:
   mac:
     name: ${{ matrix.name }}
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    # Half of it is for a build with nothing cached. A runner that freezes takes it all.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
