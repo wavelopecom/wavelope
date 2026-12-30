@@ -77,6 +77,12 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-30 — The Dock's badge counts new senders too
+
+- [x] Asked for by the operator: unread mail from new senders in Sort through counts on the Dock's badge. Settings has a new section, Dock, with a switch that leaves it out, on to start with. The badge follows at once (c7f39f5).
+- Decision, a default not asked about: the switch is each Mac's own, as the theme is, not one of the settings kept on the server. Sharing it needs a migration, as small square images did (29).
+- [x] Checks: 678 Rust tests; 2,891 off screen; VM core and `settings` 277, 0 failed. The 22 live tests weren't run, as nothing in the sync changed. The switch itself is only tried off screen; the VM checks the badge with it on.
+
 ### 2026-12-30 — A new sender goes with the last of their mail
 
 - [x] Asked for by the operator: a new sender's contact is deleted once all their mail is deleted for good, from the Trash or Spam, after 30 days or by the server (62105ca). Mail in the Trash still counts. Their page, if open, goes back to where it was opened from, and `⌘Z` no longer has their moves between drawers.
