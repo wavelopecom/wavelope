@@ -77,6 +77,13 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-30 — Releases, from 1.0.0, and why CI failed
+
+- [x] Asked for by the operator: a version tag has CI run and a source-only release drafted (`.github/workflows/release.yml`), and every feature that reaches `main` is released. The steps are in [doc/development.md](doc/development.md#releases), the rule in AGENTS.md. Both crates' version is in one place, `[workspace.package]` in `Cargo.toml`.
+- Decisions, defaults not asked about: a feature raises the minor version. Fixes alone wait for the next feature unless asked for, and changes to tests, docs or tools alone aren't released. The agent that finishes the feature writes the notes and publishes the release.
+- [x] CI failed twice on `main` in `empty-spam`, on every run that day: its window is 959 points high, 1050 on this Mac, and with one more group of dates in Spam that day the button was under the drawers. A scenario had failed for the same reason the day before. The tests' window is 959 high everywhere now, which failed here just as it did there, and the scenario scrolls to its button (fb14881).
+- [x] Checks before 1.0.0: 678 Rust tests; 22 live; 2,891 off screen; VM full 659, 0 failed.
+
 ### 2026-12-30 — The Dock's badge counts new senders too
 
 - [x] Asked for by the operator: unread mail from new senders in Sort through counts on the Dock's badge. Settings has a new section, Dock, with a switch that leaves it out, on to start with. The badge follows at once (c7f39f5).
