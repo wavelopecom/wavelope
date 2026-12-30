@@ -77,6 +77,13 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-30 — About Wavelope
+
+- [x] Asked for by the operator: About Wavelope, first in the app's menu, opens macOS's own panel with the icon, the version and the license (5cad1ef). A build that isn't a release's own has its commit in brackets after the version.
+- The panel isn't one of gpui's windows, so ⌘W would have gone to the window under it. The menu's Close Window is an action of its own now, which closes the panel while it has the keyboard, and is ⌘W otherwise (`about.rs`).
+- With `v1.0.0` tagged, `git describe` names a build by its release (`v1.0.0-2-g0a1b2c3`), which the VM's check of the log's first line didn't take. It does now.
+- [x] Checks: 679 Rust tests; 2,896 off screen; VM core, `window`, `installed` and `settings`, 0 failed once that check was put right and `relaunch` run again. The live sync tests weren't run again, as nothing in the core changed.
+
 ### 2026-12-30 — Releases, from 1.0.0, and why CI failed
 
 - [x] Asked for by the operator: a version tag has CI run and a source-only release drafted (`.github/workflows/release.yml`), and every feature that reaches `main` is released. The steps are in [doc/development.md](doc/development.md#releases), the rule in AGENTS.md. Both crates' version is in one place, `[workspace.package]` in `Cargo.toml`.
