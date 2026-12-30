@@ -8,7 +8,7 @@ Read the skills that apply. Claude Code uses `.claude/skills/` and Codex links t
 
 - [wavelope-store](.claude/skills/wavelope-store/SKILL.md) covers SQLite migrations, filing, contacts, drafts, undo and the sync queue.
 - [wavelope-ui](.claude/skills/wavelope-ui/SKILL.md) covers gpui, keyboard and mouse input, navigation, drawing and animations.
-- [wavelope-ui-tests](.claude/skills/wavelope-ui-tests/SKILL.md) covers off-screen and VM scenarios, fixtures and debug logs. For UI changes or a phase, load `macos-vm-e2e` too and run `script/vm/start` **when work begins**. Leave the shared VM running unless asked to stop it.
+- [wavelope-ui-tests](.claude/skills/wavelope-ui-tests/SKILL.md) covers off-screen and VM scenarios, fixtures and debug logs. For UI changes or a phase, load `macos-vm-e2e` too and run `script/vm/start` **when work begins**. Don't stop the shared VM unless asked: it stops itself when it hasn't been used for a while.
 
 ## Keep the core apart from the screens
 

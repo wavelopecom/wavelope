@@ -8,7 +8,9 @@
 # Start it as soon as work begins on something that will need an e2e run: a VM just started is
 # busy for minutes (a load of 40–60 in its first minute, everything that starts at login), and
 # input posted then arrives late, or never. script/vm/e2e waits for it to settle before a run.
-# It's kept running all day, for every project that tests in it: don't stop it between runs.
+# It's kept running for every project that tests in it: don't stop it between runs. It stops itself
+# (vm-idle) once nothing has used it for 30 minutes, or for E2E_VM_IDLE minutes; with
+# E2E_VM_IDLE=never, only when it's asked to.
 #
 # Starting the VM opens its screen in a window on this Mac (limactl's, with a Dock icon), which
 # comes to the front. It's hidden as it opens, as ⌘H would, until the VM's desktop is up: the VM
@@ -20,8 +22,29 @@
 set -euo pipefail
 vm=${E2E_VM:-macos-dev}
 ssh_config="$HOME/.lima/$vm/ssh.config"
+idle=${E2E_VM_IDLE:-}
+[[ -z "$idle" || "$idle" == never || "$idle" =~ ^[1-9][0-9]*$ ]] || { echo "E2E_VM_IDLE: minutes, or never" >&2; exit 2; }
 
-[[ "$(limactl list --format '{{.Status}}' "$vm")" != Running ]] || exit 0
+# Held while it's looked at and started, so it isn't being stopped meanwhile. What's started here
+# and goes on running has none of the locks (8>&- 9>&-; 9 is vm-e2e's): it would keep them held.
+locks="$HOME/Library/Caches/macos-vm-e2e"
+mkdir -p "$locks"
+exec 8>>"$locks/$vm.power.lock"
+lockf -s -t 300 8 || { echo "$vm is still being started or stopped after 5 minutes" >&2; exit 1; }
+# In a session of its own, so it outlives the shell or the agent that ran this. One watching
+# already has this one end at once.
+watch_idle() {
+  E2E_VM="$vm" perl -MPOSIX=setsid -e 'fork and exit; setsid(); exec @ARGV' "$(dirname "$0")/vm-idle" \
+    </dev/null >>"$locks/$vm.log" 2>&1 8>&- 9>&-
+}
+
+if [[ "$(limactl list --format '{{.Status}}' "$vm")" == Running ]]; then
+  # With none given, what it was started with stands: a run doesn't undo someone's `never`.
+  [[ -n "$idle" ]] || idle=$(cat "$locks/$vm.used" 2>/dev/null || true)
+  echo "${idle:-30}" >"$locks/$vm.used"
+  watch_idle
+  exit 0
+fi
 
 others=$(limactl list --format '{{.Name}} {{.Status}}' | awk -v vm="$vm" '$1 != vm && $2 == "Running" {print $1}')
 if [[ -n "$others" && -z "${E2E_VM_ALONGSIDE:-}" ]]; then
@@ -32,7 +55,7 @@ fi
 
 hider=
 if [[ "${E2E_VM_WINDOW:-}" != show ]]; then
-  osascript -l JavaScript - "$HOME/.lima/$vm/ha.pid" >/dev/null 2>&1 <<'EOF' &
+  osascript -l JavaScript - "$HOME/.lima/$vm/ha.pid" >/dev/null 2>&1 8>&- 9>&- <<'EOF' &
 ObjC.import('AppKit')
 function run([pidfile]) {
   for (;;) {
@@ -48,7 +71,9 @@ EOF
   hider=$!
   trap 'kill $hider 2>/dev/null || true' EXIT
 fi
-limactl start --tty=false "$vm"
+limactl start --tty=false "$vm" 8>&- 9>&-
+echo "${idle:-30}" >"$locks/$vm.used"
+watch_idle
 # SSH comes up a few seconds before the automatic login has started the desktop.
 ssh -F "$ssh_config" "lima-$vm" 'for i in $(seq 90); do pgrep -x Dock >/dev/null && exit 0; sleep 1; done
   echo "the VM never got to its desktop" >&2; exit 1'

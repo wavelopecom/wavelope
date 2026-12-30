@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Stops the e2e VM (macos-dev; E2E_VM names another) once nothing has used it for a while. vm-start
+# leaves it running behind, one for each VM, whichever project started it; it ends with the VM.
+# (The macos-vm-e2e skill's kit: edit it there, never in a project's copy, and vendor it again.)
+#
+# In use: vm-start was asked for it (every run does), a run holds its lock, or a shell is open in
+# it (`limactl shell`, ssh). What's done in its window by hand isn't seen: start it with
+# E2E_VM_IDLE=never for that. How many minutes it waits is vm-start's E2E_VM_IDLE, the last one
+# given. What it did is in ~/Library/Caches/macos-vm-e2e/<vm>.log.
+set -euo pipefail
+vm=${E2E_VM:-macos-dev}
+locks="$HOME/Library/Caches/macos-vm-e2e"
+used="$locks/$vm.used" # as old as its last use; the minutes to wait in it
+say() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*"; }
+
+exec 7>>"$locks/$vm.idle.lock"
+lockf -s -t 5 7 || exit 0 # another is watching (or was just ending, with the VM: wait for that)
+
+shell_open() { pgrep -f "^([^ ]*/)?(ssh .*lima-$vm( |\$)|limactl shell .*$vm)" >/dev/null; }
+idle_for() { echo $(($(date +%s) - $(stat -f %m "$used"))); }
+
+while sleep 20; do
+  [[ "$(limactl list --format '{{.Status}}' "$vm" 2>/dev/null)" == Running ]] || exit 0
+  # The run's lock, then the one on starting and stopping it: both are kept while it stops, so a
+  # run or vm-start waits, then starts it again. Let go at the end of the subshell.
+  (
+    exec 9>>"$locks/$vm.lock" 8>>"$locks/$vm.power.lock"
+    if ! lockf -s -t 0 9 || shell_open; then
+      touch "$used"
+      exit 0
+    fi
+    lockf -s -t 0 8 || exit 0
+    minutes=$(cat "$used")
+    [[ "$minutes" =~ ^[0-9]+$ ]] || exit 0
+    (($(idle_for) >= minutes * 60)) || exit 0
+    echo "being stopped, idle for $minutes minutes" >"$locks/$vm.holder"
+    trap 'rm -f "$locks/$vm.holder"' EXIT
+    say "stopping $vm: not used for $minutes minutes"
+    limactl stop "$vm" 7>&- 8>&- 9>&- || say "$vm didn't stop: trying again"
+  ) || true
+done
