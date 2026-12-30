@@ -77,6 +77,14 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-30 — 1.0.0 and 1.1.0 released, and the VM stops itself
+
+- [x] [v1.0.0](https://github.com/wavelopecom/wavelope/releases/tag/v1.0.0), once CI passed on it, and [v1.1.0](https://github.com/wavelopecom/wavelope/releases/tag/v1.1.0), with About Wavelope. The operator had 1.1.0 published without waiting for CI. The release workflow drafts nothing for a version that's already published (607eed8).
+- [x] CI's off-screen job hung for over 30 minutes in two runs that day, the first of 1.0.0's among them, and passed when run again. GitHub kept no log of the first, so that the runners froze is a guess. They run 3 scenarios at once now, not 6, and a job is stopped after 45 minutes (9200112).
+- [x] Asked for by the operator: the shared VM stops itself after 30 minutes unused (1352c52, `script/e2e/kit/vm-idle`, from the skill's kit). A run, `script/vm/start` or a shell open in it is use. `E2E_VM_IDLE` gives other minutes, or `never`.
+- A run that had to start the VM never let go of its lock, as the VM's own process had it too: the next run would have waited an hour for it. Fixed in the same commit.
+- [x] Checks: the VM stopped after its minute with `E2E_VM_IDLE=1`, not while a shell was open, and a start asked for as it stopped waited and started it again. VM core, from a stopped VM, 270, 0 failed, and the lock was free after it. 2,896 off screen, also with 3 at once.
+
 ### 2026-12-30 — About Wavelope
 
 - [x] Asked for by the operator: About Wavelope, first in the app's menu, opens macOS's own panel with the icon, the version and the license (5cad1ef). A build that isn't a release's own has its commit in brackets after the version.
