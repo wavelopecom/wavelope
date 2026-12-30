@@ -77,6 +77,13 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-30 — A long address on a contact's card is shown whole
+
+- [x] Found by the operator: an address with a hyphen and a long rest showed only up to the hyphen. It wrapped there, and the card cut off every row but the first. It now takes as many rows as it needs, over a page and on the contact's page (1878a8b).
+- Decision, agreed with the operator: an address is never cut, as its end, the domain, says who wrote. A name or company too long stays on one line and ends in “…”; dragged across, it's copied whole.
+- The card's row on a contact's page is measured as it's drawn (`MailList::fit_card`), so it follows the window's width.
+- [x] Checks: 673 Rust tests; 2,858 off screen; VM core and `contacts` 339, 0 failed.
+
 ### 2026-12-29 — What I forward or quote loads only what the original would (`spam-button`)
 
 - [x] Found by the operator: a spammer's image was drawn in my forward of it. `Store::remote_content` allowed anything in mail I sent, whoever wrote it. The original's window (`⇧O`) and a quote shown in a reply had the same hole.
