@@ -177,6 +177,7 @@ Claude Code and Codex, if they're on this Mac, are contacts I can write or forwa
 - The window opens where it was, with a place remembered for each display.
 - Back and forward go through the pages shown, as in a browser, by keys or the mouse's side buttons.
 - Appearance is System, Light or Dark, in the ⋮ menu. Reduce Motion turns the animations off.
+- About Wavelope, in the app's menu, shows the version and the license.
 - Settings (`⌘,`) has Account, Contacts, Languages, Writing, Reading and Dock.
 
 ## Keyboard

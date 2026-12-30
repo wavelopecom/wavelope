@@ -115,8 +115,10 @@ actions!(
         MenuNextGroup,
         MenuPreviousGroup,
         MenuConfirm,
+        About,
         Quit,
         CloseWindow,
+        CloseFront,
         Minimize,
         Zoom,
     ]
@@ -340,6 +342,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", MenuConfirm, menu),
         KeyBinding::new("space", MenuConfirm, menu),
         KeyBinding::new("cmd-q", Quit, None),
+        // The menu's, for its key to show there (`about.rs`); in our windows, the next one's first.
+        KeyBinding::new("cmd-w", CloseFront, None),
         KeyBinding::new("cmd-w", CloseWindow, None),
         KeyBinding::new("cmd-m", Minimize, None),
     ]);

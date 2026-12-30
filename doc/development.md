@@ -170,7 +170,7 @@ Paths are under `src/`.
 | `flight.rs`, `glide.rs`, `shake.rs`, `wheel.rs` | motion: envelopes, gliding columns, a refused move, a smooth mouse wheel |
 | `fold.rs`, `fold/paper.rs`, `underline.rs` | the folded corner, its outline and shadow, the line under a name |
 | `theme.rs`, `color.rs`, `ui.rs`, `fonts.rs`, `layout.rs` | colors, shared pieces and buttons, fonts, the columns |
-| `window_state.rs`, `dock.rs`, `pasteboard.rs` | the window's place, the Dock's badge, HTML on the pasteboard |
+| `window_state.rs`, `dock.rs`, `about.rs`, `pasteboard.rs` | the window's place, the Dock's badge, About Wavelope, HTML on the pasteboard |
 | `store.rs`, `sync.rs`, `account.rs`, `config.rs` | what gpui needs of the core's: the database open, the sync running, the account being connected |
 | `vacuuming.rs` | the vacuum's screen as the app starts |
 | `input_log.rs` | the input events the VM's driver waits for |

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds a release Wavelope.app in target/release/bundle.noindex/. The `.noindex` suffix keeps
 # Spotlight from listing the build next to the installed app. script/install puts it in
-# /Applications. The build is the commit it's from (`git describe`, `-dirty` with changes not
-# committed), which the log's first line says (core/src/app_log.rs).
+# /Applications. The build is the commit it's from (`git describe`: `v1.0.0` for a release's own,
+# `v1.0.0-2-g0a1b2c3` two commits on, `-dirty` with changes not committed), which the log's first
+# line says (core/src/app_log.rs), and About Wavelope (src/about.rs).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

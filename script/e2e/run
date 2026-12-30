@@ -148,6 +148,22 @@ select_down() {
 }
 selected_subject_is() { [[ "$(selected_subject)" == "$1" ]]; }
 not_logged_since() { ! log_since "$1"; }
+# pick_in_menu <x> <n> [picture]: clicks the menu bar at <x> points and picks the <n>th item of the
+# menu there (lines between items don't count). The menu takes the keys, not the app's window, which
+# never sees them: posted once.
+pick_in_menu() {
+  local item
+  drive session click "$1" 14
+  sleep 0.5
+  for ((item = 0; item < $2; item++)); do drive session key $KEY_DOWN; done
+  sleep 0.3
+  [[ -z "${3:-}" ]] || shot_screen "$3"
+  drive session key $KEY_RETURN
+}
+# The version in the bundle's Info.plist, as About Wavelope has it.
+app_version() {
+  /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${app%/MacOS/*}/Info.plist"
+}
 # The app's badge in the Dock (dock.rs), as LaunchServices has it: nothing for none. What
 # lsappinfo said each time is kept beside the scenario's log (dock.txt). `-only StatusLabel`
 # gives nothing, so it's the whole of the app's info, then its line:
@@ -2033,8 +2049,11 @@ scenario_relaunch() {
   check "⌘Q quits" wait_for 5 app_exited
 
   step "The log file beside the database has both runs, in a line each, and the move"
-  check "started by a build named by its commit" \
-    file_log_has "^[0-9-]+ [0-9:.]+ INFO  app +Wavelope [0-9.]+ \([0-9a-f]{7,}(-dirty)?\) started on $db"
+  # `git describe`: a release's tag, how many commits after it and which one, or with no tag in the
+  # clone the commit alone.
+  local named='(v[0-9.]+(-[0-9]+-g[0-9a-f]{7,})?|[0-9a-f]{7,})(-dirty)?'
+  check "started by a build named by its release or commit" \
+    file_log_has "^[0-9-]+ [0-9:.]+ INFO  app +Wavelope [0-9.]+ \($named\) started on $db"
   check "twice" equals "$(grep -c " started on $db" "$(dirname "$db")/Wavelope.log")" 2
   check "the move to the Trash" file_log_has " INFO  mail +moved email $aged to trash$"
   check "the old mail deleted as it started" \
@@ -2259,6 +2278,30 @@ scenario_settings() {
   sleep 0.5
   shot 17b-shortcuts
   key $KEY_ESCAPE
+
+  step "About Wavelope, in the app's menu, has the version and the license; ⌘W closes it, not the message being written under it"
+  key $KEY_N cmd
+  check "⌘N starts a message" wait_for 3 log_has "opened compose (New)"
+  log_mark
+  pick_in_menu 84 1 17d-app-menu
+  check "About Wavelope" wait_for 3 log_since "showed About Wavelope: $(app_version)"
+  check "its panel, a window of its own" wait_for 5 windows_are 2
+  sleep 0.5
+  shot_screen 17e-about
+  drive session key $KEY_W cmd
+  check "⌘W closes the panel" wait_for 3 log_since "closed About Wavelope"
+  check "one window" wait_for 5 windows_are 1
+  check "the message is still being written" not_logged_since "closed compose"
+  log_mark
+  key $KEY_W cmd
+  check "⌘W again closes the message" wait_for 3 log_since "closed compose"
+  check "and not the window" windows_are 1
+
+  step "File's Close Window closes the window, with the panel gone"
+  log_mark
+  pick_in_menu 146 2
+  check "Close Window" wait_for 3 log_since "closed the main window"
+  check "no window on screen" wait_for 3 windows_are 0
 }
 
 # MARK: JMAP

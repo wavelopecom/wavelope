@@ -4,7 +4,7 @@
 //! opens it again as the Dock does).
 
 use super::{Checked, MAIL, Ui};
-use crate::keys::{NewMessage, ShowSettings};
+use crate::keys::{About, NewMessage, ShowSettings};
 
 /// The threads in Sort through, as its list loads them.
 fn in_sort_through(ui: &Ui) -> String {
@@ -95,5 +95,17 @@ pub fn run(ui: &mut Ui) -> Checked {
     let windows = ui.windows();
     ui.equals("one window", windows, 1)?;
     ui.shot("settings");
-    Ok(())
+
+    // Its panel, and the menu bar's Close Window with it in front, are the VM's.
+    ui.step("Closed, About Wavelope is there too, and opens no window of ours");
+    close(ui)?;
+    ui.log_mark();
+    let enabled = ui.menu_with_no_window(&About);
+    let shown = ui.log_since(&format!(
+        "showed About Wavelope: {}",
+        env!("CARGO_PKG_VERSION")
+    ));
+    ui.check("About Wavelope, its version", enabled && shown)?;
+    let windows = ui.windows();
+    ui.equals("no window open", windows, 0)
 }

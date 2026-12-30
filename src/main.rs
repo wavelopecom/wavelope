@@ -4,6 +4,7 @@
 //! (`installed`): a build run from the checkout has to name another. One named with `--db` is
 //! for trying the app and for its tests, and starts with sample mail.
 
+mod about;
 mod account;
 mod agents;
 mod attachments;
@@ -584,6 +585,8 @@ fn main() {
         .detach();
         cx.set_menus([
             Menu::new("Wavelope").items([
+                MenuItem::action("About Wavelope", keys::About),
+                MenuItem::separator(),
                 MenuItem::action("Settings…", keys::ShowSettings),
                 MenuItem::separator(),
                 MenuItem::action("Quit Wavelope", Quit),
@@ -591,7 +594,7 @@ fn main() {
             Menu::new("File").items([
                 MenuItem::action("New Message", keys::NewMessage),
                 MenuItem::separator(),
-                MenuItem::action("Close Window", CloseWindow),
+                MenuItem::action("Close Window", keys::CloseFront),
             ]),
             Menu::new("Edit").items([
                 MenuItem::os_action("Undo", text_field::Undo, OsAction::Undo),
@@ -757,6 +760,7 @@ fn bind_app_actions(cx: &mut App) {
             front.update(cx, |_, window, _| window.zoom_window()).ok();
         }
     });
+    about::init(cx);
     root::bind_menu_items(cx);
 }
 
