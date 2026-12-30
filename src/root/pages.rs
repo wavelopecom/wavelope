@@ -267,6 +267,18 @@ impl Root {
         cx.notify();
     }
 
+    /// The page is a contact's who's gone (a new sender, the last of their mail deleted for good):
+    /// back from it, as Escape goes, past any other that's gone too.
+    pub(super) fn leave_gone_contacts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        while matches!(self.page, Page::List)
+            && let ListMode::Contact(id) = *self.list.read(cx).mode()
+            && matches!(cx.store().contact(id), Ok(None))
+        {
+            self.history.replace_next();
+            self.leave_contact(id, window, cx);
+        }
+    }
+
     /// Contacts' index again, as it was left.
     pub(super) fn show_index(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.page = Page::Contacts;

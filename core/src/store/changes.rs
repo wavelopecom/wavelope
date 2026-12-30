@@ -385,11 +385,13 @@ impl Store {
 
     /// Deletes the messages `doomed` names, in a transaction: what the server was to be told of
     /// each dropped, and told to destroy what it has instead. A thread emptied goes with its last
-    /// message (`emails_after_delete`). Returns each with its attachments, for
-    /// `remove_downloads` once it's committed.
+    /// message (`emails_after_delete`), and a new sender with theirs (`forget_new_senders`).
+    /// Returns each with its attachments, for `remove_downloads` once it's committed.
     fn destroy_rows(&self, doomed: Vec<Doomed>) -> Result<Vec<(EmailId, Vec<Attachment>)>> {
         let mut destroyed = Vec::with_capacity(doomed.len());
+        let mut senders = BTreeSet::new();
         for (id, jmap_id) in doomed {
+            senders.extend(self.sender_of(id)?.map(|sender| sender.contact_id));
             let attachments = self.attachments(id)?;
             self.discard_edits(id)?;
             // Never on the server (written here, not sent): nothing to tell it.
@@ -402,6 +404,7 @@ impl Store {
                 .execute([id])?;
             destroyed.push((id, attachments));
         }
+        self.forget_new_senders(&senders)?;
         Ok(destroyed)
     }
 

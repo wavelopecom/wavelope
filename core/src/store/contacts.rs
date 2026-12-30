@@ -5,6 +5,7 @@
 //! sender is that address's contact (`schema.rs`, 16). A new sender whose mail was marked spam
 //! (`x`, the server's filter or another app) is a spammer (`Contact::spam`, `schema.rs`, 20).
 
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use anyhow::{Context as _, Result, anyhow, bail};
@@ -543,6 +544,29 @@ impl Store {
             "UPDATE contact_addresses SET contact_id = ?2, position = 0 WHERE id = ?1",
             params![address_id, new],
         )?;
+        Ok(())
+    }
+
+    /// Mail from contacts `ids` was deleted for good: each new sender among them with none left,
+    /// from any of their addresses, goes too. Anyone else stays: approved, blocked, a spammer (so
+    /// their next is spam too), me or an agent. Theirs still in the Trash counts as mail.
+    pub(super) fn forget_new_senders(&self, ids: &BTreeSet<ContactId>) -> Result<()> {
+        for id in ids {
+            let gone = self
+                .connection
+                .prepare_cached(
+                    "DELETE FROM contacts
+                     WHERE id = ?1 AND NOT approved AND NOT blocked AND NOT spam AND NOT me
+                       AND agent IS NULL
+                       AND NOT EXISTS (SELECT 1 FROM contact_addresses a
+                                       JOIN emails e ON e.from_address_id = a.id
+                                       WHERE a.contact_id = ?1)",
+                )?
+                .execute([id])?;
+            if gone > 0 {
+                log::info!("deleted contact {id}, a new sender with no mail left");
+            }
+        }
         Ok(())
     }
 

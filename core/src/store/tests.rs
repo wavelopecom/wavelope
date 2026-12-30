@@ -2956,6 +2956,139 @@ fn a_thread_in_the_trash_is_deleted_for_good_on_its_own() {
     assert_eq!(store.destroy_trash(Purge::All).unwrap(), [other]);
 }
 
+#[test]
+fn a_new_sender_goes_with_the_last_of_their_mail_deleted_for_good() {
+    let store = Store::open_in_memory().unwrap();
+    let write = |from: &str, minutes| {
+        let mail = incoming(from, "Hello", "Hi", minutes);
+        store.insert_incoming(&mail).unwrap()
+    };
+    let trash = |id| move_thread(&store, id, Mailbox::Trash);
+    let contact = |address: &str| store.contact_of(address).unwrap();
+    let first = write("ann@example.com", 0);
+    let second = write("ann@example.com", 1);
+    let ann = contact("ann@example.com").unwrap();
+    let others = ["known@example.com", "blocked@example.com"].map(|address| {
+        let id = write(address, 2);
+        (contact(address).unwrap(), id)
+    });
+    store.set_sender_approved(others[0].0, true).unwrap();
+    store.set_sender_blocked(others[1].0, true).unwrap();
+    for (_, id) in others {
+        trash(id);
+    }
+
+    // Some of their mail gone, or all of it in the Trash: they stay.
+    trash(first);
+    store.destroy_trash(Purge::All).unwrap();
+    assert!(store.contact(ann).unwrap().is_some());
+    trash(second);
+    assert!(store.contact(ann).unwrap().is_some());
+    // The last of it: gone, address and all. They were never on the server: no tombstone.
+    store
+        .destroy_trash(Purge::Thread(thread_of(&store, second)))
+        .unwrap();
+    assert_eq!(store.contact(ann).unwrap(), None);
+    assert_eq!(contact("ann@example.com"), None);
+    assert_eq!(store.contacts_in(ContactStatus::New).unwrap(), 0);
+    // Whoever's approved or blocked stays, with none left.
+    for (id, _) in others {
+        assert!(store.contact(id).unwrap().is_some());
+        assert!(store.contact_emails_after(id, None, 9).unwrap().is_empty());
+    }
+    // Writing again, they're someone new, under an id of their own.
+    write("ann@example.com", 3);
+    let again = store.sender("ann@example.com").unwrap().unwrap();
+    assert!(!again.approved && again.contact_id != ann);
+}
+
+#[test]
+fn a_new_sender_stays_while_any_of_their_addresses_has_mail() {
+    let store = Store::open_in_memory().unwrap();
+    let [work, home] = ["ann@work.example", "ann@home.example"].map(|address| {
+        let mail = incoming(address, "Hello", "Hi", 0);
+        store.insert_incoming(&mail).unwrap()
+    });
+    let ids = ["ann@work.example", "ann@home.example"]
+        .map(|address| store.contact_of(address).unwrap().unwrap());
+    // Merged, they're kept on the server (`keep_contact`).
+    let ann = store.merge_contacts(&ids).unwrap();
+    let uid = store.record_of(ann).unwrap().unwrap().uid;
+    move_thread(&store, work, Mailbox::Trash);
+    store.destroy_trash(Purge::All).unwrap();
+    assert!(store.contact(ann).unwrap().is_some());
+    move_thread(&store, home, Mailbox::Trash);
+    store.destroy_trash(Purge::All).unwrap();
+    assert_eq!(store.contact(ann).unwrap(), None);
+    // A tombstone, for another Mac.
+    let kind: String = store
+        .connection
+        .query_row("SELECT kind FROM records WHERE uid = ?1", [uid], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(kind, "tombstone");
+}
+
+#[test]
+fn a_version_35_databases_new_senders_with_no_mail_go_once_all_of_it_is_in() {
+    // Which contacts are left, of a database that has got so far with its account's mail.
+    let updated = |sync: &str| {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(&format!(
+                "{SCHEMA} {} PRAGMA user_version = 35;
+                 INSERT INTO contacts (id, name, approved, blocked, spam, picture) VALUES
+                     (101, 'No mail', 0, 0, 0, NULL), (102, 'Kept', 0, 0, 0, x'00'),
+                     (103, 'With mail', 0, 0, 0, NULL), (104, 'In the Trash', 0, 0, 0, NULL),
+                     (105, 'Approved', 1, 0, 0, NULL), (106, 'Blocked', 0, 1, 0, NULL),
+                     (107, 'Spammer', 0, 0, 1, NULL);
+                 INSERT INTO contact_addresses (id, address, contact_id)
+                 SELECT id, id || '@example.com', id FROM contacts WHERE id > 100;
+                 INSERT INTO threads (id, mailbox) VALUES (1, 'inbox'), (2, 'trash');
+                 INSERT INTO emails (id, thread_id, role, subject, received_at, from_address_id)
+                 VALUES (1, 1, 'received', 'Hello', '2026-01-01T09:00:00Z', 103),
+                        (2, 2, 'received', 'Lunch', '2026-01-01T10:00:00Z', 104);
+                 INSERT INTO cards (id, uid, contact_id) VALUES ('C1', 'U1', 102), ('C2', 'U2', 105);
+                 {sync}",
+                MIGRATIONS[..34].join(" ")
+            ))
+            .unwrap();
+        Store::with_connection(connection, None).unwrap()
+    };
+    let left = |store: &Store| -> Vec<i64> {
+        (101..=107)
+            .filter(|&id| store.contact(ContactId(id)).unwrap().is_some())
+            .collect()
+    };
+    let server = "INSERT INTO sync_state VALUES ('server', 'https://jmap.example.com');";
+    let backfill = |done: bool| {
+        format!("{server} INSERT INTO sync_state VALUES ('backfill', '{{\"done\":{done}}}');")
+    };
+    for sync in [String::new(), backfill(true)] {
+        let store = updated(&sync);
+        assert_eq!(left(&store), [103, 104, 105, 106, 107], "{sync}");
+        assert_eq!(store.contact_of("101@example.com").unwrap(), None);
+        // One the server may have a record of leaves a tombstone, and no card names them.
+        let count = |sql: &str| -> i64 {
+            let connection = &store.connection;
+            connection.query_row(sql, [], |row| row.get(0)).unwrap()
+        };
+        assert_eq!(
+            count("SELECT count(*) FROM records WHERE kind = 'tombstone'"),
+            1
+        );
+        assert_eq!(
+            count("SELECT count(*) FROM cards WHERE contact_id IS NULL"),
+            1
+        );
+    }
+    // Theirs may still be on its way.
+    for sync in [server.to_string(), backfill(false)] {
+        assert_eq!(left(&updated(&sync)).len(), 7, "{sync}");
+    }
+}
+
 /// When message `id`'s thread last came where it is, or had a message come in
 /// (`threads.arrived_at`).
 fn arrived_at(store: &Store, id: EmailId) -> Option<String> {
@@ -3973,7 +4106,10 @@ fn a_version_10_database_has_a_contact_for_each_sender() {
              VALUES ('maria@x.com', 'Maria', 1, 0, 0, '2026-01-01T09:00:00.000Z'),
                     ('weekly@x.com', 'Weekly', 1, 1, 0, '2026-01-02T09:00:00.000Z'),
                     ('bob@x.com', '', 0, 0, 1, NULL),
-                    ('new@x.com', 'New', 0, 0, 0, '2026-01-03T09:00:00.000Z');",
+                    ('new@x.com', 'New', 0, 0, 0, '2026-01-03T09:00:00.000Z');
+             INSERT INTO threads (id, mailbox) VALUES (1, 'inbox');
+             INSERT INTO emails (id, thread_id, role, subject, received_at, from_address)
+             VALUES (1, 1, 'received', 'Hello', '2026-01-03T09:00:00.000Z', 'new@x.com');",
         )
         .unwrap();
     let store = Store::with_connection(connection, None).unwrap();

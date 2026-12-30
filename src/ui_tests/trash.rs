@@ -1,5 +1,6 @@
 //! The Trash: Permanently delete this thread, under a thread there, and Permanently delete all,
-//! under its list, each clicked, asking first (Escape, then Return). What's been there 30 days
+//! under its list, each clicked, asking first (Escape, then Return). A new sender going with the
+//! last of their mail, the page back from theirs. What's been there 30 days
 //! going as the app starts is the VM's (a relaunch).
 
 use std::time::Duration;
@@ -123,5 +124,74 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let mailbox = ui.mailbox_of(draft);
     ui.equals("Restored to Drafts", mailbox.as_str(), "drafts")?;
+    a_new_sender_goes(ui)
+}
+
+/// The last of a new sender's mail deleted for good from their page, they go with it, and the
+/// page goes back to where theirs was opened from.
+fn a_new_sender_goes(ui: &mut Ui) -> Checked {
+    let nora = "nora@example.org";
+    let count = format!("select count(*) from contact_addresses where address = '{nora}'");
+    for from_index in [true, false] {
+        ui.step(match from_index {
+            true => "A new sender goes with the last of their mail deleted for good: from their page, opened from New senders, back to it",
+            false => "Written again, they're a new sender again; opened from their message, back to Sort through",
+        });
+        let id = ui.deliver(nora, "Hello from Nora");
+        let contact = ui.sql(&format!(
+            "select contact_id from contact_addresses where address = '{nora}'"
+        ));
+        let shown = format!("showed contact {contact}");
+        if from_index {
+            ui.key_logs("$", "⇧4: Contacts", "showed tab contacts")?;
+            ui.key_logs("shift-s", "⇧S: New senders", "showed drawer new senders")?;
+            for _ in 0..20 {
+                if ui.selected_contact().as_deref() != Some(contact.as_str()) {
+                    ui.key("j");
+                }
+            }
+            ui.key_logs("enter", "Return on them: their page", &shown)?;
+        } else {
+            ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
+            ui.key("g");
+            ui.key_logs("enter", "their message", &format!("opened email {id}"))?;
+            let name = ui.at(&format!("name of email {id}")).expect("their name");
+            ui.log_mark();
+            ui.click(name);
+            let page = ui.log_since(&shown);
+            ui.check("a click on their name: their page", page)?;
+        }
+        ui.key_asked(
+            "t",
+            &format!("moving email {id} to trash"),
+            "t on their page: their message to the Trash",
+            &format!("moved email {id} to trash"),
+        )?;
+        ui.equals("they're still there", ui.sql(&count).as_str(), "1")?;
+        ui.wait(Duration::from_millis(1300));
+        ui.key_logs("enter", "Return opens it", &format!("opened email {id}"))?;
+        let button = ui.at(&format!("delete thread button of email {id}"));
+        ui.log_mark();
+        ui.click(button.expect("the button's place"));
+        ui.key_logs(
+            "enter",
+            "Permanently delete this thread, Return: they go with it",
+            &format!("deleted contact {contact}, a new sender with no mail left"),
+        )?;
+        ui.equals("their address too", ui.sql(&count).as_str(), "0")?;
+        let back = ui.log_since(&format!("went back from contact {contact}"));
+        let index = ui.log_since("showed contacts");
+        ui.equals("back to the index only if from there", index, from_index)?;
+        ui.equals("or to the list their message was in", back, !from_index)?;
+        ui.wait(Duration::from_millis(800));
+        ui.shot(match from_index {
+            true => "new-sender-gone-to-index",
+            false => "new-sender-gone-to-inbox",
+        });
+        ui.log_mark();
+        ui.key("cmd-[");
+        let theirs = ui.log_since(&format!("went back to contact {contact}"));
+        ui.check("⌘[ passes over their page", !theirs)?;
+    }
     Ok(())
 }

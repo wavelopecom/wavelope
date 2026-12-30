@@ -632,6 +632,7 @@ impl Root {
                 self.show_list(window, cx);
             }
         }
+        self.leave_gone_contacts(window, cx);
         if let Some(id) = sent_in_thread {
             self.follow_to_sent(id, cx);
         }

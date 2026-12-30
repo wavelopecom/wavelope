@@ -451,7 +451,7 @@ impl Actions {
             log::info!("deleted {from_trash} emails after {TRASH_DAYS} days in the trash");
         }
         let destroyed = store.destroy_spam(before).log_err("clear spam");
-        let from_spam = self.forget(&destroyed.unwrap_or_default());
+        let from_spam = self.forget(store, &destroyed.unwrap_or_default());
         if from_spam > 0 {
             log::info!("deleted {from_spam} emails after {TRASH_DAYS} days in spam");
         }
@@ -462,7 +462,7 @@ impl Actions {
     /// came in there before `before` deleted for good, what came since staying
     /// (`Store::destroy_spam`). Returns how many messages went.
     pub fn empty_spam(&mut self, store: &Store, before: DateTime<Utc>) -> Result<usize> {
-        let destroyed = self.forget(&store.destroy_spam(before)?);
+        let destroyed = self.forget(store, &store.destroy_spam(before)?);
         log::info!("emptied spam: {destroyed} emails");
         Ok(destroyed)
     }
@@ -473,7 +473,7 @@ impl Actions {
     /// `spam.rows` whose threads stay so.
     pub fn delete_spam(&mut self, store: &Store, spam: &SpamDeletion) -> Result<Vec<EmailId>> {
         let gone = store.destroy_spam_of(&spam.doomed)?;
-        self.forget(&gone);
+        self.forget(store, &gone);
         log::info!("deleted {} emails from spam for good", gone.len());
         let mut kept = Vec::new();
         for row in &spam.rows {
@@ -489,12 +489,13 @@ impl Actions {
     /// Deletes threads in the Trash for good (`Store::destroy_trash`), and what was done to them
     /// for ⌘Z with them: there's nothing to put back.
     fn destroy_trash(&mut self, store: &Store, purge: Purge) -> Result<usize> {
-        Ok(self.forget(&store.destroy_trash(purge)?))
+        Ok(self.forget(store, &store.destroy_trash(purge)?))
     }
 
     /// What was done to messages deleted for good, gone from ⌘Z (and ⇧⌘Z) with them: there's
-    /// nothing to put back. Returns how many there were.
-    fn forget(&mut self, destroyed: &[EmailId]) -> usize {
+    /// nothing to put back. A new sender gone with their mail, the same. Returns how many messages
+    /// there were.
+    fn forget(&mut self, store: &Store, destroyed: &[EmailId]) -> usize {
         // A missing thread can still be restored by undo (deleted drafts, held-out mail).
         // Only discard actions on the very messages this purge removed.
         let purged: std::collections::HashSet<_> = destroyed.iter().copied().collect();
@@ -504,7 +505,11 @@ impl Actions {
                     group.retain(|done| !purged.contains(&done.email_id));
                     !group.is_empty()
                 }
-                Undo::Contacts(_) => true,
+                Undo::Contacts(moves) => {
+                    // Not read: kept, and an undo passes over whoever's gone.
+                    moves.retain(|moved| !matches!(store.contact(moved.contact), Ok(None)));
+                    !moves.is_empty()
+                }
             });
         }
         destroyed.len()
@@ -3250,6 +3255,39 @@ mod tests {
         assert!(actions.can_redo());
         actions.empty_trash(&store).unwrap();
         assert!(!actions.can_redo());
+    }
+
+    #[test]
+    fn moving_a_new_sender_gone_with_their_mail_is_nothing_to_undo() {
+        let store = store();
+        let mut actions = Actions::default();
+        let id = first(&store, Mailbox::Inbox, |email| !email.sender_approved);
+        let gone = store.sender_of(id).unwrap().unwrap().contact_id;
+        let other = (store.contacts().unwrap().into_iter())
+            .find(|contact| contact.status() == ContactStatus::Known && !contact.me)
+            .unwrap();
+        // Made a new sender alone, then again with someone else.
+        store.set_sender_approved(gone, true).unwrap();
+        let both = [gone, other.id];
+        let moved = actions.move_contacts(&store, &[gone], ContactStatus::New);
+        assert_eq!(moved.unwrap().0.len(), 1);
+        store.set_sender_approved(gone, true).unwrap();
+        let moved = actions.move_contacts(&store, &both, ContactStatus::New);
+        assert_eq!(moved.unwrap().0.len(), 2);
+        for email in store.contact_emails_after(gone, None, 99).unwrap() {
+            let state = ThreadState::at(Mailbox::Trash);
+            store.set_thread_state(email.thread_id, state).unwrap();
+        }
+        actions.empty_trash(&store).unwrap();
+        assert_eq!(store.contact(gone).unwrap(), None);
+        // The other one's is still there to undo; the one of them alone isn't.
+        let Some(Undo::Contacts(undone)) = actions.undo(&store).unwrap() else {
+            panic!("the other one's move");
+        };
+        assert_eq!(undone.len(), 1);
+        assert_eq!(undone[0].contact, other.id);
+        assert!(store.contact(other.id).unwrap().unwrap().approved);
+        assert!(!actions.can_undo());
     }
 
     #[test]

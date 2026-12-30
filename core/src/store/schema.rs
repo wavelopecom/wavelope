@@ -903,6 +903,22 @@ pub(super) const MIGRATIONS: &[&str] = &[
            AND NOT EXISTS (SELECT 1 FROM records WHERE contact_id = NEW.id);
          UPDATE records SET changed = changed + 1 WHERE contact_id = NEW.id;
      END;",
+    // 36: a new sender goes with the last of their mail deleted for good
+    // (`Store::forget_new_senders`): those left with none from before that go now, with a
+    // tombstone if the server has their record. Not while an account's mail is still coming in
+    // (`sync/backfill.rs`): theirs may be on its way. Foreign keys are off here, so their
+    // addresses and cards are seen to too.
+    "DELETE FROM contacts
+     WHERE NOT approved AND NOT blocked AND NOT spam AND NOT me AND agent IS NULL
+       AND NOT EXISTS (SELECT 1 FROM contact_addresses a
+                       JOIN emails e ON e.from_address_id = a.id
+                       WHERE a.contact_id = contacts.id)
+       AND (NOT EXISTS (SELECT 1 FROM sync_state WHERE key = 'server')
+            OR EXISTS (SELECT 1 FROM sync_state
+                       WHERE key = 'backfill' AND json_valid(value)
+                         AND json_extract(value, '$.done')));
+     DELETE FROM contact_addresses WHERE contact_id NOT IN (SELECT id FROM contacts);
+     UPDATE cards SET contact_id = NULL WHERE contact_id NOT IN (SELECT id FROM contacts);",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

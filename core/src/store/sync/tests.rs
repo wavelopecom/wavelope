@@ -696,6 +696,8 @@ fn what_the_server_deleted_goes_here_but_a_draft_being_written() {
     assert!(store.email(id).unwrap().is_none());
     assert_eq!(store.pending_count().unwrap(), 0, "nothing left to tell it");
     assert!(!store.server_destroyed(&"M1".parse().unwrap()).unwrap());
+    // A new sender, that was all their mail: they go with it.
+    assert_eq!(store.contact_of("jana@example.sk").unwrap(), None);
 
     let mut draft = server("D1", "Y", &["D"], "me@example.com", 5);
     draft.keywords = ids(&["$draft"]);

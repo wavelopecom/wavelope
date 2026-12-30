@@ -118,6 +118,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 ### Contacts
 
 - Everyone who has written is a contact, and approved, in the news, blocked and spammer belong to the contact, across all their addresses. An address belongs to one contact.
+- A new sender is deleted with the last of their mail deleted for good, here or on the server. Mail in the Trash still counts. If they write again, they're a new sender again. Approved, blocked and spammers stay without any mail.
 - An index lists contacts alphabetically, ignoring case and diacritics, me first in Approved, then names that start with no letter under `#`. Search finds contacts in every drawer.
 - `q`, `s` and `e` move the selected or marked contacts to Approved, New senders or Blocked. Blocking asks first and takes their mail along.
 - `m` merges marked contacts into the selected one if it's marked, else into the first, or into me if I'm among them. Its addresses come first, what it lacks comes from the others, and all their mail follows. Where they differ in name, picture, company, where their mail goes (Inbox, News, a new sender's, Spam, Blocked) or language, the question has each value to pick from, that one's picked at first. A language picked is for all the addresses. Merged into me, where mail goes and the language aren't asked. A drawn face isn't a picture to pick. A merge can't be undone.

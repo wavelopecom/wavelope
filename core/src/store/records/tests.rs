@@ -708,7 +708,11 @@ fn a_version_25_database_has_records_for_whats_worth_keeping() {
              INSERT INTO contact_addresses (id, address, contact_id, position)
              VALUES (10, 'jana@example.sk', 10, 0), (11, 'new@example.com', 11, 0),
                     (12, 'ads@example.com', 12, 0), (13, 'digest@example.com', 13, 0),
-                    (14, 'prize@example.com', 14, 0), (15, 'pictured@example.com', 15, 0);",
+                    (14, 'prize@example.com', 14, 0), (15, 'pictured@example.com', 15, 0);
+             INSERT INTO threads (id, mailbox) VALUES (1, 'inbox'), (2, 'inbox');
+             INSERT INTO emails (id, thread_id, role, subject, received_at, from_address_id)
+             VALUES (1, 1, 'received', 'Hello', '2026-01-01T09:00:00Z', 11),
+                    (2, 2, 'received', 'Hello', '2026-01-01T09:00:00Z', 15);",
             MIGRATIONS[..24].join(" ")
         ))
         .unwrap();

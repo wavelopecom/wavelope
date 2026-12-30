@@ -1044,7 +1044,8 @@ impl Store {
     /// The server deleted `jmap_id`: gone here too, with what was noted for the server about it
     /// (and its downloads). A deletion of it noted here is done. A draft with changes the server
     /// hasn't had yet stays: it's no longer the server's, and they go as a new one. A thread left
-    /// with only mine is in no drawer. Returns whether it was deleted here.
+    /// with only mine is in no drawer, and a new sender with no mail left goes
+    /// (`forget_new_senders`). Returns whether it was deleted here.
     pub fn server_destroyed(&self, jmap_id: &JmapEmailId) -> Result<bool> {
         let gone = self.in_transaction(|store| {
             store.connection.execute(
@@ -1064,12 +1065,14 @@ impl Store {
             }
             let thread = store.thread_of(id)?.context("the message is gone")?;
             let attachments = store.attachments(id)?;
+            let sender = store.sender_of(id)?.map(|sender| sender.contact_id);
             store.discard_edits(id)?;
             store.forget_trash_date(id)?;
             store
                 .connection
                 .execute("DELETE FROM emails WHERE id = ?1", [id])?;
             store.leave_drawer(thread)?;
+            store.forget_new_senders(&sender.into_iter().collect())?;
             Ok(Some(Some(attachments)))
         })?;
         let Some(Some(attachments)) = gone else {
