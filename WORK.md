@@ -77,6 +77,13 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-30 — A new sender goes with the last of their mail
+
+- [x] Asked for by the operator: a new sender's contact is deleted once all their mail is deleted for good, from the Trash or Spam, after 30 days or by the server (62105ca). Mail in the Trash still counts. Their page, if open, goes back to where it was opened from, and `⌘Z` no longer has their moves between drawers.
+- [x] Migration 36 deletes the new senders left with no mail from before, as the operator asked. It passes over a database whose account's mail is still coming in, as theirs may be on its way, and isn't tried again there.
+- Decision, a default not asked about: a new sender with a picture or an edited name goes too, with a tombstone for the other Macs. Approved, blocked and spammers stay, as before.
+- [x] Checks: 677 Rust tests; 22 live; 2,882 off screen; VM core and `contacts` 339, 0 failed. The VM ran before the migration was added, which only the Rust tests cover.
+
 ### 2026-12-30 — A long address on a contact's card is shown whole
 
 - [x] Found by the operator: an address with a hyphen and a long rest showed only up to the hyphen. It wrapped there, and the card cut off every row but the first. It now takes as many rows as it needs, over a page and on the contact's page (1878a8b).
