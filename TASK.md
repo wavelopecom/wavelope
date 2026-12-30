@@ -465,3 +465,7 @@ Currently when taking an action on a thread, like archiving, it takes you to the
 Without this mode on, taking an action on a thread takes us back to the index/list.
 
 This mode can be turned on when on individual thread too, but it doesn't jump to the first/last message in the list, it simply "resumes" from this thread we're looking at.
+
+## Regex contact email addresses
+
+I'd like a way for changing senders like no-reply-*@anthropic.com to land under the same contact. Since "*" is an allowed character in the email address, it can't be as simple as adding another address into the contact like this.
