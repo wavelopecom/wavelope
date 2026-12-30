@@ -1,6 +1,6 @@
 # Working on Wavelope's code
 
-[Running](#running) a build from the checkout, where the [code](#code) is, how mail is [stored](#storage), and the [tests](#tests).
+[Running](#running) a build from the checkout, where the [code](#code) is, how mail is [stored](#storage), the [tests](#tests), and how it's [released](#releases).
 
 ## Running
 
@@ -212,3 +212,14 @@ Before each commit: formatting, both Clippy runs, `cargo test`, and after a chan
 The VM is shared with another project and its runs take turns, so leave it running. `script/vm/start` starts it: do that when work begins, as it's busy for its first minutes. `script/prune-e2e-runs` lists the runs that can go, all but the newest 10 and those a tracked file names (`e2e-vm/<run>`), and `--delete` removes them. The driver and helpers in `script/e2e/kit/` are vendored from the `macos-vm-e2e` skill: edit them there.
 
 **On GitHub.** `.github/workflows/ci.yml` runs formatting, Clippy, `cargo test`, `script/check-core` and `script/ui-test` for each pull request and push to `main` that changes more than Markdown, and lints the workflows and shell scripts. It runs on macOS 26 on Intel only, as GitHub often has no Apple silicon runner free, so the runs on the Mac are the one check on Apple silicon. The VM's scenarios and the sync against Stalwart aren't run there. When `script/ui-test` fails, its logs and pictures are in the run's `ui-tests` artifact.
+
+## Releases
+
+Every feature merged to `main` is released. Releases are source only, and versions are `major.minor.patch`: a feature raises the minor one, a release with only fixes the patch one.
+
+1. Raise `version` under `[workspace.package]` in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, and commit the two alone as `Release v1.1.0`. Push it.
+2. Tag that commit and push the tag: `git tag -a v1.1.0 -m "Wavelope v1.1.0"`, then `git push origin v1.1.0`.
+3. `.github/workflows/release.yml` checks the tag against `Cargo.toml`, runs CI and drafts the release, `Wavelope v1.1.0`. If CI fails, nothing is drafted. Run it again if the failure was the runner's. Otherwise fix it on `main` and release the next patch version: a pushed tag is never moved.
+4. Write the draft's notes over the ones GitHub made (`gh release edit v1.1.0 --notes-file FILE`), and publish it (`--draft=false --latest`).
+
+The notes say, in this order: what's new, for someone who uses the app, and what they have to do or know; the warning about mail on the server, as in the release before; **Install or update**, with the commands for this tag; and the link to the full changelog.

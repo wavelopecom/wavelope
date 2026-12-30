@@ -1,6 +1,7 @@
 # What a commit is checked with on the Mac, but for the macOS VM and Stalwart (doc/development.md).
 name: CI
 
+# A release always runs it, whatever changed since the last one.
 on:
   pull_request:
     paths-ignore: ["**.md"]
@@ -8,12 +9,13 @@ on:
     branches: [main]
     paths-ignore: ["**.md"]
   workflow_dispatch:
+  workflow_call: # release.yml
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:

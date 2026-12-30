@@ -30,7 +30,7 @@ Read the skills that apply. Claude Code uses `.claude/skills/` and Codex links t
 
 ## Keep private information out
 
-The repository is made to be public, its history included: a later commit doesn't take back what an earlier one published. This covers everything pushed or posted: code, comments, docs, test data, pictures, file and branch names, commit messages, issues and pull requests.
+The repository is made to be public, its history included: a later commit doesn't take back what an earlier one published. This covers everything pushed or posted: code, comments, docs, test data, pictures, file and branch names, commit and tag messages, releases, issues and pull requests.
 
 - Invent fixtures and samples: names, addresses, subjects, texts, amounts and reference numbers. Never adapt them from a real message, contact, log or database, even with the names changed. If a bug came from a real message, write a new one with the same structure.
 - Describe a finding in real mail by its structure and counts ("a newsletter with nested tables"), never by who sent it, its subject or what it says.
@@ -48,5 +48,6 @@ The repository is made to be public, its history included: a later commit doesn'
 - Before **each commit**, run `cargo fmt`, `cargo fmt --check`, `cargo clippy --all-targets` and `cargo clippy --all-targets --features ui-tests`. After a change in `core/`, run `script/check-core` too. Fix warnings. Keep Rust comments within 100 columns. Never edit or reformat `SCHEMA` or shipped migrations.
 - Write Markdown without a fixed line width. Put each paragraph, list item and table row on one line and let the editor wrap it. This covers every `.md` file, including README.md, WORK.md, TASK.md and the skills.
 - Run `cargo test`. After UI changes run `script/ui-test`, then `script/vm/e2e core` and any affected scenarios outside core. Inspect screenshots. Run `script/vm/e2e full` before merging a phase.
-- CI (`.github/workflows/ci.yml`) runs on Intel and doesn't replace the checks above. Don't wait for it in local development: commit, push, merge and install once the checks above pass. Pin actions to a full commit SHA, with the version in a comment, and raise its Rust version when the Mac's is.
+- CI (`.github/workflows/ci.yml`) runs on Intel and doesn't replace the checks above. Don't wait for it in local development: commit, push, merge and install once the checks above pass. Only a release waits for it. If it fails on `main`, find out why and fix it. Pin actions to a full commit SHA, with the version in a comment, and raise its Rust version when the Mac's is.
+- Every feature that reaches `main` is released, without being asked again: once its checks pass and it's pushed, follow [Releases](doc/development.md#releases) through to the published release. Raise the minor version for a feature, and the patch version for a release with only fixes, which waits for the next feature unless the operator asks for it. Changes to tests, docs or tools alone aren't released.
 - Once the feature or whole phase is finished and tests pass, open the preview **once** with `script/preview --mail references/mail/mail.json` or `script/preview` if the file is absent. It quits the previous preview and opens a fresh scratch database. Tell the operator what to try.

@@ -20,9 +20,12 @@ Wavelope is made by one person for their own mail, and it's young. It has been u
 
 ## Install
 
-There is no download: build it from source, with [Rust](https://rustup.rs) and Xcode's command line tools.
+There is no download: [releases](https://github.com/wavelopecom/wavelope/releases) are source only. Build the latest with [Rust](https://rustup.rs) and Xcode's command line tools:
 
 ```sh
+git clone https://github.com/wavelopecom/wavelope.git
+cd wavelope
+git checkout "$(git describe --tags --abbrev=0)"
 script/install
 ```
 

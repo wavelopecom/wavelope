@@ -1,6 +1,6 @@
 [package]
 name = "wavelope"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 publish = false
 license = "MIT"
@@ -15,6 +15,10 @@ members = [".", "core"]
 # What `cargo build`, `test` and `clippy` go over from here: both. (ios/ and rune-poc/ are
 # workspaces of their own.)
 default-members = [".", "core"]
+
+# Both crates', and the app's (script/bundle): raised for a release (doc/development.md).
+[workspace.package]
+version = "0.1.0"
 
 [dependencies]
 # Everything but the screens: the store, the sync, parsing, rich text, spelling.
