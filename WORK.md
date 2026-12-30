@@ -10,7 +10,6 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui. Its next step, the editor on an iPhone, is paused with the rest of the iPhone work. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Senders HEY had screened out may be among those the import approved, and so be cards in Fastmail's address book: nothing in the export tells them apart.
 - [ ] HEY's vCard export has 156 people with no mail in the mbox. They could be made contacts, but approved they'd be Fastmail cards.
-- [ ] Phase 8.3, company logos, is on `phase-8.3`: to be merged, and released as 1.2.0.
 - [ ] IMAP, SMTP and several accounts are planned in [doc/imap.md](doc/imap.md). Four decisions at its end are the operator's, and its first phase needs a Gmail account to ask.
 
 ### Sync and Fastmail
@@ -84,6 +83,8 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - Changed from the plan: logos are kept by domain, not by address, so whose shows follows from the contacts alone. Contacts with a picture of their own are looked up too, so taking it off shows the logo at once. A record's `lps=` isn't read. Without a network, macOS's resolver says of every name that it has no records, so a domain with none is checked against one that has some before it counts as having no logo.
 - A row in a list shows the logo even for a message that may not be from them. Only the message's own page shows their face.
 - [x] Checks: 699 Rust tests; 22 live; 2,947 off screen, 51 of them the new `logos`; VM full 669, 0 failed. By hand, against real DNS: three well-known brands' logos found and drawn, and none for a domain without one.
+- [x] Merged and released as [v1.2.0](https://github.com/wavelopecom/wavelope/releases/tag/v1.2.0), once CI passed on it.
+- 1.1.0's off-screen job on `main` hung again, in the step that installs Rust, before any of our tests: the runner froze, not the scenarios. The 45-minute limit didn't stop it, only cancelling it did.
 
 ### 2026-12-30 — 1.0.0 and 1.1.0 released, and the VM stops itself
 
