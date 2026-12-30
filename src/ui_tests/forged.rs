@@ -9,7 +9,7 @@ use super::attachments::{PHOTOS, photo_files};
 use super::{Checked, Ui};
 
 /// Message `id` as if it came in from Fastmail, which found `results`.
-fn delivered(ui: &mut Ui, id: i64, results: &str) {
+pub(super) fn delivered(ui: &mut Ui, id: i64, results: &str) {
     ui.execute(&format!(
         "update emails set jmap_id = 'M{id}', headers =
              'Authentication-Results: mx1.messagingengine.com; {results}' || char(13, 10)

@@ -83,6 +83,7 @@ Paths are under `core/src/`.
 | `contacts.rs` | contacts in order, found and suggested |
 | `contact_picture.rs` | a contact's picture read, cropped and kept |
 | `faces.rs` | the faces drawn for contacts with no picture |
+| `logos.rs`, `logos/bimi.rs`, `logos/dns.rs`, `store/logos.rs` | company logos: the thread that keeps them, what a domain's records say, DNS, the database's side ([contact-logos.md](contact-logos.md)) |
 | `memo.rs` | who a message went to, and a forward's header |
 | `rich.rs` | rich text, and our subset of HTML and plain text written from it |
 | `rich/from_html.rs`, `rich/from_text.rs` | an HTML part, a text part, read as rich text |
@@ -162,7 +163,7 @@ Paths are under `src/`.
 | `contact_card.rs`, `hover_card.rs` | a contact's card, on their page and over any page |
 | `contact_editor.rs` | editing and adding a contact |
 | `agents.rs` | the AI agents looked for and asked in the background, and their names' colors |
-| `avatars.rs`, `feather.rs` | pictures as drawn (the spammers' and agents' are in `assets/pictures/`), soft edges |
+| `avatars.rs`, `logos.rs`, `feather.rs` | pictures as drawn (the spammers' and agents' are in `assets/pictures/`), company logos looked up, soft edges |
 | `confirm.rs`, `confirm/bubble.rs`, `confirm/choices.rs` | questions, where their bubble goes, and what's picked in one |
 | `picture_crop.rs` | cropping a contact's picture |
 | `settings_page.rs`, `settings_page/account.rs`, `secret_field.rs` | Settings, its Account, and the token's field |

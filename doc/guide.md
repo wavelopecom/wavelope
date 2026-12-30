@@ -126,7 +126,8 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 - The mouse resting on a name, picture, address or recipient shows a small card with the one address that's of. An address too long for a row goes on to the next, so its domain always shows. A name or company too long ends in “…” and is still copied whole.
 - **Editing** (`i`): name, company, addresses, language and picture. Addresses are in an order, dragged or moved with `⌥↑` and `⌥↓`. The first is shown on the index, decides the language rule and, on my card, is the one mail is sent from. An address someone else has is refused: merge instead. An address taken off that has written becomes a contact of its own.
 - **Me:** my card has my signatures, one for each language. Mail from any of my addresses is mine. I can't be blocked, a spammer or in the news.
-- **Pictures** can be JPEG, PNG, WebP, GIF, TIFF, BMP or HEIC, up to 8,192 pixels a side, 50 megapixels and 25 MB, placed in a circle and kept at up to 256 pixels. Zoomed out past its edges, a picture gets its own background color. Anyone without one has a drawn face, and every spammer has the same pile.
+- **Pictures** can be JPEG, PNG, WebP, GIF, TIFF, BMP or HEIC, up to 8,192 pixels a side, 50 megapixels and 25 MB, placed in a circle and kept at up to 256 pixels. Zoomed out past its edges, a picture gets its own background color. Anyone without one has their company's logo or a drawn face, and every spammer has the same pile. Their page says which it is.
+- **Company logos:** an approved contact without a picture gets the logo their domain publishes for its mail (BIMI), unless it's a public mail provider's. It's looked up as they're approved, then every week, or every month if there was none. Your own picture always goes first. In the editor, Remove takes a logo off for good and Use Logo puts it back. A message that may not be from them shows their face beside it, not the logo. Settings' Contact pictures turns logos off, on this Mac alone.
 
 ### Writing
 
@@ -178,7 +179,7 @@ Claude Code and Codex, if they're on this Mac, are contacts I can write or forwa
 - Back and forward go through the pages shown, as in a browser, by keys or the mouse's side buttons.
 - Appearance is System, Light or Dark, in the ⋮ menu. Reduce Motion turns the animations off.
 - About Wavelope, in the app's menu, shows the version and the license.
-- Settings (`⌘,`) has Account, Contacts, Languages, Writing, Reading and Dock.
+- Settings (`⌘,`) has Account, Contacts, Languages, Writing, Reading, Contact pictures and Dock.
 
 ## Keyboard
 

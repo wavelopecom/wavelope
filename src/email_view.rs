@@ -930,7 +930,10 @@ impl EmailView {
                 of: Of::new(contact, email.from.email.clone()),
                 email: email.id,
             }),
-            picture: contact.and_then(|contact| crate::avatars::of(contact, cx)),
+            picture: contact.and_then(|contact| match message.doubt {
+                Some(_) => crate::avatars::of_doubtful(contact, cx),
+                None => crate::avatars::of(contact, cx),
+            }),
             found: self.found_in(index),
             email: Some(email.id),
         }

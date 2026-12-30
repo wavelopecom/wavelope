@@ -26,6 +26,7 @@ mod contacts;
 mod dots;
 mod drafts;
 mod held;
+mod logos;
 mod mailbox;
 mod merge;
 mod model;
@@ -39,6 +40,7 @@ mod tests;
 
 pub use agents::AgentQuestion;
 pub use dots::SEEN_AFTER;
+pub use logos::Logo;
 pub use mailbox::Mailbox;
 pub use merge::{MergeChoice, MergeField, MergeOption, MergePick, Merging};
 pub use model::*;

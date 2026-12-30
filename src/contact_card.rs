@@ -1,7 +1,8 @@
 //! A contact's card: their picture, their name, the company they're with (if it's written on
 //! them) and their addresses (in their order; text to select and copy, read-only
 //! `TextField`s), what they are (known, a new sender, blocked), the language mail to them starts
-//! in, and where their mail goes, the Inbox or News, a switch; Edit (`contact_editor.rs`). Mine
+//! in, on their page where their picture's from (`PictureSource`), and where their mail goes, the
+//! Inbox or News, a switch; Edit (`contact_editor.rs`). Mine
 //! (`Contact::me`) says it's me, and has my signatures in place of the switch and the language.
 //!
 //! It heads their page (`Kind::Page`: the main list in `ListMode::Contact`, their mail under it),
@@ -138,12 +139,18 @@ pub fn height(contact: &Contact, address_rows: usize, signatures: &[(Language, S
     } else {
         PAGE.status_line_height
     };
+    // Where their picture's from: an agent's is its mark.
+    let source = match contact.agent {
+        Some(_) => 0.,
+        None => PAGE.status_line_height,
+    };
     let who = PAGE.name_line_height
         + company
         + address_rows as f32 * PAGE.address_line_height
         + PAGE.status_gap
         + PAGE.status_line_height
-        + language;
+        + language
+        + source;
     let signatures = if contact.me {
         signatures_height(signatures)
     } else {
@@ -477,7 +484,8 @@ fn who(card: &ContactCard, theme: &Theme, cx: &App) -> AnyElement {
                 .children(company)
                 .children(addresses)
                 .child(status_line(card, theme))
-                .children(language_line(card, theme)),
+                .children(language_line(card, theme))
+                .children(source_line(card, theme, cx)),
         )
         .into_any_element()
 }
@@ -547,6 +555,46 @@ fn language_line(card: &ContactCard, theme: &Theme) -> Option<impl IntoElement> 
                 )
             })
     })
+}
+
+/// On their page, where their picture's from: a photo, their company's logo and who publishes it,
+/// or a face drawn for them. As it's drawn, so it's said as a logo's found.
+fn source_line(card: &ContactCard, theme: &Theme, cx: &App) -> Option<impl IntoElement> {
+    if card.hovering() {
+        return None;
+    }
+    let size = card.measures();
+    let (word, from) = crate::avatars::source(&card.contact, cx)?.says();
+    let spot = format!("picture's source on the card, {word}: {from}");
+    Some(
+        div()
+            .h(px(size.status_line_height))
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .text_size(px(size.status_size))
+            .child(icon(
+                "icons/file-image.svg",
+                size.status_size + 1.,
+                theme.secondary_text,
+            ))
+            .child(
+                div()
+                    .flex_none()
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(theme.text)
+                    .child(word)
+                    .child(layout::logged(spot)),
+            )
+            .child(ui::name_dot(theme))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(theme.secondary_text)
+                    .child(SharedString::from(from)),
+            ),
+    )
 }
 
 fn render(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {

@@ -9,7 +9,9 @@
 //! Their picture: chosen in macOS's panel (a click on it, or Choose…), an image dropped on it, or
 //! one in a message's text (its menu's Use as Contact's Picture: `take_image`), moved and zoomed
 //! under a circle (`picture_crop.rs`), what's in the circle kept small and square
-//! (`contact_picture.rs`) as they're saved; Remove takes it off.
+//! (`contact_picture.rs`) as they're saved; Remove takes it off. Without one, their company's logo
+//! is there (`logos.rs`), if it has one: Remove takes that off too, for good, and Use Logo puts it
+//! back.
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -37,7 +39,7 @@ use crate::mail_list::SHEET_PADDING_X;
 use crate::margin;
 use crate::picture_crop::{PictureCrop, PictureCropEvent};
 use crate::spelling::{self, Language};
-use crate::store::{Contact, ContactEdit, ContactId, PictureEdit, StoreContext as _};
+use crate::store::{Contact, ContactEdit, ContactId, Logo, PictureEdit, StoreContext as _};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui::{self, ButtonKind, icon};
@@ -110,6 +112,9 @@ pub struct ContactEditor {
     /// Mine: my signature for each language, being written.
     signatures: Vec<(Language, Entity<TextField>)>,
     shown: Option<Arc<Image>>,
+    /// Their company's logo, if it has one: whether it's their picture without one of their own,
+    /// or was taken off (`Logo::off`), as it's saved.
+    logo: Option<Logo>,
     /// What's wrong with what's written, as saving it said, or with the picture chosen.
     error: Option<SharedString>,
     /// A picture chosen, being moved and zoomed under its circle, over the editor.
@@ -206,6 +211,7 @@ impl ContactEditor {
             .as_ref()
             .filter(|contact| contact.has_picture)
             .and_then(|contact| avatars::of(contact.id, cx));
+        let logo = (contact.as_ref()).and_then(|contact| avatars::logo(contact.id, cx));
         let mut this = Self {
             contact: contact.clone(),
             name,
@@ -218,6 +224,7 @@ impl ContactEditor {
             rules,
             signatures,
             shown,
+            logo,
             error: None,
             cropping: None,
             scroll,
@@ -438,6 +445,7 @@ impl ContactEditor {
                 .map(|address| address.field.read(cx).text().to_string())
                 .collect(),
             picture: self.picture.clone(),
+            logo: self.logo.as_ref().map(|logo| !logo.off),
             language: self.language,
             signatures: (self.signatures.iter())
                 .map(|(language, field)| (*language, field.read(cx).text().to_string()))
@@ -555,18 +563,37 @@ impl ContactEditor {
         self.cropping = Some((crop, subscription));
     }
 
-    /// Takes their picture off, as they're saved.
+    /// Takes their picture off, as they're saved: theirs, the logo there then if there's one; the
+    /// logo, if it's what's there.
     fn remove_picture(&mut self, cx: &mut Context<Self>) {
-        self.shown = None;
-        self.picture = PictureEdit::Remove;
-        log::info!("took the picture off");
+        if self.shown.take().is_some() {
+            self.picture = PictureEdit::Remove;
+            log::info!("took the picture off");
+        } else {
+            self.show_logo(false);
+        }
         cx.notify();
     }
 
+    /// Their company's logo as their picture, as they're saved, or not.
+    fn show_logo(&mut self, on: bool) {
+        if let Some(logo) = &mut self.logo {
+            logo.off = !on;
+            log::info!(
+                "{} the company logo",
+                if on { "put back" } else { "took off" }
+            );
+        }
+    }
+
     /// Their picture, a click on it choosing another, an image dropped on it taking that; Choose…
-    /// under it, and Remove with one.
+    /// under it, and Remove with one, or Use Logo where theirs was taken off.
     fn render_picture(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let ring = theme.accent;
+        let logo = (self.logo.as_ref())
+            .filter(|logo| !logo.off)
+            .and_then(|logo| avatars::logo_image(logo, cx));
+        let removable = self.shown.is_some() || logo.is_some();
         let circle = div()
             .id("contact picture")
             .relative()
@@ -587,12 +614,13 @@ impl ContactEditor {
                     this.take_picture(path.clone(), window, cx);
                 }
             }))
-            // Without one of their own, their stand-in: a spammer's, or their face (a contact
-            // being added has none yet).
+            // Without one of their own, their company's logo, or their stand-in: a spammer's, or
+            // their face (a contact being added has none yet).
             .child(margin::picture_of(
                 PICTURE,
                 self.shown
                     .clone()
+                    .or(logo)
                     .or_else(|| avatars::stand_in(self.contact.as_ref()?.id, cx)),
                 theme,
             ))
@@ -600,9 +628,17 @@ impl ContactEditor {
         let choose = small_button("choose picture".into(), "Choose…", theme).on_click(
             cx.listener(|this, _: &ClickEvent, window, cx| this.choose_picture(window, cx)),
         );
-        let remove = self.shown.is_some().then(|| {
+        let remove = removable.then(|| {
             small_button("remove picture".into(), "Remove", theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.remove_picture(cx)))
+        });
+        let use_logo = (!removable && self.logo.is_some()).then(|| {
+            small_button("use logo".into(), "Use Logo", theme).on_click(cx.listener(
+                |this, _: &ClickEvent, _, cx| {
+                    this.show_logo(true);
+                    cx.notify();
+                },
+            ))
         });
         div()
             .flex_none()
@@ -611,7 +647,14 @@ impl ContactEditor {
             .items_center()
             .gap(px(10.))
             .child(circle)
-            .child(div().flex().gap(px(6.)).child(choose).children(remove))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(6.))
+                    .child(choose)
+                    .children(remove)
+                    .children(use_logo),
+            )
             .into_any_element()
     }
 

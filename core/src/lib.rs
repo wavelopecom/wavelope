@@ -26,6 +26,7 @@ pub mod images;
 mod import;
 pub mod jmap;
 pub mod languages;
+pub mod logos;
 pub mod mail;
 pub mod mail_file;
 pub mod memo;

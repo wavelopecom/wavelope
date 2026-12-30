@@ -51,7 +51,9 @@ tempfile = "3"
 
 # What only a Mac has: NSImage reads a picture the image crate can't (HEIC: contact_picture.rs),
 # and files from mail are marked as downloaded (quarantine.rs). The same versions gpui builds.
+# `libc` for `poll`, waiting for a DNS answer (logos/dns.rs): the version the others build.
 [target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSImage", "NSImageRep"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSArray", "NSEnumerator", "NSData", "NSError", "NSURL", "NSGeometry", "NSDictionary"] }

@@ -143,6 +143,7 @@ fn take_over(connecting: &Connecting, cx: &mut App) -> Result<()> {
     if connecting.take_over(cx.store())? {
         crate::mail::mail(cx).update(cx, |mail, _| mail.forget_undo());
         crate::dock::refresh(cx);
+        crate::logos::changed(cx);
         crate::root::start_over_in_main_window(cx);
     }
     Ok(())

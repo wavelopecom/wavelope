@@ -437,6 +437,12 @@ impl Store {
                         .execute("UPDATE contacts SET picture = NULL WHERE id = ?1", [id])?;
                 }
             }
+            if let Some(shown) = edit.logo {
+                store.connection.execute(
+                    "UPDATE contacts SET logo_off = ?2 WHERE id = ?1",
+                    params![id, !shown],
+                )?;
+            }
             let before = store
                 .contact(id)?
                 .map(|contact| contact.addresses)

@@ -51,7 +51,8 @@ start_app() {
   # The AI agents are stand-ins, or none: a real one is never run.
   mkdir -p "$dir/agents"
   [[ "$scenario" != agents ]] || stand_in_agents "$dir/agents"
-  exec env WAVELOPE_DEBUG=1 WAVELOPE_TICKS="$ticks" WAVELOPE_OPEN_IN_BACKGROUND=1 \
+  # No company logos looked up: nothing here depends on what a domain publishes.
+  exec env WAVELOPE_DEBUG=1 WAVELOPE_TICKS="$ticks" WAVELOPE_OPEN_IN_BACKGROUND=1 WAVELOPE_LOGOS=off \
     ${account[@]+"${account[@]}"} "$app" ${database[@]+"${database[@]}"} --agents "$dir/agents" "$@"
 }
 # stand_in_agents <folder>: a claude there that keeps what it's asked (claude.mail) and answers once

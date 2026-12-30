@@ -47,6 +47,7 @@ mod later;
 mod link_editor;
 mod link_menu;
 mod lists;
+mod logos;
 mod long_picture;
 mod marks;
 mod me;
@@ -133,6 +134,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("block", block::run),
     ("menu", menu::run),
     ("edit-contact", edit_contact::run),
+    ("logos", logos::run),
     ("me", me::run),
     ("hover-card", hover_card::run),
     ("delete", delete::run),

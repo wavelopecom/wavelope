@@ -34,6 +34,7 @@ mod input_source;
 mod keys;
 mod layout;
 mod list_scroll;
+mod logos;
 mod mail;
 mod mail_list;
 mod margin;
@@ -647,7 +648,7 @@ fn launch(vacuum: Option<recovery::Due>, options: WindowOptions, cx: &mut App) -
 
 /// What runs on once the database is the app's: the account my file names taken up (or the
 /// database's written there, `config::on_start`), what's left in `Attachments/` that no message
-/// names cleared, the sync, the Trash's purge, and the AI agents looked for.
+/// names cleared, the sync, company logos, the Trash's purge, and the AI agents looked for.
 pub fn started(cx: &mut App) {
     if let Some(file) = config::file(cx) {
         let done = config::on_start(file, cx.store());
@@ -662,7 +663,8 @@ pub fn started(cx: &mut App) {
     // Before the sync downloads anything, or anything's attached.
     (cx.store().sweep_attachments()).log_err("clear the attachments no message names");
     if let Some(path) = cx.store().path().map(Path::to_path_buf) {
-        sync::start(path, cx);
+        sync::start(path.clone(), cx);
+        logos::start(path, cx);
     }
     mail::purge_hourly(cx);
     agents::start(cx);

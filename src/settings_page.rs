@@ -75,6 +75,8 @@ pub struct SettingsPage {
     small_squares_error: Option<SharedString>,
     /// Dock: whether its badge counts new senders' mail.
     badge_new_senders: bool,
+    /// Whether company logos are looked up and shown (`logos.rs`).
+    company_logos: bool,
     /// When it opened: the line under its name is drawn in from then.
     title_shown: Option<Instant>,
     scroll: ScrollHandle,
@@ -194,6 +196,7 @@ impl SettingsPage {
             small_squares,
             small_squares_error: None,
             badge_new_senders: crate::dock::counts_new_senders(cx),
+            company_logos: crate::logos::shown(cx),
             title_shown: Some(crate::now(cx)),
             scroll,
             focus_handle: cx.focus_handle(),
@@ -490,6 +493,29 @@ impl SettingsPage {
         .into_any_element()
     }
 
+    fn toggle_company_logos(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.company_logos = !self.company_logos;
+        crate::logos::set_shown(self.company_logos, cx);
+        cx.notify();
+    }
+
+    /// Whether company logos are shown: a row with a switch, as diacritics'.
+    fn render_company_logos(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        setting(
+            "Show company logos",
+            "An approved contact without a photo gets the logo their company publishes for its \
+             mail. Only the domain of their address is looked up. Off, the logos here are deleted.",
+            None,
+            theme,
+        )
+        .id("company-logos")
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.hover))
+        .on_click(cx.listener(Self::toggle_company_logos))
+        .child(switch("company logos switch", self.company_logos, theme))
+        .into_any_element()
+    }
+
     fn render_rules(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let rows = self.rules.iter().map(|rule| {
             let pattern = rule.pattern.clone();
@@ -714,6 +740,7 @@ impl Render for SettingsPage {
         let diacritics = self.render_diacritics(&theme, cx);
         let small_squares = self.render_small_squares(&theme);
         let badge = self.render_badge_new_senders(&theme, cx);
+        let logos = self.render_company_logos(&theme, cx);
         let account = self.render_account(&theme, cx);
         let contacts = self.render_contacts(&theme, cx);
         let drawn = mail_list::title_drawn(self.title_shown, window, cx);
@@ -796,6 +823,12 @@ impl Render for SettingsPage {
                         .child(diacritics)
                         .child(section("Reading", "How a message's text shows.", &theme))
                         .child(small_squares)
+                        .child(section(
+                            "Contact pictures",
+                            "What's beside a contact's name. A photo you choose always comes first.",
+                            &theme,
+                        ))
+                        .child(logos)
                         .child(section(
                             "Dock",
                             "The number on Wavelope's icon: unread messages in Sort through.",

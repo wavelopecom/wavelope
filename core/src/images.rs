@@ -246,34 +246,62 @@ fn fetch(url: &str) -> anyhow::Result<Vec<u8>> {
         !crate::off_screen(),
         "no network while the UI's tested off screen"
     );
-    static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
-        let tls = ureq::tls::TlsConfig::builder()
-            .provider(ureq::tls::TlsProvider::NativeTls)
-            .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-            .build();
-        ureq::Agent::config_builder()
-            .tls_config(tls)
-            .timeout_global(Some(TIMEOUT))
-            .user_agent(
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 \
-                 (KHTML, like Gecko)",
-            )
-            .build()
-            .into()
-    });
-    read_limited(AGENT.get(url).call()?.into_body().into_reader())
+    static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| agent(false));
+    read_limited(AGENT.get(url).call()?.into_body().into_reader(), LARGEST)
+}
+
+/// `fetch`, over HTTPS only, its redirects too, and `largest` bytes at most: a company's logo
+/// (`logos.rs`).
+pub(crate) fn fetch_https(url: &str, largest: u64) -> anyhow::Result<Vec<u8>> {
+    anyhow::ensure!(
+        !crate::off_screen(),
+        "no network while the UI's tested off screen"
+    );
+    static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| agent(true));
+    read_limited(AGENT.get(url).call()?.into_body().into_reader(), largest)
+}
+
+fn agent(https_only: bool) -> ureq::Agent {
+    let tls = ureq::tls::TlsConfig::builder()
+        .provider(ureq::tls::TlsProvider::NativeTls)
+        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+        .build();
+    ureq::Agent::config_builder()
+        .tls_config(tls)
+        .https_only(https_only)
+        .timeout_global(Some(TIMEOUT))
+        .user_agent(
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 \
+             (KHTML, like Gecko)",
+        )
+        .build()
+        .into()
 }
 
 pub fn read_file(path: &Path) -> anyhow::Result<Vec<u8>> {
-    read_limited(std::fs::File::open(path)?)
+    read_limited(std::fs::File::open(path)?, LARGEST)
 }
 
-fn read_limited(reader: impl Read) -> anyhow::Result<Vec<u8>> {
+fn read_limited(reader: impl Read, largest: u64) -> anyhow::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    reader.take(LARGEST + 1).read_to_end(&mut bytes)?;
-    anyhow::ensure!(bytes.len() as u64 <= LARGEST, "larger than {LARGEST} bytes");
+    reader.take(largest + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > largest {
+        return Err(TooBig(largest).into());
+    }
     Ok(bytes)
 }
+
+/// More bytes than are read: it's no smaller the next time.
+#[derive(Debug)]
+pub(crate) struct TooBig(u64);
+
+impl std::fmt::Display for TooBig {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "larger than {} bytes", self.0)
+    }
+}
+
+impl std::error::Error for TooBig {}
 
 const MAX_SIDE: u32 = 8192;
 /// A 48-megapixel phone camera's photo (8064×6048) and a little more.
@@ -359,15 +387,8 @@ fn decode(bytes: &[u8], widest: u32) -> anyhow::Result<Picture> {
 /// The default SVG resolver reads file paths. Mail must be self-contained, including
 /// nested images, which would otherwise bypass the size checks above.
 fn render_svg(bytes: &[u8], widest: u32) -> anyhow::Result<(RgbaImage, (u32, u32))> {
-    use resvg::{tiny_skia, usvg};
-    let options = usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_string: Box::new(|_, _| None),
-            resolve_data: Box::new(|_, _, _| None),
-        },
-        ..Default::default()
-    };
-    let tree = usvg::Tree::from_str(std::str::from_utf8(bytes)?, &options)?;
+    use resvg::tiny_skia;
+    let tree = svg_tree(bytes)?;
     let size = tree.size().to_int_size();
     let (width, height) = (size.width(), size.height());
     check_size(width, height)?;
@@ -388,6 +409,38 @@ fn render_svg(bytes: &[u8], widest: u32) -> anyhow::Result<(RgbaImage, (u32, u32
         *out = image::Rgba([color.red(), color.green(), color.blue(), color.alpha()]);
     }
     Ok((image, (width, height)))
+}
+
+/// The SVG in `bytes`, reaching for nothing outside itself.
+fn svg_tree(bytes: &[u8]) -> anyhow::Result<resvg::usvg::Tree> {
+    use resvg::usvg;
+    let options = usvg::Options {
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_string: Box::new(|_, _| None),
+            resolve_data: Box::new(|_, _, _| None),
+        },
+        ..Default::default()
+    };
+    Ok(usvg::Tree::from_str(std::str::from_utf8(bytes)?, &options)?)
+}
+
+/// The SVG in `bytes` in the middle of a white square `side` pixels across, as big as fits: a
+/// company's logo (`logos.rs`), drawn at that size whatever its own is, which many don't say.
+pub(crate) fn svg_on_white(bytes: &[u8], side: u32) -> anyhow::Result<RgbaImage> {
+    use resvg::tiny_skia::{Color, Pixmap, Transform};
+    let tree = svg_tree(bytes)?;
+    let (width, height) = (tree.size().width(), tree.size().height());
+    let mut pixmap = Pixmap::new(side, side).ok_or_else(|| anyhow::anyhow!("no size"))?;
+    pixmap.fill(Color::WHITE);
+    let across = side as f32;
+    let scale = across / width.max(height);
+    let place = Transform::from_scale(scale, scale).post_translate(
+        (across - width * scale) / 2.,
+        (across - height * scale) / 2.,
+    );
+    resvg::render(&tree, place, &mut pixmap.as_mut());
+    // On white, no pixel is see-through: as they are, they're straight colors.
+    RgbaImage::from_raw(side, side, pixmap.take()).ok_or_else(|| anyhow::anyhow!("no pixels"))
 }
 
 /// What kind of image `bytes` are, by how they start (a server's Content-Type is often wrong).

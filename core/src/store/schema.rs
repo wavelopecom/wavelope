@@ -919,6 +919,20 @@ pub(super) const MIGRATIONS: &[&str] = &[
                          AND json_extract(value, '$.done')));
      DELETE FROM contact_addresses WHERE contact_id NOT IN (SELECT id FROM contacts);
      UPDATE cards SET contact_id = NULL WHERE contact_id NOT IN (SELECT id FROM contacts);",
+    // 37: company logos (`store/logos.rs`), by the domain they were looked up for: the domain
+    // whose record names it, where it's from, and it as it's drawn (none: the domain has none),
+    // with when it's looked up again and how many times that has failed since it last worked. And
+    // whether a contact's was taken off. They're this Mac's: no records for them on the server.
+    "CREATE TABLE logos (
+         domain     TEXT PRIMARY KEY,
+         found_at   TEXT,
+         url        TEXT,
+         picture    BLOB,
+         checked_at TEXT,
+         due_at     TEXT NOT NULL,
+         failures   INTEGER NOT NULL DEFAULT 0
+     );
+     ALTER TABLE contacts ADD COLUMN logo_off INTEGER NOT NULL DEFAULT 0;",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

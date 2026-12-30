@@ -424,6 +424,7 @@ impl Store {
                                           WHERE me OR agent IS NOT NULL);
                  DELETE FROM contacts WHERE NOT me AND agent IS NULL;
                  DELETE FROM sync_state;
+                 DELETE FROM logos;
                  DELETE FROM cards;
                  UPDATE mailboxes SET jmap_id = NULL;
                  DELETE FROM records WHERE kind = 'tombstone' OR (kind = 'contact' AND

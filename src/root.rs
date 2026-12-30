@@ -590,8 +590,8 @@ impl Root {
     }
 
     fn mail_changed(&mut self, event: &MailEvent, window: &mut Window, cx: &mut Context<Self>) {
-        // Who's a spammer may have changed: their pictures with it.
-        crate::avatars::forget_spammers(cx);
+        // Who's a spammer, or approved, may have changed: their pictures with it.
+        crate::avatars::mail_changed(cx);
         // Writing stopped with a draft kept (closed, or left for another page): from its sheet, an
         // envelope flies to Drafts.
         if let MailEvent::DraftKept { id, from } = event

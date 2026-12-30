@@ -449,6 +449,9 @@ pub struct ContactEdit {
     /// Its addresses as typed, in their order (`contacts::clean_addresses` tidies them).
     pub addresses: Vec<String>,
     pub picture: PictureEdit,
+    /// Whether their company's logo is their picture while they have none of their own
+    /// (`Store::logos`), or was taken off. None: as it was.
+    pub logo: Option<bool>,
     /// The language mail to them starts in, picked: a rule for each of their addresses
     /// (`Store::set_contact_language`). None: the rules stay as they are.
     pub language: Option<crate::spelling::Language>,
