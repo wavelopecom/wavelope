@@ -26,6 +26,9 @@ pub(super) struct FieldLayout {
     pub(super) total_height: Pixels,
     /// The images drawn among text, in the room the text makes for them.
     pub(super) inline: Vec<DrawnImage>,
+    /// One line, too long for its room (`TextField::read_only_line`): it's drawn up to here, and
+    /// a “…” after it.
+    pub(super) cut: Option<Pixels>,
 }
 
 /// An image drawn (`pictures.rs`): in a figure, a paragraph of images alone, or among text.
@@ -189,6 +192,19 @@ fn align_shifts(wrapped: &WrappedLine, room: Pixels, align: TextAlign) -> Vec<Pi
 }
 
 impl FieldLayout {
+    /// Cuts its one line off where there's no more `room` for it and a “…” after it, `ellipsis`
+    /// wide: before the letter that doesn't fit whole.
+    pub(super) fn cut_to(&mut self, room: Pixels, ellipsis: Pixels) {
+        let line = &self.lines[0];
+        if line.natural_width() <= room {
+            return;
+        }
+        let wrapped = &line.pieces[0].wrapped;
+        let left = (room - ellipsis).max(px(0.));
+        let end = wrapped.unwrapped_layout.index_for_x(left).unwrap_or(0);
+        self.cut = Some(wrapped.unwrapped_layout.x_for_index(end));
+    }
+
     pub(super) fn line_for_offset(&self, offset: usize) -> &HardLine {
         self.lines
             .iter()
@@ -266,6 +282,10 @@ impl FieldLayout {
             .unwrap_or_else(|| self.lines.last().unwrap());
         if let Some(figure) = &line.figure {
             return line.figure_offset(figure, position);
+        }
+        // On the “…” or past it: the end of the text it stands for.
+        if self.cut.is_some_and(|cut| position.x > cut) {
+            return line.start + line.len;
         }
         let x = position.x - line.indent;
         let piece = line
@@ -1162,6 +1182,24 @@ fn shape(
         .ok()
         .and_then(|lines| lines.into_iter().next())
         .unwrap_or_default()
+}
+
+/// `TextField::rows_in`.
+pub(super) fn rows_in(
+    field: &TextField,
+    width: Pixels,
+    font_size: Pixels,
+    window: &mut Window,
+    cx: &App,
+) -> usize {
+    let base = BaseStyle {
+        font: gpui::font(crate::theme::SANS),
+        color: Hsla::default(),
+        font_size,
+        line_height: font_size,
+    };
+    let laid = layout_lines(field, &base, &MarkupColors::new(cx), Some(width), window);
+    laid.lines.iter().map(|line| line.rows).sum()
 }
 
 #[cfg(test)]

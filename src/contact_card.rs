@@ -115,14 +115,18 @@ pub fn picture_bounds() -> Bounds<Pixels> {
 }
 
 /// How tall a contact's card is on their page (`height`, but the room under it).
-pub fn sheet_height(contact: &Contact, signatures: &[(Language, String)]) -> f32 {
-    height(contact, signatures) - BELOW
+pub fn sheet_height(
+    contact: &Contact,
+    address_rows: usize,
+    signatures: &[(Language, String)],
+) -> f32 {
+    height(contact, address_rows, signatures) - BELOW
 }
 
 /// How tall a contact's card's row is on their page, the room under it too: taller with each
-/// address, and with a company; mine, with each line of my `signatures`.
-pub fn height(contact: &Contact, signatures: &[(Language, String)]) -> f32 {
-    let lines = contact.addresses.len() as f32;
+/// row its addresses take (`ContactCard::address_rows`), and with a company; mine, with each line
+/// of my `signatures`.
+pub fn height(contact: &Contact, address_rows: usize, signatures: &[(Language, String)]) -> f32 {
     let company = if has_company(contact) {
         PAGE.company_line_height
     } else {
@@ -136,7 +140,7 @@ pub fn height(contact: &Contact, signatures: &[(Language, String)]) -> f32 {
     };
     let who = PAGE.name_line_height
         + company
-        + lines * PAGE.address_line_height
+        + address_rows as f32 * PAGE.address_line_height
         + PAGE.status_gap
         + PAGE.status_line_height
         + language;
@@ -276,8 +280,8 @@ impl ContactCard {
     }
 
     fn new(kind: Kind, contact: Contact, cx: &mut Context<Self>) -> Self {
-        let name = cx.new(|cx| TextField::read_only(contact.shown_name(), cx));
-        let company = cx.new(|cx| TextField::read_only(contact.company.trim(), cx));
+        let name = cx.new(|cx| TextField::read_only_line(contact.shown_name(), cx));
+        let company = cx.new(|cx| TextField::read_only_line(contact.company.trim(), cx));
         let mut card = Self {
             kind,
             contact,
@@ -332,6 +336,18 @@ impl ContactCard {
         cx.notify();
     }
 
+    /// How many rows their addresses take on their page, the card `width` wide: one too long for
+    /// a row takes more.
+    pub fn address_rows(&self, width: f32, window: &mut Window, cx: &App) -> usize {
+        let room = width - 2. * PAGE.padding_x - PAGE.picture - PAGE.picture_gap;
+        (self.addresses.iter())
+            .map(|field| {
+                let field = field.read(cx);
+                field.rows_in(px(room), px(PAGE.address_size), window, cx)
+            })
+            .sum()
+    }
+
     fn hovering(&self) -> bool {
         matches!(self.kind, Kind::Hover { .. })
     }
@@ -375,7 +391,7 @@ pub fn on_card(theme: &Theme) -> Theme {
 fn who(card: &ContactCard, theme: &Theme, cx: &App) -> AnyElement {
     let contact = &card.contact;
     let size = card.measures();
-    // A field wraps: one too long for the card stays on its line, cut off.
+    // One too long for the card stays on its line, a “…” where it's cut off.
     let name = div()
         .h(px(size.name_line_height))
         .overflow_hidden()
@@ -412,27 +428,21 @@ fn who(card: &ContactCard, theme: &Theme, cx: &App) -> AnyElement {
                     .child(start(card.spot("company on the card", "company"))),
             )
     });
+    // An address is shown whole, on as many rows as it takes: its end, the domain, says who it is.
     let addresses = card.addresses.iter().enumerate().map(|(index, address)| {
-        div()
-            .h(px(size.address_line_height))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .child(
-                div()
-                    .min_w_0()
-                    .h(px(size.address_line_height))
-                    .overflow_hidden()
-                    .text_size(px(size.address_size))
-                    .line_height(px(size.address_line_height))
-                    .text_color(theme.secondary_text)
-                    .relative()
-                    .child(address.clone())
-                    .child(start(card.spot(
-                        &format!("address {index} on the card"),
-                        &format!("address {index}"),
-                    ))),
-            )
+        div().flex().child(
+            div()
+                .min_w_0()
+                .text_size(px(size.address_size))
+                .line_height(px(size.address_line_height))
+                .text_color(theme.secondary_text)
+                .relative()
+                .child(address.clone())
+                .child(start(card.spot(
+                    &format!("address {index} on the card"),
+                    &format!("address {index}"),
+                ))),
+        )
     });
     let picture = margin::picture_of(size.picture, crate::avatars::of(contact.id, cx), theme);
     let picture = if card.hovering() {
@@ -829,12 +839,13 @@ fn buttons(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
     row.child(approve).children(block).into_any_element()
 }
 
-/// Logs where the text of what it's in starts (its left, half way down), for the tests to drag
-/// across it from there: `name on the card`, `address N on the card`.
+/// Logs where the text of what it's in starts (its left, half way down its first row), for the
+/// tests to drag across it from there: `name on the card`, `address N on the card`.
 fn start(what: String) -> impl IntoElement {
     canvas(
-        move |bounds, _, _| {
-            let at = gpui::point(bounds.left() + px(1.), bounds.center().y);
+        move |bounds, window, _| {
+            let middle = bounds.top() + window.line_height() / 2.;
+            let at = gpui::point(bounds.left() + px(1.), middle);
             layout::log_position(what, at)
         },
         |_, _, _, _| {},
@@ -851,7 +862,7 @@ mod tests {
     use crate::store::ContactId;
 
     #[test]
-    fn a_card_is_taller_with_each_address_and_a_company_but_never_shorter_than_its_picture() {
+    fn a_card_is_taller_with_each_row_of_addresses_and_a_company_never_under_its_picture() {
         let mut contact = Contact {
             id: ContactId(1),
             name: "Jana".into(),
@@ -866,16 +877,14 @@ mod tests {
             me: false,
             agent: None,
         };
-        let one = height(&contact, &[]);
-        contact.addresses.push("jana@work.example".into());
-        let two = height(&contact, &[]);
+        let one = height(&contact, 1, &[]);
+        let two = height(&contact, 2, &[]);
         assert!((two - one - PAGE.address_line_height).abs() < 0.01);
         contact.company = "Acme".into();
-        let three = height(&contact, &[]);
+        let three = height(&contact, 2, &[]);
         assert!((three - two - PAGE.company_line_height).abs() < 0.01);
-        contact.addresses.clear();
         contact.company.clear();
-        assert!(height(&contact, &[]) >= 2. * PAGE.padding_y + PAGE.picture);
+        assert!(height(&contact, 0, &[]) >= 2. * PAGE.padding_y + PAGE.picture);
     }
 
     #[test]
@@ -932,16 +941,16 @@ mod tests {
             me: false,
             agent: None,
         };
-        let theirs = height(&me, &[]);
+        let theirs = height(&me, 2, &[]);
         me.me = true;
-        let mine = height(&me, &[]);
+        let mine = height(&me, 2, &[]);
         assert!((theirs - mine - PAGE.status_line_height).abs() < 0.01);
         let signatures = [
             (Language::EnglishUs, "Best regards,\nMe\n".to_string()),
             (Language::Slovak, String::new()),
         ];
         // Two lines and one saying there's none, a gap between them.
-        let signed = height(&me, &signatures);
+        let signed = height(&me, 2, &signatures);
         let lines = 3. * SIGNATURE_LINE_HEIGHT + SIGNATURE_GAP + SIGNATURES_TOP;
         assert!((signed - mine - lines).abs() < 0.01);
         assert_eq!(signature_lines(" \n"), [""]);

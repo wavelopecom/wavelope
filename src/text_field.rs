@@ -291,6 +291,26 @@ impl TextField {
         this
     }
 
+    /// Read-only text on one line (`read_only`): what there's no room for is cut off, a “…” in
+    /// its place. Selected past the “…”, it's selected to its end.
+    pub fn read_only_line(text: &str, cx: &mut Context<Self>) -> Self {
+        let mut this = Self::read_only(text, cx);
+        this.wrap = false;
+        this
+    }
+
+    /// How many rows its text takes, wrapped to `width`, in the interface's font at `font_size`:
+    /// for what has to know how tall it'll be before it's laid out.
+    pub fn rows_in(
+        &self,
+        width: Pixels,
+        font_size: Pixels,
+        window: &mut Window,
+        cx: &App,
+    ) -> usize {
+        layout::rows_in(self, width, font_size, window, cx)
+    }
+
     /// Draws its links as the text around them (`plain`), or as links.
     pub fn set_plain_links(&mut self, plain: bool) {
         self.plain_links = plain;

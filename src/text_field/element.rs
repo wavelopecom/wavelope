@@ -104,6 +104,8 @@ pub(super) struct TextFieldElement {
 pub(super) struct PrepaintState {
     layout: Option<FieldLayout>,
     placeholder: Option<ShapedLine>,
+    /// After a line cut off (`FieldLayout::cut`): its “…”.
+    ellipsis: Option<ShapedLine>,
     cursor: Option<PaintQuad>,
     selections: Vec<PaintQuad>,
 }
@@ -149,7 +151,8 @@ impl Element for TextFieldElement {
                             _ => natural,
                         }
                     });
-                    let height = layout_lines(field, &base, &colors, Some(width), window).height;
+                    let wrap_width = field.wrap.then_some(width);
+                    let height = layout_lines(field, &base, &colors, wrap_width, window).height;
                     size(width, height)
                 });
             return (layout_id, ());
@@ -205,13 +208,31 @@ impl Element for TextFieldElement {
             text_origin: bounds.origin,
             total_height: laid.height,
             inline: laid.inline,
+            cut: None,
         };
+        let one_line = field.read_only && !field.wrap;
+        let ellipsis = one_line.then(|| {
+            let text = "…";
+            let run = TextRun {
+                len: text.len(),
+                font: base.font.clone(),
+                color: base.color,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            (window.text_system()).shape_line(text.into(), base.font_size, &[run], None)
+        });
+        if let Some(ellipsis) = &ellipsis {
+            layout.cut_to(bounds.size.width, ellipsis.width());
+        }
+        let ellipsis = ellipsis.filter(|_| layout.cut.is_some());
         (field.gap_at).set(laid.gap_top.map(|top| bounds.origin + point(px(0.), top)));
 
         let cursor_offset = field.cursor_offset();
         let cursor_position = field.cursor_position(&layout);
         let mut scroll_x = field.scroll_x;
-        if !field.wrap {
+        if !field.wrap && !field.read_only {
             // Keep the cursor in view in a single-line field.
             let visible = bounds.size.width - px(2.);
             let text_width = layout.lines[0].pieces[0].wrapped.width();
@@ -301,6 +322,7 @@ impl Element for TextFieldElement {
         PrepaintState {
             layout: Some(layout),
             placeholder,
+            ellipsis,
             cursor,
             selections,
         }
@@ -358,10 +380,25 @@ impl Element for TextFieldElement {
         let mut drawn = Vec::new();
         // Let the selection, cursor, and descenders spill slightly past the field (and an image's
         // chip past its text).
-        let mask = Bounds::from_corners(
+        let mut mask = Bounds::from_corners(
             bounds.origin - point(px(4.), px(0.)),
             bounds.bottom_right() + point(px(4.), px(4.)),
         );
+        if let (Some(cut), Some(ellipsis)) = (layout.cut, &prepaint.ellipsis) {
+            let origin = layout.text_origin + point(cut, px(0.));
+            let line_height = layout.lines[0].line_height;
+            // Selected to its end, the “…” is too: drawn here in one piece, under both.
+            let end = origin.x + ellipsis.width();
+            for mut selection in prepaint.selections.drain(..) {
+                let right = selection.bounds.right().min(end);
+                selection.bounds.size.width = right - selection.bounds.left();
+                window.paint_quad(selection);
+            }
+            ellipsis
+                .paint(origin, line_height, TextAlign::Left, None, window, cx)
+                .ok();
+            mask.size.width = origin.x - mask.origin.x;
+        }
         window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
             for line in layout.lines.iter().filter(|line| line.figure.is_none()) {
                 for piece in &line.pieces {

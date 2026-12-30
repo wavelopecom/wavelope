@@ -294,6 +294,9 @@ pub struct MailList {
     loading_more: bool,
     /// How wide the column was drawn last.
     column_width: f32,
+    /// A contact's page: how many rows their addresses take on their card, as last drawn
+    /// (`fit_card`).
+    address_rows: usize,
     selected: Option<EmailId>,
     list_state: ListState,
     focus_handle: FocusHandle,
@@ -340,6 +343,7 @@ impl MailList {
             has_more: false,
             loading_more: false,
             column_width: COLUMN_WIDTH,
+            address_rows: 1,
             selected: None,
             list_state: ListState::new(0, ListAlignment::Top, px(1000.)),
             focus_handle: cx.focus_handle(),
@@ -844,6 +848,31 @@ impl MailList {
         Some(lift)
     }
 
+    /// Makes the row of the contact's card as tall as the card is at this width: how many rows
+    /// their addresses take is known only as they're drawn.
+    fn fit_card(&mut self, window: &mut Window, cx: &App) {
+        let (Some(card), Some(contact)) = (&self.card, &self.contact) else {
+            return;
+        };
+        self.address_rows = (card.read(cx)).address_rows(self.column_width, window, cx);
+        let height = contact_card::height(contact, self.address_rows, &self.signatures);
+        let Some(Row::Card(shown)) = self.rows.first() else {
+            return;
+        };
+        if *shown == height {
+            return;
+        }
+        for rows in [&mut self.listed, &mut self.rows] {
+            if let Some(row @ Row::Card(_)) = rows.first_mut() {
+                *row = Row::Card(height);
+            }
+        }
+        // Measured again, the list scrolled where it was.
+        let scroll_top = self.list_state.logical_scroll_top();
+        self.list_state.splice(0..1, 1);
+        self.list_state.scroll_to(scroll_top);
+    }
+
     /// The contact's card heading their page: as it is, or folding onto their picture as it
     /// flies (`fold_card`), or unfolding again.
     fn render_card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -878,7 +907,11 @@ impl MailList {
             card.clone().into_any_element(),
             size(
                 px(self.column_width),
-                px(contact_card::sheet_height(contact, &self.signatures)),
+                px(contact_card::sheet_height(
+                    contact,
+                    self.address_rows,
+                    &self.signatures,
+                )),
             ),
             contact_card::RADIUS,
             contact_card::picture_bounds(),
@@ -898,7 +931,8 @@ impl MailList {
                 mailbox_rows(*mailbox, emails, has_more, Local::now())
             }
             (_, Some(contact)) => {
-                contact_rows(contact, &self.signatures, emails, has_more, Local::now())
+                let card = contact_card::height(contact, self.address_rows, &self.signatures);
+                contact_rows(contact, card, emails, has_more, Local::now())
             }
             _ => Vec::new(),
         }
@@ -2404,15 +2438,15 @@ fn mailbox_rows(
 
 /// A contact's page: their card, then their mail under headings by date, and the end of what's
 /// loaded when there's more; with none (someone added by hand), what that means. Mine, my card
-/// alone, my `signatures` on it.
+/// alone. The card's row is `card` tall (`contact_card::height`).
 fn contact_rows(
     contact: &Contact,
-    signatures: &[(Language, String)],
+    card: f32,
     emails: &[EmailSummary],
     has_more: bool,
     now: DateTime<Local>,
 ) -> Vec<Row> {
-    let mut rows = vec![Row::Card(contact_card::height(contact, signatures))];
+    let mut rows = vec![Row::Card(card)];
     if contact.me {
         return rows;
     }
@@ -2479,6 +2513,7 @@ impl Render for MailList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let layout = Layout::for_window(window);
         self.column_width = layout.sheet_width;
+        self.fit_card(window, cx);
         self.keep_gliding(window, cx);
         self.drop_left(crate::now(cx));
         self.note_dot(window);

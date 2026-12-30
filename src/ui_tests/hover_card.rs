@@ -5,8 +5,9 @@
 //! goes, Edit opening the editor over the page, back there after, their picture their page; staying while the mouse
 //! goes onto it, going once it has left both, with a key, with a click beside it, or with another
 //! page (and not showing over it: a click on her name before it has shown); a name drawn under the
-//! mouse at rest (a message come in) showing none till the mouse moves. A window behind another
-//! app's showing none is the VM's: off screen, the window is never in front.
+//! mouse at rest (a message come in) showing none till the mouse moves; an address too long for a
+//! row whole on more of them, there and on their page, a name too long cut off with a “…”. A window
+//! behind another app's showing none is the VM's: off screen, the window is never in front.
 
 use std::time::Duration;
 
@@ -466,6 +467,14 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("its picture: her page", page)?;
     let both = ui.at("address 1 on the card");
     ui.check("her page's card has both addresses", both.is_some())?;
+    // How far under her card's last line her first message is: the same on any contact's page.
+    let under_card = |ui: &Ui, email: i64| {
+        let row = ui.at(&format!("email {email} in the list"));
+        let language = ui.at("language on the card");
+        Some(row?.1 - language?.1)
+    };
+    let under_hers = under_card(ui, work);
+    ui.check("her thread under her card", under_hers.is_some())?;
 
     ui.step(
         "A name drawn under the mouse at rest shows no card till the mouse moves on it: a \
@@ -500,5 +509,88 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(SHOW_AFTER * 2);
     let card = ui.log_since(&format!("showed the card of contact {sarah}"));
     ui.check("the mouse moving on her name: her card", card)?;
+
+    ui.step(
+        "An address too long for the card goes on to more rows, whole; a name and a company too \
+         long are cut off with a “…”, and copied whole",
+    );
+    ui.wait(ms(300));
+    // From an address's first row to the language, two lines down when it takes one row.
+    let lines = |ui: &Ui, card: &str| {
+        let address = ui.at(&format!("address 0 on the {card}"));
+        let language = ui.at(&format!("language on the {card}"));
+        Some(language?.1 - address?.1)
+    };
+    let one_row = lines(ui, "hover card").expect("Sarah's address and language");
+    let long = "no-reply-k7q2m9x4v8b3n6t1w5z0c7r2d9f4h8j3s6p1@bounces.notifications.\
+                eu-central.northwind-parcels.example";
+    let name = "Northwind Parcels Tracking and Delivery Notifications";
+    let company = "Northwind Parcels and Freight Forwarding International";
+    let parcel = ui.deliver(long, "Your parcel is on its way");
+    let sender = ui.sql(&format!(
+        "select contact_id from contact_addresses where address = '{long}'"
+    ));
+    ui.execute(&format!(
+        "update contacts set name = '{name}', company = '{company}' where id = {sender}"
+    ));
+    ui.mouse_to((40, 700));
+    ui.key("g");
+    ui.wait(ms(600));
+    ui.log_mark();
+    let from = ui
+        .at(&format!("sender of email {parcel} in the list"))
+        .expect("who it's from, on its row");
+    ui.mouse_to(from);
+    ui.wait(SHOW_AFTER * 2);
+    let card = ui.log_since(&format!("showed the card of contact {sender}"));
+    ui.check("their card", card)?;
+    ui.wait(ms(300));
+    ui.shot("long-address");
+    let taller = lines(ui, "hover card").expect("their address and language") - one_row;
+    ui.check(
+        &format!("the address on more rows, what's under it further down ({taller} points)"),
+        taller >= 40,
+    )?;
+    let address = ui.at("address 0 on the hover card").expect("the address");
+    ui.drag(address, (address.0 + 330, address.1 + taller));
+    ui.key("cmd-c");
+    let copied = ui.clipboard();
+    ui.equals(
+        "dragged across from its first row to its last: all of it",
+        copied.as_deref(),
+        Some(long),
+    )?;
+    for (what, whole) in [("name", name), ("company", company)] {
+        let at = (ui.at(&format!("{what} on the hover card"))).expect("it's on the card");
+        ui.drag(at, (at.0 + 290, at.1));
+        ui.key("cmd-c");
+        let copied = ui.clipboard();
+        ui.equals(
+            &format!("the {what}, dragged across onto its “…”: all of it"),
+            copied.as_deref(),
+            Some(whole),
+        )?;
+        ui.shot(&format!("long-{what}-selected"));
+    }
+    let picture = ui.at("picture on the hover card").expect("their picture");
+    ui.log_mark();
+    ui.mouse_to(picture);
+    ui.wait(ms(100));
+    ui.click(picture);
+    ui.wait(ms(600));
+    let page = ui.log_since(&format!("showed contact {sender}"));
+    ui.check("its picture: their page", page)?;
+    ui.shot("long-address-on-their-page");
+    let taller = lines(ui, "card").expect("their address and language");
+    ui.check(
+        &format!("on their page too, on more than one row ({taller} points to the language)"),
+        taller >= one_row + 20,
+    )?;
+    let under_theirs = under_card(ui, parcel);
+    // A point apart at most: positions are logged in whole ones.
+    ui.check(
+        &format!("their mail as far under it as Jana's ({under_theirs:?}, {under_hers:?})"),
+        matches!((under_theirs, under_hers), (Some(a), Some(b)) if a.abs_diff(b) <= 1),
+    )?;
     Ok(())
 }
