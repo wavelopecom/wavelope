@@ -237,7 +237,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("escape");
     ui.key_logs("cmd-,", "⌘, shows the settings", "showed settings")?;
     ui.wait(ms(300));
-    // Down to Reading, the last of them. The mouse is over the middle of the page, as the field may
+    // Down to Reading, near the end. The mouse is over the middle of the page, as the field may
     // be below the window's edge: a window is no taller than the display.
     ui.scroll((640, 480), -400, 2, 50);
     let Some(field) = ui.at("small squares field") else {

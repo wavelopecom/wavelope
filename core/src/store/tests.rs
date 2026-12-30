@@ -263,7 +263,7 @@ fn lists_a_mailbox_newest_first_with_attachments_and_sender_state() {
 }
 
 #[test]
-fn the_dock_counts_unread_messages_in_sort_through_but_a_new_senders() {
+fn the_dock_counts_unread_messages_in_sort_through_new_senders_too_unless_left_out() {
     let store = Store::open_in_memory().unwrap();
     let plans = store
         .insert_incoming(&incoming("a@x.com", "Plans", "", 0))
@@ -290,25 +290,54 @@ fn the_dock_counts_unread_messages_in_sort_through_but_a_new_senders() {
     }
     move_thread(&store, later, Mailbox::Later);
     store.set_seen(read, true).unwrap();
-    // Both of the thread's messages, not the thread: not the new sender's, not Get back to's,
-    // not one read.
-    assert_eq!(store.unread_to_sort().unwrap(), 2);
+    // Without new senders', and with them.
+    let unread = || {
+        (
+            store.unread_to_sort(false).unwrap(),
+            store.unread_to_sort(true).unwrap(),
+        )
+    };
+    // Both of the thread's messages, not the thread: not Get back to's, not one read.
+    assert_eq!(unread(), (2, 3));
 
     // A sender with no contact (the address malformed) isn't a new sender.
     store
         .insert_incoming(&incoming("", "No address", "", 5))
         .unwrap();
-    assert_eq!(store.unread_to_sort().unwrap(), 3);
-    // Approved, theirs counts.
+    assert_eq!(unread(), (3, 4));
+    // Approved, theirs counts either way.
     store
         .set_sender_approved(id_of(&store, "b@y.sk"), true)
         .unwrap();
-    assert_eq!(store.unread_to_sort().unwrap(), 4);
+    assert_eq!(unread(), (4, 4));
     // Read, it doesn't; archived, nor does what's left of it.
     store.set_seen(new, true).unwrap();
-    assert_eq!(store.unread_to_sort().unwrap(), 3);
+    assert_eq!(unread(), (3, 3));
     move_thread(&store, plans, Mailbox::Archive);
-    assert_eq!(store.unread_to_sort().unwrap(), 1);
+    assert_eq!(unread(), (1, 1));
+}
+
+#[test]
+fn the_docks_badge_counts_new_senders_until_turned_off_on_this_mac_alone() {
+    use crate::dock;
+    let store = Store::open_in_memory().unwrap();
+    store
+        .insert_incoming(&incoming("b@y.sk", "Hello", "", 0))
+        .unwrap();
+    let changed = || -> i64 {
+        let sql = "SELECT changed FROM records WHERE uid = 'settings'";
+        (store.connection.query_row(sql, [], |row| row.get(0))).unwrap()
+    };
+    let before = changed();
+    assert!(dock::counts_new_senders(&store));
+    assert_eq!(dock::unread(&store).unwrap(), 1);
+    dock::set_counts_new_senders(false, &store);
+    assert!(!dock::counts_new_senders(&store));
+    assert_eq!(dock::unread(&store).unwrap(), 0);
+    dock::set_counts_new_senders(true, &store);
+    assert_eq!(dock::unread(&store).unwrap(), 1);
+    // It's no other Mac's: nothing to write on the server.
+    assert_eq!(changed(), before);
 }
 
 #[test]
@@ -3702,7 +3731,7 @@ fn the_queries_by_a_contacts_mail_find_what_going_through_all_of_it_does() {
                              WHERE ca.id = e.from_address_id), 1)",
             &[],
         );
-        assert_eq!(store.unread_to_sort().unwrap() as i64, unread[0]);
+        assert_eq!(store.unread_to_sort(false).unwrap() as i64, unread[0]);
         assert!(unread[0] > 0);
         let spam = ids(
             "SELECT e.id FROM emails e JOIN threads t ON t.id = e.thread_id

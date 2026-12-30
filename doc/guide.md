@@ -24,7 +24,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 - Archiving or moving is the only way out of Sort through: a message read stays where it is.
 - Mail that's moved flies into its drawer. If the page doesn't show that drawer, it comes up alone, stays 3 seconds after the mail arrives and goes back down.
 - An empty mailbox or drawer is a drawing with one line under it, in the middle of the window, without the name over it. Approved with only me in it keeps its name and my card, the drawing under them.
-- The Dock's badge is the number of unread messages in Sort through, leaving out new senders'. It counts messages, where the drawer counts threads.
+- The Dock's badge is the number of unread messages in Sort through, new senders' among them unless Settings' Dock leaves them out, on this Mac alone. It counts messages, where the drawer counts threads.
 
 ### Lists
 
@@ -177,7 +177,7 @@ Claude Code and Codex, if they're on this Mac, are contacts I can write or forwa
 - The window opens where it was, with a place remembered for each display.
 - Back and forward go through the pages shown, as in a browser, by keys or the mouse's side buttons.
 - Appearance is System, Light or Dark, in the ⋮ menu. Reduce Motion turns the animations off.
-- Settings (`⌘,`) has Account, Contacts, Languages, Writing and Reading.
+- Settings (`⌘,`) has Account, Contacts, Languages, Writing, Reading and Dock.
 
 ## Keyboard
 

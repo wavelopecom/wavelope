@@ -1,13 +1,14 @@
-//! The app's badge in the Dock: how many messages are unread in Sort through, a new sender's left
-//! out (`Store::unread_to_sort`), as Mail's badge counts its inbox. None when there are none.
-//! Counted again whenever mail changes (`MailEvent`), here or by the sync, and when another
-//! account's mail replaces what was here (`account::connect`). Off screen, the count is logged and
-//! the Dock left alone.
+//! The app's badge in the Dock: how many messages are unread in Sort through, new senders' too
+//! unless Settings leaves them out (`wavelope_core::dock`), as Mail's badge counts its inbox. None
+//! when there are none. Counted again whenever mail changes (`MailEvent`), here or by the sync, as
+//! the setting does, and when another account's mail replaces what was here (`account::connect`).
+//! Off screen, the count is logged and the Dock left alone.
 
 use gpui::{App, Global};
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSApplication;
 use objc2_foundation::NSString;
+use wavelope_core::dock as core;
 
 use crate::LogErr;
 use crate::mail::{self, MailEvent};
@@ -30,13 +31,19 @@ pub fn init(cx: &mut App) {
     refresh(cx);
 }
 
+/// Whether new senders' mail is counted (Settings).
+pub fn counts_new_senders(cx: &App) -> bool {
+    core::counts_new_senders(cx.store())
+}
+
+pub fn set_counts_new_senders(on: bool, cx: &mut App) {
+    core::set_counts_new_senders(on, cx.store());
+    refresh(cx);
+}
+
 /// Counts again, and shows the count if it changed.
 pub fn refresh(cx: &mut App) {
-    let Some(count) = cx
-        .store()
-        .unread_to_sort()
-        .log_err("count Sort through's unread mail")
-    else {
+    let Some(count) = core::unread(cx.store()).log_err("count Sort through's unread mail") else {
         return;
     };
     if cx

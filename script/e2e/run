@@ -160,11 +160,10 @@ dock_badge() {
   grep -oE '"label"="[^"]*"' <<<"$info" | cut -d'"' -f4
 }
 dock_badge_is() { [[ "$(dock_badge)" == "$1" ]]; }
-# What the badge counts: unread messages that came in to Sort through, but new senders'.
+# What the badge counts: unread messages that came in to Sort through, new senders' too.
 unread_to_sort() {
   sql "select count(*) from $MAIL e where e.mailbox = 'inbox' and e.role = 'received'
-    and not e.seen and not exists (select 1 from contact_addresses a
-      join contacts c on c.id = a.contact_id where a.id = e.from_address_id and not c.approved)"
+    and not e.seen"
 }
 # An extended regex, read to the end as `log_since` is (grep -q's SIGPIPE fails under pipefail).
 log_since_matching() { tail -n "+$log_start" "$log" | grep -E -- "$1" >/dev/null; }
@@ -313,8 +312,8 @@ scenario_launch() {
   check "2 of them from senders not approved yet" \
     equals "$(sql "select count(*) from $MAIL e join contact_addresses a on a.id = e.from_address_id
       join contacts c on c.id = a.contact_id where e.mailbox = 'inbox' and not c.approved")" 2
-  check "5 unread in Sort through, the new senders' left out" equals "$(unread_to_sort)" 5
-  check "the Dock's badge says 5" wait_for 3 dock_badge_is 5
+  check "7 unread in Sort through, the 2 from new senders too" equals "$(unread_to_sort)" 7
+  check "the Dock's badge says 7" wait_for 3 dock_badge_is 7
   shot_screen 01a-dock-badge
   check "in Sort through, the newest is selected" \
     equals "$(selected_subject)" "[wavelope] Build failed on main"
@@ -582,7 +581,7 @@ scenario_thread() {
   shot 05-thread
   check "its end on the page 3 seconds, the contract is read" \
     wait_for 5 log_has "email $contract seen after 3 s"
-  check "the Dock's badge one fewer, 4" wait_for 3 dock_badge_is 4
+  check "the Dock's badge one fewer, 6" wait_for 3 dock_badge_is 6
 
   step "In a thread, the column glides from message to message"
   key $KEY_K

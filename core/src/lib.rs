@@ -17,6 +17,7 @@ pub mod config;
 pub mod contact_picture;
 pub mod contacts;
 mod dmarc;
+pub mod dock;
 pub mod faces;
 pub mod find;
 pub mod format;

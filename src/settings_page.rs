@@ -1,8 +1,9 @@
 //! Settings (⌘,), under its name as a list is, its line turquoise: the account the mail syncs with
 //! (`account.rs`), the language rules that pick a message's language from its recipient, whether
-//! Slovak words get their diacritics as they're typed, and up to how big square images are left out
-//! of a message's text (`images::small_squares`). Who mail is sent as, and my signatures, are on my
-//! card, under Me in Contacts (`Contact::me`).
+//! Slovak words get their diacritics as they're typed, up to how big square images are left out
+//! of a message's text (`images::small_squares`), and whether the Dock's badge counts new senders'
+//! mail (`dock.rs`). Who mail is sent as, and my signatures, are on my card, under Me in Contacts
+//! (`Contact::me`).
 
 mod account;
 
@@ -72,6 +73,8 @@ pub struct SettingsPage {
     /// saved as it's typed; why what's typed isn't, if it isn't.
     small_squares: Entity<TextField>,
     small_squares_error: Option<SharedString>,
+    /// Dock: whether its badge counts new senders' mail.
+    badge_new_senders: bool,
     /// When it opened: the line under its name is drawn in from then.
     title_shown: Option<Instant>,
     scroll: ScrollHandle,
@@ -190,6 +193,7 @@ impl SettingsPage {
             error: None,
             small_squares,
             small_squares_error: None,
+            badge_new_senders: crate::dock::counts_new_senders(cx),
             title_shown: Some(crate::now(cx)),
             scroll,
             focus_handle: cx.focus_handle(),
@@ -451,7 +455,38 @@ impl SettingsPage {
         .cursor_pointer()
         .hover(|style| style.bg(theme.hover))
         .on_click(cx.listener(Self::toggle_diacritics))
-        .child(switch(spelling::adds_diacritics(cx), theme))
+        .child(switch(
+            "diacritics switch",
+            spelling::adds_diacritics(cx),
+            theme,
+        ))
+        .into_any_element()
+    }
+
+    fn toggle_badge_new_senders(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.badge_new_senders = !self.badge_new_senders;
+        crate::dock::set_counts_new_senders(self.badge_new_senders, cx);
+        cx.notify();
+    }
+
+    /// Whether the Dock's badge counts new senders' mail: a row with a switch, as diacritics'.
+    fn render_badge_new_senders(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        setting(
+            "Count new senders",
+            "Unread messages in Sort through from people you haven't approved yet count too. Off, \
+             the number is only of those from approved senders.",
+            None,
+            theme,
+        )
+        .id("badge-new-senders")
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.hover))
+        .on_click(cx.listener(Self::toggle_badge_new_senders))
+        .child(switch(
+            "badge new senders switch",
+            self.badge_new_senders,
+            theme,
+        ))
         .into_any_element()
     }
 
@@ -584,9 +619,9 @@ fn setting(
 }
 
 /// An on/off switch, as in System Settings: the knob on the right and the track in the accent
-/// color when it's on. Where it is is logged (`diacritics switch at X,Y`), for the tests to
-/// click.
-fn switch(on: bool, theme: &Theme) -> impl IntoElement {
+/// color when it's on. Where it is is logged as `name` (`diacritics switch at X,Y`), for the tests
+/// to click.
+fn switch(name: &'static str, on: bool, theme: &Theme) -> impl IntoElement {
     const WIDTH: f32 = 40.;
     const HEIGHT: f32 = 24.;
     const INSET: f32 = 2.;
@@ -612,7 +647,7 @@ fn switch(on: bool, theme: &Theme) -> impl IntoElement {
                 .bg(knob)
                 .shadow_sm(),
         )
-        .child(layout::logged("diacritics switch"))
+        .child(layout::logged(name))
 }
 
 /// Shows a language; a click switches to the next one.
@@ -678,6 +713,7 @@ impl Render for SettingsPage {
         let rules = self.render_rules(&theme, cx);
         let diacritics = self.render_diacritics(&theme, cx);
         let small_squares = self.render_small_squares(&theme);
+        let badge = self.render_badge_new_senders(&theme, cx);
         let account = self.render_account(&theme, cx);
         let contacts = self.render_contacts(&theme, cx);
         let drawn = mail_list::title_drawn(self.title_shown, window, cx);
@@ -759,7 +795,13 @@ impl Render for SettingsPage {
                         .child(section("Writing", "Help with what you type.", &theme))
                         .child(diacritics)
                         .child(section("Reading", "How a message's text shows.", &theme))
-                        .child(small_squares),
+                        .child(small_squares)
+                        .child(section(
+                            "Dock",
+                            "The number on Wavelope's icon: unread messages in Sort through.",
+                            &theme,
+                        ))
+                        .child(badge),
                 ),
             )
     }

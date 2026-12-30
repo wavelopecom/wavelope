@@ -182,14 +182,14 @@ impl Store {
     }
 }
 
-/// `Store::unread_to_sort`, in mailbox `?1`: from its threads (`CROSS JOIN` keeps SQLite to that
-/// order), not from all the mail that came in.
+/// `Store::unread_to_sort`, in mailbox `?1`, new senders' too if `?2`: from its threads (`CROSS
+/// JOIN` keeps SQLite to that order), not from all the mail that came in.
 const UNREAD_TO_SORT: &str = "SELECT count(*)
      FROM threads t CROSS JOIN emails e ON e.thread_id = t.id
      WHERE t.mailbox = ?1 AND e.role = 'received' AND NOT e.seen
-       AND coalesce((SELECT c.approved FROM contact_addresses ca
-                     JOIN contacts c ON c.id = ca.contact_id
-                     WHERE ca.id = e.from_address_id), 1)";
+       AND (?2 OR coalesce((SELECT c.approved FROM contact_addresses ca
+                            JOIN contacts c ON c.id = ca.contact_id
+                            WHERE ca.id = e.from_address_id), 1))";
 
 /// `Store::threads_of`: contact `?1`, mailbox `?2`.
 static THREADS_OF: LazyLock<String> = LazyLock::new(|| {
@@ -877,14 +877,14 @@ impl Store {
     }
 
     /// The Dock's badge (`dock.rs`): how many messages that came in are unread in Sort through,
-    /// a new sender's left out (the question mark before their name says it). Messages, not
-    /// threads, as Mail's badge counts them; a message whose sender has no contact (its address
-    /// malformed) counts, as its row isn't a new sender's either.
-    pub fn unread_to_sort(&self) -> Result<usize> {
+    /// a new sender's (the question mark before their name says it) only with `new_senders`.
+    /// Messages, not threads, as Mail's badge counts them; a message whose sender has no contact
+    /// (its address malformed) always counts, as its row isn't a new sender's either.
+    pub fn unread_to_sort(&self, new_senders: bool) -> Result<usize> {
         let count: i64 = self
             .connection
             .prepare_cached(UNREAD_TO_SORT)?
-            .query_row([Mailbox::Inbox], |row| row.get(0))?;
+            .query_row(params![Mailbox::Inbox, new_senders], |row| row.get(0))?;
         Ok(count as usize)
     }
 

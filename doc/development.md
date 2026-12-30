@@ -94,6 +94,7 @@ Paths are under `core/src/`.
 | `images.rs` | images in mail: fetched, checked, made pixels |
 | `spelling.rs` | spellchecking, suggestions and diacritics |
 | `languages.rs` | language rules |
+| `dock.rs` | what the Dock's badge counts |
 | `quarantine.rs` | files from mail marked as downloaded |
 | `uploads.rs` | how far each file being sent has got |
 | `color.rs` | colors in OKLCH, in Display P3's values |
