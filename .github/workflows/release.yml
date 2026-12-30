@@ -43,4 +43,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "Wavelope $GITHUB_REF_NAME"
+        # Nothing to do for one that was published by hand while CI was still running.
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "Wavelope $GITHUB_REF_NAME"
