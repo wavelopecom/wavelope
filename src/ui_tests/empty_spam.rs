@@ -72,6 +72,10 @@ pub fn run(ui: &mut Ui) -> Checked {
     let mailbox = ui.mailbox_of(new);
     ui.equals("it's in Spam", mailbox.as_str(), "junk")?;
     ui.key("shift-g");
+    // Down to the page's end: how many days the list is split into goes by the day of the week,
+    // and with one more the button's under the drawers.
+    let middle = (ui.width() / 2, ui.height() / 2);
+    ui.scroll(middle, -400, 2, 50);
     ui.wait(ms(400));
     let position = ui.at("empty spam button").expect("the button's place");
     ui.log_mark();

@@ -174,6 +174,11 @@ impl With {
     }
 }
 
+/// The window's size: the app's own width, and as low as GitHub's runner has it. macOS makes a
+/// window no taller than the display allows, so at the app's own height (`DEFAULT_SIZE`) what a
+/// scenario clicks could be on the page on a Mac and under the drawers there.
+const WINDOW: (f32, f32) = (window_state::DEFAULT_SIZE.0, 959.);
+
 /// The messages, each with the mailbox it's in (its thread's, mine in Sent or Drafts or the Trash
 /// with it: `store/rows.rs`'s `MAILBOX_OF`) and its thread's place, as the VM's `$MAIL` has them:
 /// `select … from {MAIL}`.
@@ -473,7 +478,7 @@ impl Ui {
             crate::init(store, cx);
             keys::log_keystrokes(cx);
         });
-        let (width, height) = window_state::DEFAULT_SIZE;
+        let (width, height) = WINDOW;
         let bounds = WindowBounds::Windowed(Bounds {
             origin: point(px(0.), px(0.)),
             size: size(px(width), px(height)),
