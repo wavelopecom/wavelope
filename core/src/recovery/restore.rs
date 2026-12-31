@@ -13,7 +13,7 @@ use anyhow::{Context as _, Result, bail};
 use chrono::Utc;
 use rusqlite::{Connection, OptionalExtension as _};
 
-use super::archive::{Archive, Generation, Reader, read_base_header, read_segment_header};
+use super::archive::{Archive, Generation, Reader, read_base_header, read_segment_header, tmp_of};
 
 /// What a generation can be restored to: any moment from `start` (its first base's) to `end` (its
 /// last commit's), in ms since 1970.
@@ -238,27 +238,37 @@ fn has_table(connection: &Connection, schema: &str, table: &str) -> Result<bool>
 /// since either (`reconcile`).
 const WITHDRAWN: &str = "withdrawn_changes";
 
-/// The database built at `path`, reconciled with the one it replaces, `database`, before it's
-/// written into it. A change queued at the moment restored to that isn't queued now was sent
-/// since, so it isn't queued again (nothing reaches the server twice), unless a restore took it
-/// out (`WITHDRAWN`), unsent: undoing that restore queues it again. And no id is used again that
-/// the database has used (each table's `sqlite_sequence` at least as far on).
-pub fn reconcile(path: &Path, database: &Path) -> Result<()> {
+/// The changes a restore took out of the queue, by the database attached as `schema`.
+fn withdrawn(connection: &Connection, schema: &str) -> Result<BTreeSet<i64>> {
+    if !has_table(connection, schema, "settings")? {
+        return Ok(BTreeSet::new());
+    }
+    let sql = format!("SELECT value FROM {schema}.settings WHERE key = ?1");
+    let ids: Option<String> = connection
+        .query_row(&sql, [WITHDRAWN], |row| row.get(0))
+        .optional()?;
+    let ids = ids.unwrap_or_default();
+    Ok(ids.split(',').filter_map(|id| id.parse().ok()).collect())
+}
+
+/// The database built at `path`, as of `at`, reconciled with the one it replaces, `database`,
+/// before it's written into it: its queue (`reconcile_queue`), and what the server has of the
+/// records and the address book. And no id is used again that
+/// the database has used (each table's `sqlite_sequence` at least as far on). `archive` is the
+/// database's. How many messages not queued now are to be sent after all.
+pub fn reconcile(path: &Path, database: &Path, archive: &Archive, at: i64) -> Result<usize> {
     let connection = Connection::open(path)?;
     let live = database
         .to_str()
         .context("the database's path isn't UTF-8")?;
     connection.execute("ATTACH DATABASE ?1 AS live", [live])?;
-    let has = |schema: &str, table: &str| has_table(&connection, schema, table);
-    let ids = |sql: &str| -> Result<BTreeSet<i64>> {
-        let mut statement = connection.prepare(sql)?;
-        let ids = statement.query_map([], |row| row.get(0))?;
-        Ok(ids.collect::<rusqlite::Result<_>>()?)
+    let both = |table: &str| -> Result<bool> {
+        Ok(has_table(&connection, "main", table)? && has_table(&connection, "live", table)?)
     };
-    let queue = has("main", "pending_changes")? && has("live", "pending_changes")?;
-    let sequences = has("main", "sqlite_sequence")? && has("live", "sqlite_sequence")?;
-    let records = has("main", "records")? && has("live", "records")?;
-    let cards = has("main", "cards")? && has("live", "cards")?;
+    let queue = both("pending_changes")?;
+    let sequences = both("sqlite_sequence")?;
+    let records = both("records")?;
+    let cards = both("cards")?;
     connection.execute_batch("BEGIN")?;
     if records {
         reconcile_records(&connection)?;
@@ -266,47 +276,10 @@ pub fn reconcile(path: &Path, database: &Path) -> Result<()> {
     if cards {
         reconcile_cards(&connection)?;
     }
-    if queue {
-        let withdrawn: BTreeSet<i64> = match has("live", "settings")? {
-            true => connection
-                .query_row(
-                    "SELECT value FROM live.settings WHERE key = ?1",
-                    [WITHDRAWN],
-                    |row| row.get::<_, String>(0),
-                )
-                .optional()?
-                .unwrap_or_default()
-                .split(',')
-                .filter_map(|id| id.parse().ok())
-                .collect(),
-            false => BTreeSet::new(),
-        };
-        let now = ids("SELECT id FROM live.pending_changes")?;
-        let restored = ids("SELECT id FROM main.pending_changes")?;
-        let kept: BTreeSet<i64> = restored
-            .iter()
-            .filter(|id| now.contains(id) || withdrawn.contains(id))
-            .copied()
-            .collect();
-        for id in restored.difference(&kept) {
-            connection.execute("DELETE FROM main.pending_changes WHERE id = ?1", [id])?;
-        }
-        // Taken out now, or by a restore before and not brought back.
-        let withdrawn: Vec<String> = now
-            .union(&withdrawn)
-            .filter(|id| !kept.contains(id))
-            .map(i64::to_string)
-            .collect();
-        if has("main", "settings")? {
-            connection.execute("DELETE FROM main.settings WHERE key = ?1", [WITHDRAWN])?;
-            if !withdrawn.is_empty() {
-                connection.execute(
-                    "INSERT INTO main.settings (key, value) VALUES (?1, ?2)",
-                    [WITHDRAWN, &withdrawn.join(",")],
-                )?;
-            }
-        }
-    }
+    let unsent = match queue {
+        true => reconcile_queue(&connection, archive, at, &tmp_of(path))?,
+        false => 0,
+    };
     if sequences {
         connection.execute_batch(
             "UPDATE main.sqlite_sequence
@@ -321,7 +294,143 @@ pub fn reconcile(path: &Path, database: &Path) -> Result<()> {
     }
     connection.execute_batch("COMMIT")?;
     connection.execute_batch("DETACH DATABASE live")?;
-    Ok(())
+    Ok(unsent)
+}
+
+/// The queue restored, but what was sent since, so that nothing reaches the server twice: a change
+/// that isn't queued now, unless a restore took it out (`WITHDRAWN`), unsent: undoing that restore
+/// queues it again. A message can also have left the queue unsent, deleted for good before it went
+/// or with another account connected: it's to be sent still. How many are queued again to be sent.
+fn reconcile_queue(
+    connection: &Connection,
+    archive: &Archive,
+    at: i64,
+    scratch: &Path,
+) -> Result<usize> {
+    // Its id, its message's and what it is: ids alone start over in a database made anew.
+    let queued = |schema: &str| -> Result<BTreeSet<(i64, i64, String)>> {
+        let sql = format!("SELECT id, email_id, change FROM {schema}.pending_changes");
+        let mut statement = connection.prepare(&sql)?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    };
+    let syncs = has_table(connection, "main", "sync_state")?
+        && has_table(connection, "live", "sync_state")?;
+    let now = queued("live")?;
+    let before = withdrawn(connection, "live")?;
+    let mut kept = BTreeSet::new();
+    let mut unsent = 0;
+    for change in queued("main")? {
+        let (id, email, what) = &change;
+        let queued = now.contains(&change);
+        let to_send = syncs && what == "send";
+        let keep = queued
+            || before.contains(id)
+            || (to_send && !was_sent(connection, archive, at, *id, *email, scratch)?);
+        if keep {
+            unsent += usize::from(to_send && !queued);
+            kept.insert(*id);
+        } else {
+            connection.execute("DELETE FROM main.pending_changes WHERE id = ?1", [id])?;
+        }
+    }
+    if syncs {
+        // One tried since may have gone, its answer lost: what's sent is looked for on the
+        // server first after a try.
+        connection.execute_batch(
+            "UPDATE main.pending_changes AS p
+                SET attempts = max(p.attempts, coalesce(
+                    (SELECT l.attempts FROM live.pending_changes l
+                      WHERE (l.id, l.email_id, l.change) = (p.id, p.email_id, p.change)), 1));",
+        )?;
+    }
+    // Taken out now, or by a restore before and not brought back.
+    let withdrawn: BTreeSet<i64> = now.iter().map(|(id, ..)| *id).chain(before).collect();
+    let withdrawn: Vec<String> = (withdrawn.difference(&kept).map(i64::to_string)).collect();
+    if has_table(connection, "main", "settings")? {
+        connection.execute("DELETE FROM main.settings WHERE key = ?1", [WITHDRAWN])?;
+        if !withdrawn.is_empty() {
+            connection.execute(
+                "INSERT INTO main.settings (key, value) VALUES (?1, ?2)",
+                [WITHDRAWN, &withdrawn.join(",")],
+            )?;
+        }
+    }
+    Ok(unsent)
+}
+
+/// Whether message `email`, whose sending was queued as change `id` at `at` and isn't now, was
+/// sent: it's here, sent, with its id on the server; or it was when it left the queue, by the
+/// archive. Where the archive can't say, it's taken as not sent: it's looked for on the server
+/// before it is.
+fn was_sent(
+    connection: &Connection,
+    archive: &Archive,
+    at: i64,
+    id: i64,
+    email: i64,
+    scratch: &Path,
+) -> Result<bool> {
+    let here = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM live.emails l JOIN main.emails m USING (id)
+                         WHERE id = ?1 AND l.message_id IS m.message_id
+                           AND l.role = 'sent' AND l.jmap_id IS NOT NULL)",
+        [email],
+        |row| row.get(0),
+    )?;
+    if here {
+        return Ok(true);
+    }
+    log::info!("recovery: looking in the archive for whether email {email} was sent");
+    let sent = sent_as_it_left_the_queue(archive, at, id, email, scratch);
+    remove_built(scratch);
+    Ok(sent.unwrap_or_else(|error| {
+        log::warn!("recovery: can't tell whether email {email} was sent: {error:#}");
+        false
+    }))
+}
+
+/// Whether message `email` had its id on the server as change `id`, its sending, queued at `at`,
+/// left the queue: sent, it's given it in the same transaction (`Store::adopt_server_copy`), and
+/// dropped unsent, the message goes with it. The commit is looked for by halves, the database
+/// built at `scratch` as of each moment tried.
+fn sent_as_it_left_the_queue(
+    archive: &Archive,
+    at: i64,
+    id: i64,
+    email: i64,
+    scratch: &Path,
+) -> Result<bool> {
+    // When the last commit by `at` was made, and whether it's queued and sent as of it.
+    let as_of = |at: i64| -> Result<(i64, bool, bool)> {
+        remove_built(scratch);
+        let built = build(archive, at, scratch)?;
+        let connection = Connection::open(scratch)?;
+        let queued = connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM pending_changes WHERE id = ?1)",
+            [id],
+            |row| row.get(0),
+        )?;
+        let sent = connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM emails
+                             WHERE id = ?1 AND role = 'sent' AND jmap_id IS NOT NULL)",
+            [email],
+            |row| row.get(0),
+        )?;
+        let queued = queued || withdrawn(&connection, "main")?.contains(&id);
+        Ok((built.time, queued, sent))
+    };
+    let end = spans(archive)?.last().map_or(at, |span| span.end);
+    let mut queued_at = at;
+    let (mut gone_at, _, mut sent) = as_of(end)?;
+    while gone_at - queued_at > 1 {
+        let middle = queued_at.midpoint(gone_at);
+        match as_of(middle)? {
+            (_, true, _) => queued_at = middle,
+            (time, false, then) => (gone_at, sent) = (time, then),
+        }
+    }
+    Ok(sent)
 }
 
 /// Wavelope's records (`store/records.rs`) as the server has them now, from the database
@@ -422,8 +531,9 @@ pub fn copy_into(path: &Path, database: &Path) -> Result<()> {
     }
 }
 
-/// What SQLite left beside a database it checked.
-pub fn remove_journal(path: &Path) {
+/// A database built, and what SQLite left beside it.
+pub fn remove_built(path: &Path) {
+    fs::remove_file(path).ok();
     for suffix in ["-journal", "-wal", "-shm"] {
         let mut name = path.as_os_str().to_owned();
         name.push(suffix);

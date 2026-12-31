@@ -688,60 +688,92 @@ fn a_vacuum_interrupted_as_it_runs_changes_nothing_and_is_due_again() {
     assert_eq!(store.free_pages().unwrap().1, 0);
 }
 
+/// A message come in to `store` from `from`: their contact.
+fn mail_from(store: &crate::store::Store, from: &str) -> crate::store::ContactId {
+    use crate::store::{Incoming, Mailbox};
+    store
+        .insert_incoming(&Incoming {
+            mailbox: Mailbox::Inbox,
+            seen: false,
+            from: crate::address::Address::new("", from),
+            reply_to: "",
+            to: "me@example.com",
+            cc: "",
+            subject: "Hello",
+            text: "Hi.",
+            html: "",
+            format: crate::rich::TextFormat::default(),
+            remote_images: 0,
+            received_at: Utc::now(),
+            jmap_id: None,
+            bcc: "",
+            message_id: None,
+            references: "",
+            thread: None,
+        })
+        .unwrap();
+    store.contact_of(from).unwrap().unwrap()
+}
+
+/// The same, approved.
+fn approved(store: &crate::store::Store, from: &str) -> crate::store::ContactId {
+    let contact = mail_from(store, from);
+    store.set_sender_approved(contact, true).unwrap();
+    contact
+}
+
+/// `store`'s records written as the server takes them, each one's message named for its revision:
+/// how many.
+fn write_records(store: &crate::store::Store) -> usize {
+    let database = store.database_id().unwrap();
+    let writes = store.records_to_write(&database, Utc::now()).unwrap();
+    for write in &writes {
+        let id = format!("{}-{}", write.row.uid, write.file.revision);
+        store.record_written(write, &id, None).unwrap();
+    }
+    writes.len()
+}
+
+/// `store`'s cards written as the server takes them, each named for its contact.
+fn write_cards(store: &crate::store::Store) {
+    let plan = store.cards_to_write().unwrap();
+    for write in &plan.write {
+        let id = write
+            .card
+            .clone()
+            .unwrap_or(format!("card-{}", write.contact.0));
+        store.card_written(write, &id, None).unwrap();
+    }
+    for id in &plan.destroy {
+        store.card_destroyed(id).unwrap();
+    }
+    if let Some(group) = &plan.group {
+        store.group_written("news", &group.members).unwrap();
+    }
+}
+
+/// The database at `path` as it is, copied to `then`: what a restore builds.
+fn copy_of(path: &Path, then: &Path) {
+    let connection = Connection::open(path).unwrap();
+    let then = then.to_str().unwrap();
+    connection.execute("VACUUM INTO ?1", [then]).unwrap();
+}
+
 #[test]
 fn a_restore_writes_the_records_as_they_were_then_after_the_servers() {
-    use crate::address::Address;
-    use crate::rich::TextFormat;
     use crate::store::records::RecordKind;
-    use crate::store::{ContactEdit, Incoming, Mailbox, Store};
+    use crate::store::{ContactEdit, Store};
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mail.sqlite");
     let store = Store::open(&path).unwrap();
-    let mail_from = |from: &str| {
-        store
-            .insert_incoming(&Incoming {
-                mailbox: Mailbox::Inbox,
-                seen: false,
-                from: Address::new("", from),
-                reply_to: "",
-                to: "me@example.com",
-                cc: "",
-                subject: "Hello",
-                text: "Hi.",
-                html: "",
-                format: TextFormat::default(),
-                remote_images: 0,
-                received_at: Utc::now(),
-                jmap_id: None,
-                bcc: "",
-                message_id: None,
-                references: "",
-                thread: None,
-            })
-            .unwrap();
-        store.contact_of(from).unwrap().unwrap()
-    };
-    // Each record written as the server takes it, its message named for its revision.
-    let write_all = |store: &Store| {
-        let database = store.database_id().unwrap();
-        let writes = store.records_to_write(&database, Utc::now()).unwrap();
-        for write in &writes {
-            let id = format!("{}-{}", write.row.uid, write.file.revision);
-            store.record_written(write, &id, None).unwrap();
-        }
-        writes.len()
-    };
-    let jana = mail_from("jana@example.com");
-    let ivan = mail_from("ivan@example.com");
+    let jana = mail_from(&store, "jana@example.com");
+    let ivan = mail_from(&store, "ivan@example.com");
     store.set_sender_approved(ivan, true).unwrap();
-    write_all(&store);
+    write_records(&store);
     let ivan_uid = store.record_of(ivan).unwrap().unwrap().uid;
     let then = dir.path().join("then.sqlite");
-    Connection::open(&path)
-        .unwrap()
-        .execute("VACUUM INTO ?1", [then.to_str().unwrap()])
-        .unwrap();
+    copy_of(&path, &then);
 
     // Since: Jana approved, Ivan's company, Otto a new contact, all on the server.
     store.set_sender_approved(jana, true).unwrap();
@@ -754,14 +786,14 @@ fn a_restore_writes_the_records_as_they_were_then_after_the_servers() {
             ..ContactEdit::default()
         })
         .unwrap();
-    let otto = mail_from("otto@example.com");
+    let otto = mail_from(&store, "otto@example.com");
     store.set_sender_approved(otto, true).unwrap();
-    assert_eq!(write_all(&store), 3);
+    assert_eq!(write_records(&store), 3);
     let jana_uid = store.record_of(jana).unwrap().unwrap().uid;
     let otto_uid = store.record_of(otto).unwrap().unwrap().uid;
     drop(store);
 
-    restore::reconcile(&then, &path).unwrap();
+    restore::reconcile(&then, &path, &Archive::of(&path), 0).unwrap();
     let restored = Store::open(&then).unwrap();
     let database = restored.database_id().unwrap();
     let writes = restored.records_to_write(&database, Utc::now()).unwrap();
@@ -803,74 +835,23 @@ fn a_restore_writes_the_records_as_they_were_then_after_the_servers() {
 
 #[test]
 fn a_restore_keeps_the_address_book_as_it_is_and_writes_the_cards_as_they_were_then() {
-    use crate::address::Address;
-    use crate::rich::TextFormat;
-    use crate::store::{Incoming, Mailbox, Store};
+    use crate::store::Store;
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mail.sqlite");
     let store = Store::open(&path).unwrap();
-    let approved = |from: &str| {
-        store
-            .insert_incoming(&Incoming {
-                mailbox: Mailbox::Inbox,
-                seen: false,
-                from: Address::new("", from),
-                reply_to: "",
-                to: "me@example.com",
-                cc: "",
-                subject: "Hello",
-                text: "Hi.",
-                html: "",
-                format: TextFormat::default(),
-                remote_images: 0,
-                received_at: Utc::now(),
-                jmap_id: None,
-                bcc: "",
-                message_id: None,
-                references: "",
-                thread: None,
-            })
-            .unwrap();
-        let contact = store.contact_of(from).unwrap().unwrap();
-        store.set_sender_approved(contact, true).unwrap();
-        contact
-    };
-    // Records and cards written as the server takes them, a card named for its contact.
-    let write_all = |store: &Store| {
-        let database = store.database_id().unwrap();
-        for write in store.records_to_write(&database, Utc::now()).unwrap() {
-            let id = format!("{}-{}", write.row.uid, write.file.revision);
-            store.record_written(&write, &id, None).unwrap();
-        }
-        let plan = store.cards_to_write().unwrap();
-        for write in &plan.write {
-            let id = write
-                .card
-                .clone()
-                .unwrap_or(format!("card-{}", write.contact.0));
-            store.card_written(write, &id, None).unwrap();
-        }
-        for id in &plan.destroy {
-            store.card_destroyed(id).unwrap();
-        }
-        if let Some(group) = &plan.group {
-            store.group_written("news", &group.members).unwrap();
-        }
-    };
-    let ivan = approved("ivan@example.com");
-    write_all(&store);
+    let ivan = approved(&store, "ivan@example.com");
+    write_records(&store);
+    write_cards(&store);
     store.set_sync_value("card_state", "then").unwrap();
     let then = dir.path().join("then.sqlite");
-    Connection::open(&path)
-        .unwrap()
-        .execute("VACUUM INTO ?1", [then.to_str().unwrap()])
-        .unwrap();
+    copy_of(&path, &then);
 
     // Since: Ivan taken back to New senders (his card deleted), Otto approved (a card made).
     store.set_sender_approved(ivan, false).unwrap();
-    let otto = approved("otto@example.com");
-    write_all(&store);
+    let otto = approved(&store, "otto@example.com");
+    write_records(&store);
+    write_cards(&store);
     let rows = store.card_rows().unwrap();
     assert!(!rows.iter().any(|row| row.id == format!("card-{}", ivan.0)));
     let otto_card = format!("card-{}", otto.0);
@@ -878,7 +859,7 @@ fn a_restore_keeps_the_address_book_as_it_is_and_writes_the_cards_as_they_were_t
     store.set_sync_value("card_state", "now").unwrap();
     drop(store);
 
-    restore::reconcile(&then, &path).unwrap();
+    restore::reconcile(&then, &path, &Archive::of(&path), 0).unwrap();
     let restored = Store::open(&then).unwrap();
     // Read on from where the address book is now, not then: Ivan's card deleted since isn't
     // one deleted elsewhere, which would send him back to New senders.
@@ -1337,4 +1318,112 @@ fn a_database_that_can_t_be_cloned_is_copied_with_sqlite_s_locks_left_too() {
             .iter()
             .all(|copy| std::fs::read(copy).unwrap() == whole)
     );
+}
+
+/// A message written and sent offline, to `to`: its `send` queued.
+fn sent_offline(store: &crate::store::Store, to: &str) -> crate::store::EmailId {
+    let draft = crate::store::Draft {
+        to: to.into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Plans".into(),
+        body: "Yes".into(),
+        rich: None,
+        language: crate::spelling::Language::EnglishUs,
+        in_reply_to: None,
+    };
+    let id = store.save_draft(None, &draft, Utc::now()).unwrap();
+    store.send_draft(id, "", Utc::now()).unwrap();
+    id
+}
+
+/// The messages whose sending is queued in the database at `path`, and how often each was tried.
+fn sends(path: &Path) -> Vec<(i64, i64)> {
+    let connection = Connection::open(path).unwrap();
+    connection
+        .prepare("SELECT email_id, attempts FROM pending_changes WHERE change = 'send' ORDER BY id")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// What waited to be sent at the moment restored to and isn't queued now was sent since, or left
+/// the queue unsent: only that is queued again.
+#[test]
+fn a_restore_sends_what_never_went_and_nothing_that_did() {
+    use crate::store::{Change, EmailId, Mailbox, Purge, Store, SyncAccount};
+
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let path = dir.path().join("mail.sqlite");
+    let store = Store::open(&path).unwrap();
+    let account = |name: &str| SyncAccount::new("https://jmap.example.com", name);
+    store.set_sync_account(&account("me@example.com")).unwrap();
+    let [sent, sent_and_gone, gone, tried] =
+        ["a", "b", "c", "d"].map(|name| sent_offline(&store, &format!("{name}@example.com")));
+    let clock = TestClock::new(START);
+    let mut archiver = archiver(&path, &clock, Thresholds::default());
+    let mut archive = || {
+        archiver.flush().unwrap();
+        clock.advance(60_000);
+    };
+    archive();
+    let at = Utc.timestamp_millis_opt(clock.now()).unwrap();
+
+    let pending = |id: EmailId, change: fn(&Change) -> bool| {
+        (store.due_changes(Utc::now(), 100).unwrap().into_iter())
+            .find(|pending| pending.email == id && change(&pending.change))
+            .unwrap()
+    };
+    let is_send = |change: &Change| *change == Change::Send;
+    // Two sent, as the sync has it once the server has.
+    for id in [sent, sent_and_gone] {
+        let send = pending(id, is_send);
+        let jmap_id = format!("m{}", id.0).parse().unwrap();
+        store
+            .in_transaction(|store| {
+                store.adopt_server_copy(id, &jmap_id, &["sent".into()], &["$seen".into()])?;
+                store.acknowledge(send.id)
+            })
+            .unwrap();
+        archive();
+    }
+    // One of them deleted for good since, on the server too; and one that never went.
+    for id in [sent_and_gone, gone] {
+        let thread = store.thread_of(id).unwrap().unwrap();
+        let mut state = store.thread_state(thread).unwrap().unwrap();
+        state.mailbox = Some(Mailbox::Trash);
+        store.set_thread_state(thread, state).unwrap();
+        store.destroy_trash(Purge::All).unwrap();
+        archive();
+    }
+    let destroy = pending(sent_and_gone, |change| matches!(change, Change::Destroy(_)));
+    store.acknowledge(destroy.id).unwrap();
+    // One tried, its answer lost.
+    store.tried(pending(tried, is_send).id).unwrap();
+    archive();
+    drop(archiver);
+
+    let said = restore_to(&path, at, clock.clock()).unwrap();
+    assert!(said.contains("1 message waiting to be sent"), "{said}");
+    // Each looked for on the server before it's sent, as after any try.
+    assert_eq!(sends(&path), [(gone.0, 1), (tried.0, 1)]);
+    for id in [sent, sent_and_gone, gone, tried] {
+        assert!(store.email(id).unwrap().is_some());
+    }
+
+    // Undone, and another account connected with two still to go.
+    let undo = said.rsplit_once("--restore-to '").unwrap().1;
+    let undo = parse_time(undo.trim_end_matches('\'')).unwrap();
+    restore_to(&path, undo, clock.clock()).unwrap();
+    assert_eq!(sends(&path), [(tried.0, 1)]);
+    store
+        .replace_account(&account("other@example.com"))
+        .unwrap();
+    clock.advance(60_000);
+    let said = restore_to(&path, at, clock.clock()).unwrap();
+    assert!(said.contains("2 messages waiting to be sent"), "{said}");
+    assert_eq!(sends(&path), [(gone.0, 1), (tried.0, 1)]);
 }

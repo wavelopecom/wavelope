@@ -407,19 +407,19 @@ pub fn restore_to(database: &Path, at: DateTime<Utc>, clock: Clock) -> Result<St
     let archive = Archive::of(database);
     let building = archive.restoring();
     // One cut short left its own: this one has the lock.
-    remove_built(&building);
+    restore::remove_built(&building);
     let result = (|| {
         let built = restore::build(&archive, at.timestamp_millis(), &building)?;
         restore::check(&building, false)?;
-        restore::reconcile(&building, database)?;
+        let unsent = restore::reconcile(&building, database, &archive, at.timestamp_millis())?;
         // Restoring to the last commit before it undoes it.
         archiver.next_is_later();
         restore::copy_into(&building, database)?;
         archiver.flush()?;
-        Ok::<_, anyhow::Error>(built)
+        Ok::<_, anyhow::Error>((built, unsent))
     })();
-    remove_built(&building);
-    let built = result?;
+    restore::remove_built(&building);
+    let (built, unsent) = result?;
     log::info!(
         "recovery: restored {} to how it was at {}",
         database.display(),
@@ -431,6 +431,16 @@ pub fn restore_to(database: &Path, at: DateTime<Utc>, clock: Clock) -> Result<St
         local(built.time),
         local(at.timestamp_millis())
     );
+    if unsent > 0 {
+        said.push_str(&match unsent {
+            1 => "\n1 message waiting to be sent then never was: it's sent once Wavelope is open."
+                .to_string(),
+            n => format!(
+                "\n{n} messages waiting to be sent then never were: they're sent once Wavelope is \
+                 open."
+            ),
+        });
+    }
     if let Some(before) = before {
         said.push_str(&format!("\nTo undo it: --restore-to '{}'", precise(before)));
     }
@@ -453,7 +463,7 @@ pub fn restore_copy(database: &Path, at: DateTime<Utc>, into: &Path) -> Result<S
         fs::rename(&building, into)?;
         Ok::<_, anyhow::Error>(built)
     })();
-    remove_built(&building);
+    restore::remove_built(&building);
     let built = result?;
     log::info!(
         "recovery: wrote how {} was at {} to {}",
@@ -481,12 +491,6 @@ fn free_beside(path: &Path) -> PathBuf {
         free = archive::tmp_of(&free);
     }
     free
-}
-
-/// A database built to restore from, and what SQLite left beside it.
-fn remove_built(building: &Path) {
-    fs::remove_file(building).ok();
-    restore::remove_journal(building);
 }
 
 /// `--vacuum`: the database vacuumed now, with Wavelope quit.

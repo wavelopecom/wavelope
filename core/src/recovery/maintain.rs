@@ -89,12 +89,13 @@ fn stale(path: &Path, now: DateTime<Utc>) -> Result<bool> {
     Ok(now - modified > Duration::hours(1))
 }
 
-/// The database a restore was building when it was cut short.
+/// The databases a restore was building when it was cut short.
 fn remove_cut_short(archive: &Archive, now: DateTime<Utc>) -> Result<()> {
     let building = archive.restoring();
-    if building.exists() && stale(&building, now)? {
-        fs::remove_file(&building)?;
-        restore::remove_journal(&building);
+    for path in [tmp_of(&building), building] {
+        if path.exists() && stale(&path, now)? {
+            restore::remove_built(&path);
+        }
     }
     Ok(())
 }
@@ -207,8 +208,7 @@ fn roll(generation: &Generation, horizon: i64) -> Result<bool> {
         remove_before(generation, built.commit)?;
         Ok(true)
     });
-    fs::remove_file(&raw).ok();
-    restore::remove_journal(&raw);
+    restore::remove_built(&raw);
     result
 }
 
