@@ -192,9 +192,9 @@ impl ComposeView {
         self.carrying = false;
         // In the same order, without those that are nowhere any more.
         let mut kept = files.iter().peekable();
-        let lost: Vec<&str> = (self.files.iter())
+        let lost: Vec<String> = (self.files.iter())
             .filter(|file| kept.next_if(|kept| kept.name == file.name).is_none())
-            .map(|file| file.name.as_str())
+            .map(|file| attachments::shown_name(&file.name))
             .collect();
         if !lost.is_empty() {
             log::warn!("the new draft is without {} files", lost.len());
@@ -392,8 +392,13 @@ impl ComposeView {
                     mail::draft_changed(cx);
                 }
                 Err(error) => {
-                    self.files_notice =
-                        Some(format!("Couldn't remove {}: {error:#}", file.name).into());
+                    self.files_notice = Some(
+                        format!(
+                            "Couldn't remove {}: {error:#}",
+                            attachments::shown_name(&file.name)
+                        )
+                        .into(),
+                    );
                 }
             }
         }
@@ -418,7 +423,7 @@ impl ComposeView {
     fn open_file(&mut self, file: Attachment, cx: &mut Context<Self>) {
         self.files_notice = None;
         let view = cx.entity().downgrade();
-        let name = file.name.clone();
+        let name = attachments::shown_name(&file.name);
         attachments::open(file, cx, move |opened, cx| {
             let Err(error) = opened else {
                 return;

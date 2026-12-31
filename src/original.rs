@@ -218,8 +218,10 @@ define_class!(
     #[ivars = i64]
     struct Navigation;
 
+    // SAFETY: an `NSObject`, which has all the protocol asks for.
     unsafe impl NSObjectProtocol for Navigation {}
 
+    // SAFETY: its methods take what WebKit's header says they do.
     unsafe impl WKNavigationDelegate for Navigation {
         #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
         fn decide_policy(

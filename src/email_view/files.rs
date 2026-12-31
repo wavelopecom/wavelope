@@ -92,7 +92,7 @@ impl EmailView {
         };
         self.forget_notice(email_id);
         let view = cx.entity().downgrade();
-        let name = attachment.name.clone();
+        let name = attachments::shown_name(&attachment.name);
         attachments::open(attachment, cx, move |opened, cx| {
             // Closed meanwhile: nothing to show it on.
             view.update(cx, |this, cx| {
@@ -210,8 +210,9 @@ impl EmailView {
                         message.saved.insert(attachment.id);
                     }
                     Err(error) => {
-                        log::error!("failed to save {}: {error:#}", attachment.name);
-                        failed.push(format!("Couldn't save {}: {error:#}.", attachment.name));
+                        let name = attachments::shown_name(&attachment.name);
+                        log::error!("failed to save {name}: {error:#}");
+                        failed.push(format!("Couldn't save {name}: {error:#}."));
                     }
                 }
             }
