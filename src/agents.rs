@@ -143,6 +143,10 @@ fn ask_waiting(cx: &mut App) {
         cx.spawn(async move |cx| {
             let answer = (told.recv().await)
                 .unwrap_or_else(|_| Err(format!("{} couldn't be asked.", kind.name())));
+            // Stopped as the app quits: it didn't refuse, and is asked again at the next launch.
+            if core::stopped() {
+                return;
+            }
             cx.update(|cx| answered(id, kind, answer, cx));
         })
         .detach();
@@ -244,11 +248,11 @@ fn paint_outline(bounds: Bounds<Pixels>, radius: Pixels, colors: &[Hsla], window
     let (top, bottom) = (bounds.top() + line / 2., bounds.bottom() - line / 2.);
     let (from, to) = (left + radius, right - radius);
     let piece = (to - from) / PIECES as f32;
-    for (at, colors) in colors.windows(2).enumerate() {
+    for (at, &[first, second]) in colors.array_windows().enumerate() {
         let gradient = linear_gradient(
             90.,
-            linear_color_stop(colors[0], 0.),
-            linear_color_stop(colors[1], 1.),
+            linear_color_stop(first, 0.),
+            linear_color_stop(second, 1.),
         );
         for y in [bounds.top(), bounds.bottom() - line] {
             let origin = point(from + piece * at as f32, y);

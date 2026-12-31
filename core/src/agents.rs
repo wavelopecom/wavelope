@@ -17,16 +17,18 @@
 //! away what it read.
 
 use std::collections::BTreeSet;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{Read as _, Seek as _, Write as _};
+use std::mem::DropGuard;
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus};
+use std::process::{Child, Command, ExitStatus};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 
 use crate::address;
@@ -34,13 +36,17 @@ use crate::address;
 /// The domain of the agents' addresses: `.invalid` is nobody's, ever (RFC 2606).
 const DOMAIN: &str = "agents.invalid";
 /// How long an agent has to answer.
-const ANSWERS_WITHIN: Duration = Duration::from_secs(10 * 60);
+const ANSWERS_WITHIN: Duration = Duration::from_mins(10);
 /// How long the shell has to say its `PATH`, and Codex its features.
 const SAYS_WITHIN: Duration = Duration::from_secs(10);
 /// How often an app that runs is looked at, whether it's done.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 /// As much as is read of what an app writes.
 const MOST_READ: u64 = 4 * 1024 * 1024;
+/// As much as an app may write: one gone wrong is stopped before it fills the disk.
+const MOST_WRITTEN: u64 = 64 * 1024 * 1024;
+/// How long `stop` waits for those asking to clear up after an app that's stopped.
+const CLEARS_WITHIN: Duration = Duration::from_secs(1);
 /// Claude's tools here.
 const CLAUDE_TOOLS: &str = "WebSearch,WebFetch";
 /// The feature of Codex's its web search runs through. It runs JavaScript, with no files, commands
@@ -255,6 +261,11 @@ impl Agent {
     /// Asks it, and gives its answer, as HTML. Or why there's none, to be shown. It takes a while
     /// (seconds, or minutes): off the main thread.
     pub fn ask(&self, question: &Question) -> Result<String> {
+        running().asking += 1;
+        let _asking = DropGuard::new((), |()| {
+            running().asking -= 1;
+            ASKED.notify_all();
+        });
         let answer = match self.kind {
             AgentKind::Claude => self.ask_claude(question),
             AgentKind::Codex => self.ask_codex(question),
@@ -273,7 +284,9 @@ impl Agent {
             .env("PATH", &self.path)
             // Wavelope may itself have been started by one of them.
             .env_remove("CLAUDECODE")
-            .env_remove("CLAUDE_CODE_ENTRYPOINT");
+            .env_remove("CLAUDE_CODE_ENTRYPOINT")
+            // The way to my mail, given to Wavelope so in tests and previews: not theirs to have.
+            .env_remove("WAVELOPE_JMAP_TOKEN");
         command
     }
 
@@ -409,6 +422,90 @@ struct Said {
     stderr: String,
 }
 
+/// The apps running, for `stop`.
+static RUNNING: Mutex<Running> = Mutex::new(Running {
+    groups: Vec::new(),
+    asking: 0,
+    stopped: false,
+});
+/// Word that one that asked is done.
+static ASKED: Condvar = Condvar::new();
+
+struct Running {
+    /// Each app's process group, which is its own: its id.
+    groups: Vec<u32>,
+    /// How many are being asked, their folders cleared up after them.
+    asking: usize,
+    /// Wavelope quits: no other is started.
+    stopped: bool,
+}
+
+/// What's under the lock is whole, whatever panicked with it.
+fn running() -> MutexGuard<'static, Running> {
+    RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Stops every app running, with what it started, and starts no other: as Wavelope quits. What
+/// it was asked waits for the next launch (`stopped`).
+pub fn stop() {
+    let mut running = running();
+    running.stopped = true;
+    running.groups.iter().copied().for_each(kill_group);
+    let asking = |running: &mut Running| running.asking > 0;
+    drop(ASKED.wait_timeout_while(running, CLEARS_WITHIN, asking));
+}
+
+/// Whether the apps have been stopped, Wavelope quitting: what none answered then isn't refused.
+pub fn stopped() -> bool {
+    running().stopped
+}
+
+/// Kills process group `group`, an app's not yet waited for: its id can't be another's yet.
+fn kill_group(group: u32) {
+    if let Ok(group) = libc::pid_t::try_from(group) {
+        // SAFETY: it sends a signal, and touches nothing of this process's.
+        unsafe { libc::killpg(group, libc::SIGKILL) };
+    }
+}
+
+/// An app running, in a process group of its own. Dropped before it has ended, it's stopped, with
+/// what it started.
+struct Started(Child);
+
+impl Started {
+    fn start(command: &mut Command) -> Result<Self> {
+        // Under the lock: started before `stop`, which stops it, or not at all.
+        let mut running = running();
+        ensure!(!running.stopped, "Wavelope is quitting");
+        let child = (command.process_group(0).spawn()).context("it can't be started")?;
+        running.groups.push(child.id());
+        Ok(Self(child))
+    }
+
+    /// How it ended, if it has.
+    fn ended(&mut self) -> Result<Option<ExitStatus>> {
+        // Under the lock: waited for, its id may be another's, and isn't one to stop.
+        let mut running = running();
+        let status = self.0.try_wait()?;
+        if status.is_some() {
+            running.groups.retain(|&group| group != self.0.id());
+        }
+        Ok(status)
+    }
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        let mut running = running();
+        let Some(at) = (running.groups.iter()).position(|&group| group == self.0.id()) else {
+            return;
+        };
+        kill_group(self.0.id());
+        self.0.wait().ok();
+        running.groups.swap_remove(at);
+    }
+}
+
 /// Runs a command to its end, or for so long.
 trait OutputWithin {
     fn output_within(&mut self, input: Option<&str>, limit: Duration) -> Result<Said>;
@@ -416,36 +513,26 @@ trait OutputWithin {
 
 impl OutputWithin for Command {
     /// Gives it `input`, and what it printed, in files with no name (nothing of it stays, and
-    /// neither side waits for the other). Past `limit`, it's stopped, and what it started.
+    /// neither side waits for the other). Past `limit`, or `MOST_WRITTEN`, it's stopped, and what
+    /// it started.
     #[allow(clippy::disallowed_methods)] // Real time: it's a process, and nothing on screen.
     fn output_within(&mut self, input: Option<&str>, limit: Duration) -> Result<Said> {
         let mut stdin = tempfile::tempfile()?;
         stdin.write_all(input.unwrap_or_default().as_bytes())?;
         stdin.rewind()?;
         let (mut stdout, mut stderr) = (tempfile::tempfile()?, tempfile::tempfile()?);
-        let mut child = self
-            .stdin(stdin)
+        (self.stdin(stdin))
             .stdout(stdout.try_clone()?)
-            .stderr(stderr.try_clone()?)
-            // A group of its own, to stop all of it.
-            .process_group(0)
-            .spawn()
-            .context("it can't be started")?;
+            .stderr(stderr.try_clone()?);
+        let mut app = Started::start(self)?;
         let started = Instant::now();
         let status = loop {
-            if let Some(status) = child.try_wait()? {
+            if let Some(status) = app.ended()? {
                 break status;
             }
-            if started.elapsed() >= limit {
-                let group = format!("-{}", child.id());
-                Command::new("/bin/kill")
-                    .args([OsStr::new("-KILL"), OsStr::new("--"), OsStr::new(&group)])
-                    .status()
-                    .ok();
-                child.kill().ok();
-                child.wait()?;
-                bail!("it took too long");
-            }
+            ensure!(started.elapsed() < limit, "it took too long");
+            let written = stdout.metadata()?.len().max(stderr.metadata()?.len());
+            ensure!(written <= MOST_WRITTEN, "it wrote too much");
             std::thread::sleep(LOOK_EVERY);
         };
         stdout.rewind()?;
@@ -463,7 +550,7 @@ fn read_up_to(file: Option<File>) -> Result<String> {
     let mut bytes = Vec::new();
     let file = file.context("there's no file")?;
     file.take(MOST_READ).read_to_end(&mut bytes)?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    Ok(String::from_utf8_lossy_owned(bytes))
 }
 
 #[cfg(test)]
@@ -657,5 +744,71 @@ mod tests {
         assert_eq!(format!("{:#}", said.err().unwrap()), "it took too long");
         std::thread::sleep(Duration::from_millis(1200));
         assert!(!late.exists());
+    }
+
+    #[test]
+    fn an_app_that_writes_without_end_is_stopped() {
+        let said = Command::new("/bin/sh")
+            .args(["-c", "exec yes"])
+            .output_within(None, Duration::from_secs(60));
+        assert_eq!(format!("{:#}", said.err().unwrap()), "it wrote too much");
+    }
+
+    /// The folder of the test below, for the process it runs.
+    const QUITTING: &str = "WAVELOPE_TEST_QUITTING";
+
+    /// Quitting stops all that's asked in the process, so it's a process of its own that does.
+    #[test]
+    fn an_agent_being_asked_is_stopped_as_wavelope_quits() {
+        if let Some(folder) = std::env::var_os(QUITTING) {
+            return quit_with_an_agent_asked(Path::new(&folder));
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let ran = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "agents::tests::an_agent_being_asked_is_stopped_as_wavelope_quits",
+            ])
+            .env(QUITTING, folder.path())
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{ran:?}");
+        std::thread::sleep(Duration::from_millis(1200));
+        assert!(folder.path().join("cwd").exists(), "asked");
+        assert!(!folder.path().join("late").exists(), "with what it started");
+    }
+
+    fn quit_with_an_agent_asked(folder: &Path) {
+        let at = folder.display();
+        let script = format!(
+            "pwd > '{at}/cwd.new'; mv '{at}/cwd.new' '{at}/cwd'
+             (sleep 1; touch '{at}/late') & sleep 30"
+        );
+        with_program(folder, "claude", &script);
+        let agent = only(folder);
+        let asked = agent.clone();
+        let asking = std::thread::spawn(move || asked.ask(&question()));
+        let cwd = loop {
+            match std::fs::read_to_string(folder.join("cwd")) {
+                Ok(cwd) => break cwd,
+                Err(_) => std::thread::sleep(Duration::from_millis(5)),
+            }
+        };
+        assert!(Path::new(cwd.trim()).exists() && !stopped());
+        stop();
+        assert!(stopped() && !Path::new(cwd.trim()).exists(), "cleared up");
+        assert!(asking.join().unwrap().is_err());
+        let refused = agent.ask(&question()).unwrap_err();
+        assert!(refused.to_string().contains("Wavelope is quitting"));
+    }
+
+    #[test]
+    fn an_agent_isn_t_given_the_token_of_my_mail() {
+        let folder = tempfile::tempdir().unwrap();
+        with_program(folder.path(), "claude", "true");
+        let command = only(folder.path()).command(folder.path());
+        let kept_from_it = |name: &str| command.get_envs().any(|it| it == (name.as_ref(), None));
+        assert!(kept_from_it("WAVELOPE_JMAP_TOKEN"));
+        assert!(!kept_from_it("HOME"));
     }
 }
