@@ -71,6 +71,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Tests and other projects
 
+- [ ] Dependabot's monthly look at the crates fails with "No Cargo.toml!": a bug of its own with grouped updates where the root package is the workspace's root too ([dependabot-core#17352](https://github.com/dependabot/dependabot-core/issues/17352), a fix proposed in #17447). Look at its next run once that's in. The actions' updates work.
 - [ ] Not covered: a drop from Finder in the VM (off screen, gpui's own events are used), the Downloads stack's bounce, and going straight from one link onto the next.
 - [ ] The `window_state.rs` in another project, which Wavelope's came from, likely has the two faults fixed here: a move to another display saved under the old one, and macOS's own moves remembered as displays come and go.
 - [ ] Another project's copy of the e2e kit may not have the `log_since` fix (94ae2f9): vendor it there with the skill's `bin/vendor`, then run its suite.
