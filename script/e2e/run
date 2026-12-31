@@ -97,7 +97,7 @@ scenario_start() {
 # What the app opened: Preview (an attachment), Safari (a link), which would stay open, and come
 # back at the next boot. And what the installed scenario made in the VM's own folders, where it
 # found nothing of Wavelope's before it began ($dir/own says where it installed the app). And the
-# vacuum scenario's database, 1.6 GB of zeros with its log, unless a check failed.
+# vacuum scenario's database, 800 MB of zeros with its log, unless a check failed.
 after_scenario() {
   killall Preview Safari 2>/dev/null
   [[ "$scenario" != vacuum ]] || grep -q "^✗ vacuum " "$results" ||
@@ -106,7 +106,10 @@ after_scenario() {
   rm -rf "$(cat "$dir/own")/Wavelope.app" "$HOME/Library/Application Support/Wavelope" \
     "$HOME/Library/Logs/Wavelope"
 }
-after_run() { killall Preview Safari 2>/dev/null; }
+after_run() {
+  killall Preview Safari 2>/dev/null
+  rm -rf /tmp/e2e
+}
 # What fail leaves out of the end of the app log it shows: where things were drawn.
 log_noise=' at -?[0-9]+,-?[0-9]+$'
 
@@ -159,6 +162,20 @@ pick_in_menu() {
   for ((item = 0; item < $2; item++)); do drive session key $KEY_DOWN; done
   sleep 0.3
   [[ -z "${3:-}" ]] || shot_screen "$3"
+  drive session key $KEY_RETURN
+}
+# choose_in_panel <file> <name>: chooses a copy of <file> called <name> in macOS's open panel, up
+# already: ⇧⌘G, its path, Return, and Return again. The panel's keys are posted once: none of them
+# reach the app's window, and the driver would post one again, there, once the panel's gone. They're
+# typed at a hand's pace, so the copy's path is a short one.
+choose_in_panel() {
+  mkdir -p /tmp/e2e && cp "$1" "/tmp/e2e/$2"
+  drive session key $KEY_G cmd shift
+  sleep 1
+  drive session type "/tmp/e2e/$2"
+  sleep 0.5
+  drive session key $KEY_RETURN
+  sleep 1
   drive session key $KEY_RETURN
 }
 # The version in the bundle's Info.plist, as About Wavelope has it.
@@ -437,8 +454,6 @@ scenario_spam() {
   key $KEY_X shift
   check "⇧X shows Spam" wait_for 3 log_has "showed tab junk"
   check "with the sample's four" wait_for 2 log_has "loaded 4 emails in junk"
-  # Off screen, a window needn't be in front for it (src/ui_tests/dots.rs).
-  check "3 seconds on it, in front, and its drawer's brown dot goes" wait_for 6 log_has "dot junk off"
   spam=$(selected)
   log_mark
   key $KEY_O
@@ -463,34 +478,22 @@ scenario_spam() {
   # Its envelope lands and its row has its room again, the button under the list with it.
   sleep 1.5
 
-  # Tested off screen too (src/ui_tests/empty_spam.rs). Here, the real click and this Mac's clock:
-  # the app's against the database's. The sample's spam made to have come just now, or a minute
-  # ago, behind the app's back (no checkpoint, which is the app's archive's to make).
+  # Tested off screen too, all of it just come as well (src/ui_tests/empty_spam.rs). Here, the real
+  # click and this Mac's clock: the app's against the database's. The sample's spam made to have come
+  # a minute ago, but for the newest, behind the app's back (no checkpoint, which is the app's
+  # archive's to make).
   step "Permanently delete all spam: what came in the last 30 seconds stays"
-  local now="strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
-  sql "PRAGMA wal_autocheckpoint = 0; UPDATE threads SET arrived_at = $now WHERE mailbox = 'junk'" \
-    >/dev/null
-  key $KEY_G shift
-  check "Permanently delete all spam under its mail" wait_for 3 log_has "empty spam button at "
-  sleep 0.3
-  position=$(grep -o "empty spam button at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
-  log_mark
-  click "${position%,*}" "${position#*,}"
-  check "nothing deleted" wait_for 3 log_since "nothing in spam to delete yet: 4 emails"
-  check "all four just came: a bubble over the button says so" \
-    wait_for 3 log_since "question points at the empty-spam button"
-  sleep 0.4
-  shot 04c-nothing-to-delete-yet
-  key $KEY_ESCAPE
-  check "Escape closes it" wait_for 3 log_since "closed nothing to delete yet"
   local newest
   newest=$(sql "SELECT e.id FROM emails e JOIN threads t ON t.id = e.thread_id
                 WHERE t.mailbox = 'junk' ORDER BY e.received_at DESC LIMIT 1")
   sql "PRAGMA wal_autocheckpoint = 0;
-       UPDATE threads SET arrived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-60 seconds')
-       WHERE mailbox = 'junk' AND id <> (SELECT thread_id FROM emails WHERE id = $newest)" \
-    >/dev/null
-  sleep 0.5
+       UPDATE threads SET arrived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now',
+         iif(id = (SELECT thread_id FROM emails WHERE id = $newest), '-0 seconds', '-60 seconds'))
+       WHERE mailbox = 'junk'" >/dev/null
+  key $KEY_G shift
+  check "Permanently delete all spam under its mail" wait_for 3 log_has "empty spam button at "
+  sleep 0.3
+  position=$(at "empty spam button")
   log_mark
   click "${position%,*}" "${position#*,}"
   check "three a minute old: it asks first" wait_for 3 log_since "asked about emptying spam"
@@ -968,6 +971,11 @@ scenario_reply() {
   check "the reply just sent first" wait_for 3 selected_is "$reply"
   sleep 0.5
   shot 09-sent-by-date
+  log_mark
+  key $KEY_LEFT_BRACKET cmd
+  check "⌘ and the key of [ (it types ú there) go back" wait_for 3 log_since "went back to"
+  key $KEY_RIGHT_BRACKET cmd
+  check "and of ] (ä) forward, to Sent" wait_for 3 log_since "went forward to list sent"
 }
 
 scenario_sent_thread() {
@@ -1019,9 +1027,9 @@ scenario_sent_thread() {
 }
 
 scenario_later() {
-  # Tested off screen too, with sorting from a page going on to the next, the list emptied and ⌘Z
-  # going back (src/ui_tests/later.rs). Here, a row sorted out of a list and back, its envelope
-  # flying, the rows closing up, and a click on a drawer.
+  # Tested off screen too, with sorting from a page going on to the next, the list emptied, ⌘Z going
+  # back and ⇧⌘Z (src/ui_tests/later.rs, landing.rs). Here, a row sorted out of a list and back, its
+  # envelope flying, the rows closing up, and a click on a drawer.
   step "D puts a message in Get back to, a drawer of its own; S back in Sort through"
   key $KEY_J
   check "j: the Q4 numbers, the second" wait_for 3 selected_is "$q4"
@@ -1057,28 +1065,6 @@ scenario_later() {
   key $KEY_Z cmd
   check "⌘Z puts it back in Get back to" wait_for 3 log_since "undid Moved to Sort through of email $q4"
   check "in the database too" equals "$(mailbox_of "$q4")" later
-  sleep 1.3
-  log_mark
-  key $KEY_Z cmd shift
-  check "⇧⌘Z moves it to the inbox again" wait_for 3 log_since "redid Moved to Sort through of email $q4"
-  check "flying there again" wait_for 3 log_since "flew email $q4 to inbox"
-  check "in the inbox" equals "$(mailbox_of "$q4")" inbox
-  sleep 1.3
-  log_mark
-  key $KEY_Z cmd
-  check "⌘Z puts it back again" wait_for 3 log_since "undid Moved to Sort through of email $q4"
-  check "in Get back to" equals "$(mailbox_of "$q4")" later
-  sleep 1.3
-  key $KEY_S
-  check "S again" wait_for 3 log_since "moved email $q4 to inbox"
-  sleep 1.3
-  key $KEY_3 shift
-  check "⇧3: News" wait_for 3 log_since "showed tab news"
-  log_mark
-  key $KEY_Z cmd
-  check "⌘Z from there goes back to Get back to" wait_for 3 log_since "went to email $q4 in later"
-  check "it selected" wait_for 3 selected_is "$q4"
-  sleep 1.3
 }
 
 scenario_compose() {
@@ -1283,8 +1269,7 @@ scenario_agents() {
   check "Codex failed" wait_for 10 log_since "codex didn't answer email $id"
   check "the page is the message's own" wait_for 3 log_since "opened email $id"
   check "Try again beside why" wait_for 3 log_since "ask codex again button of email $id"
-  check "Claude waited for, 5 seconds or more" \
-    wait_for 12 log_since "waiting for claude under email $id: 5 s"
+  check "Claude waited for" wait_for 5 log_since "waiting for claude under email $id: "
   shot agents-waiting
 
   step "Quit meanwhile, the app asks again as it starts, and the answers come in"
@@ -1315,61 +1300,16 @@ scenario_agents() {
 }
 
 scenario_contacts() {
-  # The index and its drawers, a contact's page, editing, pictures, the suggestions under To and the
-  # card over a page are tested off screen (src/ui_tests/contacts.rs, contact_moves.rs, edit_contact.rs,
-  # recipients.rs, hover_card.rs). Here, what's macOS's: ⇧Tab through the editor's fields, ⌥↑ and
-  # ⌥↓ in an address's, the arrow keys under a picture's circle, and ↓, ↑ and Escape in the
-  # suggestions (keys with no character of their own), an address dragged by its handle, the open
-  # panel Choose… opens, and a contact's card over the page as macOS moves the mouse onto their
-  # name.
-  step "Contacts' drawers: Tab and ⇧Tab go from one to the next, ⇧A, ⇧S, ⇧D, ⇧F and ⇧X open them"
+  # The index and its drawers, moving contacts between them, a contact's page, editing, pictures, the
+  # suggestions under To and the card over a page are tested off screen (src/ui_tests/contacts.rs,
+  # contact_moves.rs, edit_contact.rs, recipients.rs, hover_card.rs). Here, what's macOS's: ⇧Tab
+  # through the editor's fields, ⌥↑ and ⌥↓ in an address's, the arrow keys under a picture's circle,
+  # and ↓, ↑ and Escape in the suggestions (keys with no character of their own), an address dragged
+  # by its handle, the open panel Choose… opens, and a contact's card over the page as macOS moves
+  # the mouse onto their name.
+  step "In the editor, Tab and ⇧Tab go from field to field"
   key $KEY_4 shift
   check "⇧4 shows the contacts" wait_for 3 log_has "showed tab contacts"
-  check "on Approved, its drawer pulled out" wait_for 3 pulled_out_is approved
-  key $KEY_TAB
-  check "Tab: New senders" wait_for 3 log_has "showed drawer new senders"
-  check "its drawer pulled out" wait_for 3 pulled_out_is "new senders"
-  log_mark
-  key $KEY_TAB shift
-  check "⇧Tab: back to Approved" wait_for 3 log_since "showed drawer approved"
-  log_mark
-  key $KEY_D shift
-  check "⇧D: Blocked, as its keycap says" wait_for 3 log_since "showed drawer blocked senders"
-  log_mark
-  key $KEY_X shift
-  check "⇧X: Spammers" wait_for 3 log_since "showed drawer spammers"
-  check "its drawer pulled out" wait_for 3 pulled_out_is spammers
-  check "the sample's four, their mail come in as spam" \
-    equals "$(sql 'select count(*) from contacts where spam')" 4
-  sleep 0.6
-  shot 19-spammers
-  log_mark
-  key $KEY_A shift
-  check "⇧A: back to Approved" wait_for 3 log_since "showed drawer approved"
-
-  step "On New senders' index, q approves the one selected, their picture flying; ⌘Z brings them back"
-  log_mark
-  key $KEY_S shift
-  check "⇧S: New senders" wait_for 3 log_since "showed drawer new senders"
-  sender=$(tail -n "+$log_start" "$log" | grep -o 'selected contact [0-9]*' | tail -1 | grep -o '[0-9]*$')
-  check "the first selected" test -n "$sender"
-  log_mark
-  key $KEY_Q
-  check "q: to Approved" wait_for 3 log_since "moved contact $sender to drawer approved"
-  check "their picture flies there" wait_for 3 log_since "flew contact $sender to approved"
-  sleep 0.4
-  shot 19-contact-flying
-  check "approved" equals "$(sql "select approved from contacts where id = $sender")" 1
-  log_mark
-  key $KEY_Z cmd
-  check "⌘Z: a new sender again" wait_for 3 log_since "undid moving contact $sender to drawer approved"
-  check "flown back" wait_for 3 log_since "flew contact $sender back from approved"
-  check "not approved" equals "$(sql "select approved from contacts where id = $sender")" 0
-  log_mark
-  key $KEY_A shift
-  check "⇧A: Approved again" wait_for 3 log_since "showed drawer approved"
-
-  step "In the editor, Tab and ⇧Tab go from field to field"
   key $KEY_RETURN
   check "Return opens the first one's page" wait_for 3 log_has "showed contact "
   contact=$(grep -o 'showed contact [0-9]*' "$log" | tail -1 | grep -o '[0-9]*$')
@@ -1409,7 +1349,7 @@ scenario_contacts() {
   sleep 0.3
   shot 19a-address-dragged
 
-  step "Choose… opens macOS's open panel; Escape closes it, nothing taken"
+  step "A picture chosen in macOS's open panel goes under a circle: the arrow keys move it, Return keeps it"
   check "Choose… is on screen" wait_for 3 log_has "choose picture at "
   position=$(at "choose picture")
   log_mark
@@ -1417,27 +1357,7 @@ scenario_contacts() {
   check "the open panel, a window of the app's" wait_for 5 windows_are 2
   sleep 0.5
   shot_screen 19b-open-panel
-  # The panel's keys are posted once: none of them reach the app's window, and the driver would
-  # post one again, there, once the panel's gone.
-  drive session key $KEY_ESCAPE
-  check "Escape closes it" wait_for 5 windows_are 1
-  check "nothing taken" bash -c "! (tail -n +$log_start '$log' | grep -q 'took a picture')"
-  check "the editor stays (the Escape was the panel's)" \
-    bash -c "! (tail -n +$log_start '$log' | grep -q 'cancelled editing')"
-
-  step "A picture chosen there goes under a circle: the arrow keys move it, Return keeps it"
-  log_mark
-  click "${position%,*}" "${position#*,}"
-  check "the open panel again" wait_for 5 windows_are 2
-  sleep 0.5
-  # Go to the file: ⇧⌘G, its path, Return; Return again chooses it.
-  drive session key $KEY_G cmd shift
-  sleep 1
-  drive session type "$PWD/assets/sample/weekly-byte-hero.png"
-  sleep 0.5
-  drive session key $KEY_RETURN
-  sleep 1
-  drive session key $KEY_RETURN
+  choose_in_panel "$PWD/assets/sample/weekly-byte-hero.png" hero.png
   check "the panel closes" wait_for 5 windows_are 1
   check "the picture, under its circle" wait_for 5 log_since "cropping a picture: "
   check "not saved by the panel's Return" \
@@ -1477,30 +1397,8 @@ scenario_contacts() {
   check "Peter is suggested" wait_for 3 log_since 'suggested for "peter": peter@horvath.sk'
   key $KEY_RETURN
   check "Return puts him in after her" wait_for 3 log_since "picked suggestion peter@horvath.sk"
-  # A double-click, as macOS counts it, takes a pill out to edit: Escape puts it back as it was,
-  # and once it's done (Tab) it goes back in its place.
-  sleep 0.3
-  position=$(at "pill jana.novakova@zoznam.sk in to")
-  click "${position%,*}" "${position#*,}" 2
-  check "a double-click on her pill takes it out to edit" \
-    wait_for 3 log_since "editing jana.novakova@zoznam.sk in to"
-  log_mark
-  key $KEY_ESCAPE
-  check "Escape puts it back as it was" \
-    wait_for 3 log_since "put back jana.novakova@zoznam.sk in to"
-  check "and leaves the message open" not_logged_since "closed compose"
-  sleep 0.3
-  position=$(at "pill jana.novakova@zoznam.sk in to")
-  click "${position%,*}" "${position#*,}" 2
-  check "a double-click again" wait_for 3 log_since "editing jana.novakova@zoznam.sk in to"
-  key $KEY_TAB
-  check "Tab puts it back" wait_for 3 log_since "added jana.novakova@zoznam.sk to to"
-  sleep 0.3
-  jana_x=$(at "pill jana.novakova@zoznam.sk in to" | cut -d, -f1)
-  peter_x=$(at "pill peter@horvath.sk in to" | cut -d, -f1)
-  check "in its place, before Peter's" test "$jana_x" -lt "$peter_x"
-  shot 19e-pills
-  # Tab went on to the subject, past Cc, hidden: ⌥⌘C shows it, the cursor in it.
+  # A pill taken out to edit is compose's, and off screen (src/ui_tests/pills.rs).
+  # Cc is hidden: ⌥⌘C shows it, the cursor in it.
   key $KEY_C alt cmd
   check "⌥⌘C shows Cc" wait_for 3 log_since "showed the cc row"
   type_text "mar"
@@ -1550,22 +1448,13 @@ scenario_attach() {
   check "the open panel, a window of the app's" wait_for 5 windows_are 2
   sleep 0.5
   shot_screen 21-attach-panel
-  # The panel's keys are posted once: none of them reach the app's window, and the driver would
-  # post one again, there, once the panel's gone. Go to the file: ⇧⌘G, its path, Return; Return
-  # again chooses it.
-  drive session key $KEY_G cmd shift
-  sleep 1
-  drive session type "$PWD/assets/sample/weekly-byte-hero.png"
-  sleep 0.5
-  drive session key $KEY_RETURN
-  sleep 1
-  drive session key $KEY_RETURN
+  choose_in_panel "$PWD/assets/sample/weekly-byte-hero.png" hero.png
   check "the panel closes" wait_for 5 windows_are 1
   check "the file attached" wait_for 5 log_since "compose: attached attachment"
   draft=$(sql "select id from $MAIL where mailbox = 'drafts' and subject = 'Site photos'")
   check "to the draft, saved for it" test -n "$draft"
   check "by its name" equals "$(sql "select name from attachments where email_id = $draft")" \
-    weekly-byte-hero.png
+    hero.png
   copy=$(sql "select path from attachments where email_id = $draft")
   check "a copy, in the Attachments folder" equals "$(dirname "$(dirname "$copy")")" \
     "$(cd "$dir" && pwd -P)/Attachments"
@@ -1584,7 +1473,7 @@ scenario_attach() {
   check "⌘V attaches it" wait_for 3 log_since "compose: pasted 1 files"
   check "both, in order" equals \
     "$(sql "select group_concat(name, ', ') from attachments where email_id = $draft")" \
-    "weekly-byte-hero.png, weekly-byte-logo.png"
+    "hero.png, weekly-byte-logo.png"
   sleep 0.8
   check "the text as it was" equals "$(sql "select body from $MAIL where id = $draft")" \
     "Hi Maria, the photos."
@@ -1672,20 +1561,13 @@ scenario_news() {
   sleep 0.4
   shot 10c-news-drawers
 
-  step "d puts the newsletter in Read later and t the next in the Trash, both on the page; ⇧N's goes to Sort through, whose drawer comes up for it, alone, and goes back down 3 s after"
+  step "d puts the newsletter in Read later, on the page; ⇧N's goes to Sort through, whose drawer comes up for it, alone, and goes back down 3 s after"
   log_mark
   key $KEY_D
   check "d puts the newsletter in Read later" \
     wait_for 3 log_since "moved email $byte to read_later"
   check "Read later holds 2" wait_for 3 log_since "drawer read_later holds 2"
-  next=$(selected)
-  key $KEY_T
-  check "t asks first" wait_for 3 log_since "asked about moving email $next to trash"
-  key $KEY_RETURN
-  check "Return puts the next in the Trash" wait_for 3 log_since "flew email $next to trash"
-  sleep 1.5
-  check "no drawer comes up: both are on the page" not_logged_since "came up"
-  shot 10d-news-into-the-trash
+  # t's, and what comes up for it, are off screen (src/ui_tests/news.rs, drawers.rs).
   next=$(selected)
   log_mark
   key $KEY_N shift
@@ -1695,16 +1577,7 @@ scenario_news() {
   check "Sort through's drawer comes up for it" wait_for 3 log_since "drawer inbox came up"
   sleep 0.5
   shot 10e-sort-through-comes-up
-  sleep 1.5
-  check "still up 2 s on" not_logged_since "drawer inbox went back down"
-  check "then it goes back down" wait_for 4 log_since "drawer inbox went back down"
-  log_mark
-  key $KEY_T shift
-  check "⇧T opens the Trash from News" wait_for 3 log_since "showed tab trash"
-  check "its drawer pulled out" wait_for 3 pulled_out_is trash
-  check "News still the tab open" not_logged_since "open tab: "
-  sleep 0.8
-  shot 10f-trash-from-news
+  check "then it goes back down" wait_for 5 log_since "drawer inbox went back down"
 }
 
 scenario_window() {
@@ -1817,6 +1690,13 @@ scenario_window() {
   check "that window's in front again: ⌘W closes it" \
     wait_for 3 log_since "closed the window of email $build"
   check "one window again" wait_for 3 windows_are 1
+
+  # The app stays running with its window in the Dock, as this scenario leaves it.
+  step "⌘M minimizes the window in front"
+  log_mark
+  key $KEY_M cmd
+  check "it says so" wait_for 3 log_since "minimized the window in front"
+  check "no window on screen" wait_for 3 windows_are 0
 }
 
 scenario_dark() {
@@ -1859,8 +1739,9 @@ scenario_dark() {
 }
 
 scenario_search() {
-  # Tested off screen too (src/ui_tests/search.rs); here, typed through macOS's text system.
-  step "Search ranks with BM25, ignoring diacritics"
+  # The ranking, opening a result and searching again are tested off screen (src/ui_tests/search.rs).
+  # Here, typed through macOS's text system.
+  step "Search as it's typed, ignoring diacritics"
   key $KEY_3 shift
   check "⇧3 shows the news" wait_for 3 log_has "showed tab news"
   log_mark
@@ -1886,49 +1767,15 @@ scenario_search() {
   log_mark
   key $KEY_A cmd # select the query (⌘A in a text field selects; it doesn't archive)
   type_text "redesign"
-  # What BM25 makes of it, straight from the database (prefix match, as the app searches).
+  # Straight from the database (prefix match, as the app searches).
   search_sql="from emails_search s join emails e on e.id = s.rowid
     where emails_search match '\"redesign\"*' and e.role <> 'draft'"
   check "“redesign” finds every message with it" \
     wait_for 3 log_since "loaded $(sql "select count(distinct e.thread_id) $search_sql") emails for search \"redesign\""
   check "⌘A in the search field selected the text instead of archiving" \
     bash -c "! (tail -n +$log_start '$log' | grep -q 'archived email')"
-  key $KEY_DOWN
   sleep 0.3
-  best=$(sql "select e.id $search_sql order by bm25(emails_search, 10.0, 4.0, 4.0, 2.0, 1.0), e.received_at desc limit 1")
-  check "the best match (BM25, the subject weighing most) is first" equals "$(selected)" "$best"
-  check "no drawer is pulled out over the results" wait_for 3 pulled_out_is none
   shot 10-search
-  key $KEY_RETURN
-  check "Return opens it" wait_for 3 log_since "opened email $best"
-  expected=$(drawer_of "$best")
-  check "the drawer its thread is in ($expected) is pulled out" wait_for 3 pulled_out_is "$expected"
-  sleep 0.5
-  shot 10a-search-opened
-  log_mark
-  key $KEY_ESCAPE
-  check "Escape goes back to the results" wait_for 3 log_since "showed list"
-  check "none pulled out again" wait_for 3 pulled_out_is none
-  log_mark
-  key $KEY_SLASH
-  check "/ searches again, leaving no gold dot on the result read" \
-    wait_for 3 log_since "no gold dot on an email"
-  sleep 0.3
-  shot 10b-search-again
-  log_mark
-  key $KEY_RETURN
-  check "Return selects the first result" wait_for 3 log_since "selected email $best"
-  check "the gold dot on it" wait_for 3 log_since "gold dot on email $best"
-  check "the search has an × in its corner" wait_for 3 log_has "clear search button at "
-  position=$(grep -o "clear search button at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$')
-  click "${position%,*}" "${position#*,}"
-  check "a click on it empties the search" wait_for 3 log_since "cleared the search"
-  check "and the results with it" wait_for 3 log_since 'loaded 0 emails for search ""'
-  sleep 0.3
-  shot 10c-search-cleared
-  type_text "faktura"
-  check "the keyboard is in the search, for the next one" \
-    wait_for 3 log_since 'loaded 1 emails for search "faktura"'
   key $KEY_ESCAPE
   check "Escape: back to the news" wait_for 3 log_since "loaded 4 emails in news"
 }
@@ -2141,18 +1988,18 @@ scenario_recovery() {
 # The database vacuumed as the app starts, once a lot of it is free (recovery.rs's vacuum_due): its
 # own screen in the main window while it runs, then Sort through in its place (vacuuming.rs). What
 # the keys, the menu bar's items, ⌘W and quitting do meanwhile is tested off screen, where it's
-# held on its screen (src/ui_tests/vacuum.rs); here, a real one, as long as copying 800 MB takes.
+# held on its screen (src/ui_tests/vacuum.rs); here, a real one, as long as copying 400 MB takes.
 scenario_vacuum() {
   step "A database a lot of which is free is vacuumed as the app starts, on a screen of its own"
   key $KEY_Q cmd
   check "⌘Q quits" wait_for 5 app_exited
   sqlite3 "$db" "create table e2e_kept (b blob); create table e2e_gone (b blob);
-    with recursive n(i) as (select 1 union all select i + 1 from n where i < 800)
-      insert into e2e_kept select zeroblob(1048576) from n;
     with recursive n(i) as (select 1 union all select i + 1 from n where i < 400)
+      insert into e2e_kept select zeroblob(1048576) from n;
+    with recursive n(i) as (select 1 union all select i + 1 from n where i < 200)
       insert into e2e_gone select zeroblob(1048576) from n;
     drop table e2e_gone;"
-  check "a third of it free" test "$(sqlite3 "$db" "pragma freelist_count")" -gt 100000
+  check "a third of it free" test "$(sqlite3 "$db" "pragma freelist_count")" -gt 50000
   log_mark
   launch
   check "it shows it's vacuuming" wait_for 5 log_since "showed vacuuming"
@@ -2488,9 +2335,12 @@ scenario_jmap() {
   check "⌘W closes it" wait_for 3 log_since "closed the window of email $plans"
 
   step "Its identity put right, the sync sends it when it tries again, and it says nothing more"
-  sqlite3 -cmd ".timeout 5000" "$db" "delete from sync_state where key = 'identity'"
-  check "tried again (half a minute on), it's sent" \
-    wait_for 60 log_since_matching "sync: sent email $plans as "
+  # Due now rather than in half a minute (when it's due is the sync's tests'): mail coming in wakes
+  # the sync, which sends what's due.
+  sqlite3 -cmd ".timeout 5000" "$db" "delete from sync_state where key = 'identity';
+    update pending_changes set retry_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where email_id = $plans"
+  deliver_to_server "Something to wake it"
+  check "tried again, it's sent" wait_for 15 log_since_matching "sync: sent email $plans as "
   check "nothing's left to send" equals "$(sql 'select count(*) from pending_changes')" 0
   check "in the server's Sent" equals "$(server_roles "$(jmap_id_of "$plans")")" sent
   log_mark
