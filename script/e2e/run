@@ -260,6 +260,8 @@ reply_above_middle() {
 close_to() { local d=$(($1 - $2)); ((d <= 1 && d >= -1)) || { echo "    at $1, was $2"; return 1; }; }
 # file_log_has <regex>: a line of the app's log file (core/src/app_log.rs), beside the scenario's
 # database, matches (grep -E): "INFO  mail +archived email 7".
+# alert_up: an alert of the app's (macOS's own, over other windows: windows_are doesn't count it).
+alert_up() { "$helper" windows | grep -qE "^$app_pid .* layer [1-9]"; }
 file_log_has() { grep -qE "$1" "$(dirname "$db")/Wavelope.log"; }
 # at <what>: where the app last logged it was drawn, "x,y" in the window ("date of email 3").
 at() { grep -o "$1 at [0-9]*,[0-9]*" "$log" | tail -1 | grep -o '[0-9]*,[0-9]*$'; }
@@ -1931,7 +1933,7 @@ scenario_relaunch() {
   check "it can't, and the log says why" \
     wait_for 15 file_log_has " ERROR app +can't start: the database is from a newer Wavelope \(version 9999"
   app_pid=$(pgrep -nf "$app --db $db")
-  check "an alert on screen" wait_for 10 windows_are 1
+  check "an alert on screen" wait_for 10 alert_up
   check "in front" wait_for 5 app_in_front
   shot_screen 18c-cant-start
   drive session key $KEY_RETURN

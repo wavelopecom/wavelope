@@ -813,11 +813,15 @@ impl Words {
         Words::question("Discard this draft?", detail, "Discard", true)
     }
 
-    /// Whether to leave a contact's editor with what's changed not saved: `name`, who's edited, or
-    /// none for one not added yet.
-    pub fn discard_edits(name: Option<&str>) -> Self {
-        let detail = match name {
-            Some(name) => format!("What you changed about {name} isn't saved."),
+    /// Whether to leave a contact's editor with what's changed not saved: `contact`, who's edited,
+    /// or none for one not added yet.
+    pub fn discard_edits(contact: Option<&Contact>) -> Self {
+        let detail = match contact {
+            Some(contact) if contact.me => "What you changed on your card isn't saved.".to_string(),
+            Some(contact) => {
+                let name = contact.shown_name();
+                format!("What you changed about {name} isn't saved.")
+            }
             None => "The new contact isn't saved.".to_string(),
         };
         Words::question("Discard your changes?", detail, "Discard", true)

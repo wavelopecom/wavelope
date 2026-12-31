@@ -193,8 +193,7 @@ impl Root {
         }
         let id = editor.id();
         let contact = id.and_then(|id| cx.store().contact(id).ok().flatten());
-        let name = contact.as_ref().map(|contact| contact.shown_name());
-        let words = Words::discard_edits(name);
+        let words = Words::discard_edits(contact.as_ref());
         let what = match id {
             Some(id) => format!("discarding the changes to contact {id}"),
             None => "discarding a new contact".to_string(),
