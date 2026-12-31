@@ -53,7 +53,7 @@ use crate::navigation::{Drawer, Tab};
 use crate::sender_fade::SenderFade;
 use crate::settings_page::SettingsPage;
 use crate::store::{
-    ContactId, ContactStatus, EmailId, Mailbox, Role, SPAM_GRACE_SECONDS, SpamCount, Store,
+    ContactId, ContactStatus, EmailId, Mailbox, SPAM_GRACE_SECONDS, SpamCount, Store,
     StoreContext as _,
 };
 use crate::switch::Switch;
@@ -368,15 +368,12 @@ struct Returning {
 
 /// The message a reply (or a draft of one) answers, if it's there to show it under.
 fn answered(kind: ComposeKind, store: &Store) -> Option<EmailId> {
-    let original = match kind {
-        ComposeKind::Reply(id) => id,
-        ComposeKind::Draft(id) => store.email(id).ok().flatten()?.in_reply_to?,
-        ComposeKind::New | ComposeKind::Forward(_) => return None,
+    let answered = match kind {
+        ComposeKind::Reply(id) => store.shown_to_answer(id),
+        ComposeKind::Draft(id) => store.answered_by(id),
+        ComposeKind::New | ComposeKind::Forward(_) => Ok(None),
     };
-    match store.email(original) {
-        Ok(Some(email)) if email.role != Role::Draft => Some(original),
-        _ => None,
-    }
+    answered.log_err("read what a reply answers").flatten()
 }
 
 pub struct Root {
@@ -833,7 +830,7 @@ impl Root {
         self.open_menu = None;
         let count = marks::take(cx);
         // On a contact's page, `q`, `s` and `e` move them, not their mail.
-        if let Some(to) = contact_moves::drawer_of(action)
+        if let Some(to) = action.contacts_group()
             && let Some(ids) = self.contacts_to_move(count, cx)
         {
             return self.move_contacts(ids, to, window, cx);

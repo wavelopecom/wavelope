@@ -19,11 +19,6 @@ use crate::navigation::Drawer;
 use crate::store::{ContactId, ContactStatus, StoreContext as _};
 use crate::{LogErr, marks};
 
-/// `MailAction::contacts_group`, for `Root::act`.
-pub(super) fn drawer_of(action: MailAction) -> Option<ContactStatus> {
-    action.contacts_group()
-}
-
 impl Root {
     /// The contacts a key moves, if the page is about contacts: on the index, those marked, or a
     /// count's from the selected one down, or the selected one (`ContactList::targets`); on a
