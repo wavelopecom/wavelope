@@ -203,8 +203,8 @@ fn status(contact: &Contact, theme: &Theme) -> (&'static str, &'static str, &'st
     match contact.status() {
         ContactStatus::Known => (
             "icons/check-bold.svg",
-            "Known",
-            "Their pictures and links load.",
+            "Approved",
+            "Images in their mail load.",
             theme.success,
         ),
         ContactStatus::New => (
