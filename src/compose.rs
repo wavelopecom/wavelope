@@ -383,10 +383,12 @@ impl Field {
 
 /// A change to a field's pills, for ⌘Z in it, until something's typed there.
 enum PillEdit {
-    /// Put in at `index`, from what was typed (`typed`, given back as it's taken back).
+    /// `count` put in at `index` at once, from what was `typed`: given back, all of it, as
+    /// they're taken back.
     Added {
         field: Field,
         index: usize,
+        count: usize,
         typed: String,
     },
     /// Taken away from `index` (or out, to edit), with what was typed then.
@@ -1066,7 +1068,9 @@ impl ComposeView {
                 }
                 _ => done,
             };
-            self.add_pills(field, done, before.trim().to_string());
+            // Taken back, without the comma that finished the last: it'd be finished again.
+            let typed = text.trim().trim_end_matches([',', ';', ' ']);
+            self.add_pills(field, done, typed.to_string());
             self.field(field)
                 .update(cx, |input, cx| input.set_text(&rest, rest.len(), cx));
             self.pills_changed(field, window, cx);
@@ -1081,19 +1085,21 @@ impl ComposeView {
             return;
         };
         let editing = self.editing.take_if(|(editing, ..)| *editing == field);
-        let mut index = editing.map_or(usize::MAX, |(_, index, _)| index);
-        for (n, address) in addresses.into_iter().enumerate() {
-            debug_log(format_args!("added {} to {}", address.email, field.name()));
-            index = index.min(self.pills[slot].len());
-            self.pill_edits.push(PillEdit::Added {
-                field,
-                index,
-                // Taken back, the first gives back what was typed.
-                typed: if n == 0 { typed.clone() } else { String::new() },
-            });
-            self.pills[slot].insert(index, address);
-            index += 1;
+        if addresses.is_empty() {
+            return;
         }
+        for address in &addresses {
+            debug_log(format_args!("added {} to {}", address.email, field.name()));
+        }
+        let pills = &mut self.pills[slot];
+        let index = editing.map_or(pills.len(), |(_, index, _)| index.min(pills.len()));
+        self.pill_edits.push(PillEdit::Added {
+            field,
+            index,
+            count: addresses.len(),
+            typed,
+        });
+        pills.splice(index..index, addresses);
     }
 
     /// What's typed in a field of addresses, as the field's left (Tab, Return, another field),
@@ -1224,9 +1230,14 @@ impl ComposeView {
         };
         let pills = &mut self.pills[slot];
         let typed = match edit {
-            PillEdit::Added { index, typed, .. } => {
-                if index < pills.len() {
-                    let address = pills.remove(index);
+            PillEdit::Added {
+                index,
+                count,
+                typed,
+                ..
+            } => {
+                let end = (index + count).min(pills.len());
+                for address in pills.drain(index.min(end)..end) {
                     debug_log(format_args!(
                         "took back {} from {}",
                         address.email,
@@ -1335,12 +1346,9 @@ impl ComposeView {
     /// otherwise the field's own undo.
     fn pill_undo(&mut self, _: &PillUndo, window: &mut Window, cx: &mut Context<Self>) {
         let focused = self.focused_field(window, cx);
-        match self.pill_edits.pop() {
-            Some(edit) if Some(edit.field()) == focused => self.undo_pills(edit, window, cx),
-            edit => {
-                self.pill_edits.extend(edit);
-                cx.propagate();
-            }
+        match (self.pill_edits).pop_if(|edit| Some(edit.field()) == focused) {
+            Some(edit) => self.undo_pills(edit, window, cx),
+            None => cx.propagate(),
         }
     }
 

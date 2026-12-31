@@ -1,14 +1,16 @@
 //! Recipients as pills in To, Cc and Bcc (`pills.rs`): a comma finishes one (the contact
 //! suggested for what was typed, if there is one), Tab the last; an address no contact has is a
 //! gray pill, what isn't an address a red one; ⌫ from what's typed selects the last, ⌫ again
-//! takes it away, ⌘Z puts it back; ← and ⌦; a click on a pill's × takes it away; a long list
-//! wraps (in Bcc, shown by a click on its word). A reply to the lookalike's invoice, whose
-//! Reply-To is at Gmail, has its address in To, a pill as any other (the memo says where it asked
-//! for replies). A reply goes to everyone: the moodboard's has Sarah in Cc, its row showing, and
-//! her × narrows it. A double-click takes one out to edit, what was being typed going in as a pill
-//! (macOS counting the clicks is the VM's).
+//! takes it away, ⌘Z puts it back; ← and ⌦; a click on a pill's × takes it away; one ⌘Z takes
+//! back all that was pasted; a long list wraps (in Bcc, shown by a click on its word). A reply to
+//! the lookalike's invoice, whose Reply-To is at Gmail, has its address in To, a pill as any other
+//! (the memo says where it asked for replies). A reply goes to everyone: the moodboard's has Sarah
+//! in Cc, its row showing, and her × narrows it. A double-click takes one out to edit, what was
+//! being typed going in as a pill (macOS counting the clicks is the VM's).
 
 use std::time::Duration;
+
+use gpui::ClipboardItem;
 
 use super::{Checked, MAIL, Ui};
 
@@ -160,6 +162,28 @@ pub fn run(ui: &mut Ui) -> Checked {
         "both kept, each in its place",
         to.as_str(),
         "jozef@firma.sk, peter@horvath.sk",
+    )?;
+
+    ui.step("Several pasted: one ⌘Z takes them back as they were pasted, the last with them");
+    let pasted = "anna@example.com, boris@example.com, cyril@example.com";
+    (ui.cx).write_to_clipboard(ClipboardItem::new_string(pasted.into()));
+    ui.key("shift-tab");
+    ui.log_mark();
+    ui.key("cmd-v");
+    let two = ["anna", "boris"].map(|who| format!("added {who}@example.com to to"));
+    let added = two.iter().all(|line| ui.log_since(line));
+    ui.check("the first two are pills, the last still typed", added)?;
+    ui.log_mark();
+    ui.key("cmd-z");
+    let two = ["anna", "boris"].map(|who| format!("took back {who}@example.com from to"));
+    let back = two.iter().all(|line| ui.log_since(line));
+    ui.check("⌘Z takes both back", back)?;
+    ui.key("tab");
+    let to = draft_to(ui);
+    ui.equals(
+        "Tab puts all three in: none was lost",
+        to.as_str(),
+        "jozef@firma.sk, peter@horvath.sk, anna@example.com, boris@example.com, cyril@example.com",
     )?;
 
     ui.step("A long list wraps onto the lines it needs, in Bcc, shown by a click on its word");
