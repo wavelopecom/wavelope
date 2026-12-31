@@ -1558,7 +1558,9 @@ fn put_one_back(store: &Store, revert: &Revert, back: &mut Vec<Revert>) -> Resul
 }
 
 /// Puts messages `emails`, held out of the thread `into` as it was at `was`, back in it
-/// (`Revert::Rejoin`), noting in `back` what puts that back in turn.
+/// (`Revert::Rejoin`), noting in `back` what puts that back in turn. Not in one that went to the
+/// Trash or to Blocked since (another Mac's doing), which would take them along: they're filed
+/// where it was, on the thread they're on.
 fn rejoin(
     store: &Store,
     emails: &[EmailId],
@@ -1578,6 +1580,12 @@ fn rejoin(
         return Ok(());
     }
     let state = store.thread_state(held)?.context("the thread is gone")?;
+    if matches!(now.mailbox, Some(Mailbox::Trash | Mailbox::Blocked)) && now.mailbox != was.mailbox
+    {
+        store.set_thread_state(held, was)?;
+        back.push(Revert::from((held, state)));
+        return Ok(());
+    }
     // Left with only mine since, it's in no drawer: theirs take it back where it was.
     if now.mailbox.is_none() {
         store.set_thread_state(into, was)?;
@@ -3289,6 +3297,47 @@ mod tests {
             }
             undone_as(&mut actions, &store, &format!("{action:?}"), back);
         }
+    }
+
+    #[test]
+    fn mail_held_out_isnt_put_back_in_a_thread_thats_in_the_trash_or_blocked_since() {
+        let (jana, ivan) = (("Jana", "jana@example.com"), ("Ivan", "ivan@example.com"));
+        for action in [MailAction::Spam, MailAction::Block] {
+            for since in [Mailbox::Trash, Mailbox::Blocked] {
+                let store = store();
+                let mut actions = Actions::default();
+                let theirs = come_in(&store, jana, "Hello", 0);
+                let thread = store.thread_of(theirs).unwrap().unwrap();
+                let his = answer(&store, thread, ivan, 1);
+                apply(&store, MailAction::Archive, his).unwrap().unwrap();
+                actions.perform(&store, action, his).unwrap().unwrap();
+                // Another Mac's doing: nothing to undo here.
+                let other = match since {
+                    Mailbox::Trash => MailAction::Delete,
+                    _ => MailAction::Block,
+                };
+                apply(&store, other, theirs).unwrap().unwrap();
+                let what = format!("{action:?}, the thread in {since:?}");
+                undone_as(&mut actions, &store, &what, |store| {
+                    assert_ne!(store.thread_of(his).unwrap(), Some(thread), "{what}");
+                    let state = thread_state(store, his);
+                    assert_eq!(state, ThreadState::at(Mailbox::Archive), "{what}");
+                    assert_eq!(place(store, theirs), since);
+                });
+            }
+        }
+        // In the Trash already as it was held out of it, it goes back there.
+        let store = store();
+        let mut actions = Actions::default();
+        let theirs = come_in(&store, jana, "Hello", 0);
+        let his = answer(&store, store.thread_of(theirs).unwrap().unwrap(), ivan, 1);
+        apply(&store, MailAction::Delete, his).unwrap().unwrap();
+        let start = store.filed();
+        actions
+            .perform(&store, MailAction::Spam, his)
+            .unwrap()
+            .unwrap();
+        back_and_forth(&mut actions, &store, "spam in the Trash", &start);
     }
 
     #[test]
