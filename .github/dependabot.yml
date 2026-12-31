@@ -7,3 +7,16 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  # Both crates (Cargo.toml's workspace). Among them are the ones that read what strangers send:
+  # HTML, images, mail.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      crates:
+        patterns: ["*"]
+    # From Zed's repository, at a commit chosen by hand.
+    ignore:
+      - dependency-name: gpui
+      - dependency-name: gpui_platform
