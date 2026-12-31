@@ -765,12 +765,10 @@ impl EmailView {
                 |this, reply, event: &ComposeEvent, window, cx| {
                     let height = reply.read(cx).sheet_height();
                     this.reply = None;
-                    if !matches!(event, ComposeEvent::Sent { .. }) {
-                        this.reply_room = 0.;
-                    }
                     if reply.read(cx).has_focus(window, cx) {
                         window.focus(&this.focus_handle, cx);
                     }
+                    let mut glides = false;
                     if let ComposeEvent::Sent { id } = event
                         && this.reload(cx)
                         && let Some(index) = this.position(*id)
@@ -778,7 +776,11 @@ impl EmailView {
                         this.select(index, false, cx);
                         if let Some(height) = height {
                             this.keep_room_of_reply(*id, height);
+                            glides = true;
                         }
+                    }
+                    if !glides {
+                        this.reply_room = 0.;
                     }
                     cx.notify();
                 },
