@@ -75,14 +75,15 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
-### 2026-12-31 — A forward's message in its box while it's written (`styled-forwards`)
+### 2026-12-31 — A forward's message in its box while it's written (`styled-forwards`, merged)
 
 - [x] The message forwarded is under the signature in the box it has once it's sent and read, with its memo, a box under it for each one forwarded in it, and can't be edited (a5d0cd3). The mockup: [references/forward-writing.html](references/forward-writing.html).
 - Decided by the operator: it can't be taken off, and the files' place was left to me. They're in the last forward's box, mine with the original's, as when it's read.
 - Its images are drawn where the original's load now, and are chips elsewhere. They follow its sender being approved or blocked, or it moving to Spam, as it's written. A photo removed from the files goes from the message forwarded too.
 - Its text never takes the keyboard. Taking it and giving it back after a click left it there after a right-click on a link, and typing went nowhere.
 - A draft whose forwarded header was edited in an older version, so it no longer reads as a forward, keeps it all as text to edit. What's sent and how a draft is kept are as before.
-- [x] Checks: 704 Rust tests; 2,988 off screen; VM core, `agents` and `attach` 313, 0 failed. Not run: VM full, which is for before merging.
+- [x] Checks: 704 Rust tests; 2,988 off screen; VM full 669, 0 failed.
+- Merged. Not released yet: the operator confirms it.
 
 ### 2026-12-31 — The sync connects again as the Mac wakes, and every 30 seconds offline
 
