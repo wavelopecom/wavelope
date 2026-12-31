@@ -51,6 +51,8 @@ url="http://127.0.0.1:$port"
 users=(me e2e test friend)
 admin_service=wavelope-stalwart
 key_service="Wavelope: $url"
+# What the administrator's requests use: Stalwart's own objects.
+sys='"using":["urn:ietf:params:jmap:core","urn:stalwart:jmap"]'
 
 usage() { sed -n '7,23p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 say() { echo "stalwart: $*" >&2; }
@@ -60,6 +62,14 @@ keychain_get() { security find-generic-password -s "$1" -a "$2" -w 2>/dev/null; 
 # -U replaces one that's there; -A lets any app read it (see above).
 keychain_set() { security add-generic-password -U -A -s "$1" -a "$2" -w "$3"; }
 keychain_delete() { security delete-generic-password -s "$1" -a "$2" >/dev/null 2>&1 || true; }
+
+# The administrator's credentials (USER:PASSWORD).
+administrator() {
+  local secret
+  secret=$(keychain_get "$admin_service" admin@example.com) ||
+    die "no administrator in the Keychain: script/stalwart reset"
+  echo "admin@example.com:$secret"
+}
 
 healthy() { curl -fs -m 2 "$url/healthz/live" >/dev/null 2>&1; }
 wait_healthy() {
@@ -157,12 +167,9 @@ check_sealed() {
   if awk 'NR > 1 && $2 == "00000000" && $8 == "00000000"' <<<"$routes" | grep -q .; then
     die "not sealed: the server has a default route"
   fi
-  local secret admin account sys response
-  secret=$(keychain_get "$admin_service" admin@example.com) ||
-    die "no administrator in the Keychain: script/stalwart reset"
-  admin="admin@example.com:$secret"
+  local admin account response
+  admin=$(administrator)
   account=$(account_of "$admin")
-  sys='"using":["urn:ietf:params:jmap:core","urn:stalwart:jmap"]'
   response=$(jmap_basic "$admin" '{'"$sys"',"methodCalls":[
     ["x:MtaOutboundStrategy/get",{"accountId":"'"$account"'","ids":["singleton"]},"0"],
     ["x:MtaRoute/get",{"accountId":"'"$account"'"},"1"]]}')
@@ -205,12 +212,9 @@ bootstrap() {
 # its limits raised, and the accounts, each with a key in the Keychain (a new password for
 # one without).
 configure() {
-  local secret admin account domain response
-  secret=$(keychain_get "$admin_service" admin@example.com) ||
-    die "no administrator in the Keychain: script/stalwart reset"
-  admin="admin@example.com:$secret"
+  local admin account domain response
+  admin=$(administrator)
   account=$(account_of "$admin")
-  local sys='"using":["urn:ietf:params:jmap:core","urn:stalwart:jmap"]'
   domain=$(jmap_basic "$admin" '{'"$sys"',"methodCalls":[["x:Domain/query",
     {"accountId":"'"$account"'"},"0"]]}' | jq -r '.methodResponses[0][1].ids[0]')
   # Mail to anywhere but example.com goes to a relay that isn't there: it never leaves.
@@ -408,12 +412,9 @@ seed() {
 
 # Every message in the queue, waiting to go nowhere (or to an account here, for a moment): gone.
 drop_queue() {
-  local secret admin account sys ids response count=0
-  secret=$(keychain_get "$admin_service" admin@example.com) ||
-    die "no administrator in the Keychain: script/stalwart reset"
-  admin="admin@example.com:$secret"
+  local admin account ids response count=0
+  admin=$(administrator)
   account=$(account_of "$admin")
-  sys='"using":["urn:ietf:params:jmap:core","urn:stalwart:jmap"]'
   while :; do
     ids=$(jmap_basic "$admin" '{'"$sys"',"methodCalls":[["x:QueuedMessage/query",
       {"accountId":"'"$account"'","limit":200},"0"]]}' | jq -c '.methodResponses[0][1].ids')
