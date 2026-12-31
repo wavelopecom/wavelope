@@ -162,7 +162,8 @@ impl EntityInputHandler for TextField {
     ) -> Option<usize> {
         let layout = self.layout.as_ref()?;
         let offset = layout.offset_for_position(point - layout.text_origin);
-        Some(self.offset_to_utf16(offset))
+        // In the text as it is now, which macOS can ask about before it's drawn.
+        Some(self.offset_to_utf16(self.within_text(offset)))
     }
 }
 
