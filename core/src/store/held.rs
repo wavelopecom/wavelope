@@ -127,12 +127,9 @@ impl Store {
     }
 
     /// A reply, or letting one of several blocked senders in, can take a conversation out of
-    /// Blocked. Keep the others out of it. A deleted message keeps its original expiry.
-    pub(super) fn separate_blocked(
-        &self,
-        thread: ThreadId,
-        state: ThreadState,
-    ) -> Result<Vec<Refiled>> {
+    /// Blocked or the Trash. Keep the others out of it. A deleted message keeps its original
+    /// expiry.
+    pub fn separate_blocked(&self, thread: ThreadId, state: ThreadState) -> Result<Vec<Refiled>> {
         let mut separated = Vec::new();
         while let Some(sender) = self.blocked_sender_in(thread)? {
             let ids = self.senders_emails_in(thread, sender.contact_id)?;

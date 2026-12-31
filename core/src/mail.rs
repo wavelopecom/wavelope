@@ -930,31 +930,70 @@ fn sender_of(store: &Store, email: &Email) -> Result<Option<Sender>> {
 /// The thread to the inbox (`file_thread`); a newsletter in News's drawers (or in the Trash from
 /// one) to the latest news. From the Trash, a thread with no mail that came in (mine, a draft)
 /// goes back where it was instead: in no drawer, Sent or Drafts. Held out of a thread, back in it
-/// (`Store::put_back`), unless that's in the Trash. A blocked sender's, they're let in (`let_in`).
+/// (`Store::put_back`), unless that's in the Trash. A blocked sender's, they're let in (`let_in`);
+/// someone else's in the Trash with it, theirs stays there.
 fn sort_through(store: &Store, email: &Email) -> Result<Option<Done>> {
-    if let Some(sender) = store.blocked_sender_in(email.thread_id)? {
-        return let_in(store, email, &sender);
-    }
-    if let Some(back) = put_back_in_thread(store, email, "Put back in its thread")? {
-        return Ok(Some(back));
-    }
-    if email.thread_mailbox == Some(Mailbox::Trash) {
-        let thread = store.thread(email.id)?;
-        if thread.iter().all(|other| other.is_outgoing()) {
-            let back = ThreadState {
-                mailbox: email.trashed_from,
-                ..ThreadState::default()
-            };
-            // Where its envelope flies: the drawer it was in, or its list (Sent, Drafts).
-            let to = back.mailbox.unwrap_or(email.role.mailbox_in(None));
-            let label = format!("Put back in {}", to.name());
-            return move_thread(store, email, back, Some(to), label);
+    let mut left = Vec::new();
+    if let Some(blocked) = store.blocked_sender_in(email.thread_id)? {
+        if let Some(sender) = whom_to_let_in(store, email, blocked)? {
+            return let_in(store, email, &sender);
         }
+        leave_blocked_in_trash(store, email, &mut left)?;
     }
-    if files_as_news(email) {
-        return file_thread(store, email, Mailbox::News, "Moved to Latest news");
+    let only_mine = || -> Result<bool> {
+        let thread = store.thread(email.id)?;
+        Ok(thread.iter().all(|other| other.is_outgoing()))
+    };
+    let done = if let Some(back) = put_back_in_thread(store, email, "Put back in its thread")? {
+        Some(back)
+    } else if email.thread_mailbox == Some(Mailbox::Trash) && only_mine()? {
+        let back = ThreadState {
+            // Theirs left there, mine alone is in no drawer.
+            mailbox: email.trashed_from.filter(|_| left.is_empty()),
+            ..ThreadState::default()
+        };
+        // Where its envelope flies: the drawer it was in, or its list (Sent, Drafts).
+        let to = back.mailbox.unwrap_or(email.role.mailbox_in(None));
+        let label = format!("Put back in {}", to.name());
+        move_thread(store, email, back, Some(to), label)?
+    } else if files_as_news(email) {
+        file_thread(store, email, Mailbox::News, "Moved to Latest news")?
+    } else {
+        file_thread(store, email, Mailbox::Inbox, "Moved to Sort through")?
+    };
+    Ok(done.map(|mut done| {
+        done.revert.splice(0..0, left);
+        done
+    }))
+}
+
+/// Whom `s` on `email` lets in, `blocked` being a blocked sender with mail in its thread: its own
+/// sender, if they're blocked, or on anything else, `blocked` if the thread's theirs, or in
+/// Blocked. `None`: `email` is someone else's, or mine among others'.
+fn whom_to_let_in(store: &Store, email: &Email, blocked: Sender) -> Result<Option<Sender>> {
+    if let Some(own) = sender_of(store, email)?.filter(|own| own.blocked) {
+        return Ok(Some(own));
     }
-    file_thread(store, email, Mailbox::Inbox, "Moved to Sort through")
+    let theirs = email.thread_mailbox == Some(Mailbox::Blocked)
+        || store.is_senders_thread(email.thread_id, blocked.contact_id)?;
+    Ok(theirs.then_some(blocked))
+}
+
+/// As the thread of `email` is taken out of the Trash, what's in it of anyone blocked is held out
+/// of it and stays there, its days as they were (`Store::separate_blocked`), noting in `revert`
+/// what puts it back.
+fn leave_blocked_in_trash(store: &Store, email: &Email, revert: &mut Vec<Revert>) -> Result<()> {
+    let state = store.thread_state(email.thread_id)?;
+    let Some(state) = state.filter(|state| state.mailbox == Some(Mailbox::Trash)) else {
+        return Ok(());
+    };
+    for refiled in store.separate_blocked(email.thread_id, state)? {
+        if let Refiled::HeldOut(out) = &refiled {
+            log_held_out(out, Mailbox::Trash);
+        }
+        undo_refiled(refiled, revert);
+    }
+    Ok(())
 }
 
 /// `email`, held out of a thread, back in it with what's held out with it (`Store::put_back`).
@@ -989,7 +1028,7 @@ fn put_back_in_thread(
 /// `s` on a blocked sender's mail: they're let in again, a new sender (not approved, as before
 /// they were blocked), all of their mail going back where it goes (`Store::set_sender_blocked`),
 /// and the thread to the inbox: the one it was held out of, back in it, or its own, if it can't
-/// be put back.
+/// be put back. Anyone else blocked stays so.
 fn let_in(store: &Store, email: &Email, sender: &Sender) -> Result<Option<Done>> {
     let address = &sender.address;
     let mut revert = vec![sender_revert(sender)];
@@ -1002,6 +1041,7 @@ fn let_in(store: &Store, email: &Email, sender: &Sender) -> Result<Option<Done>>
         revert.extend(back.revert);
         email = now()?;
     }
+    leave_blocked_in_trash(store, &email, &mut revert)?;
     if let Some(filed) = file_thread(store, &email, Mailbox::Inbox, "")? {
         revert.extend(filed.revert);
     }
@@ -3082,6 +3122,7 @@ mod tests {
 
     const JANA: (&str, &str) = ("Jana", "jana@example.com");
     const IVAN: (&str, &str) = ("Ivan", "ivan@example.com");
+    const EVA: (&str, &str) = ("Eva", "eva@example.com");
 
     #[test]
     fn s_on_a_blocked_sender_s_mail_takes_it_to_sort_through_wherever_its_thread_is() {
@@ -3122,6 +3163,67 @@ mod tests {
                 back_and_forth(&mut actions, &store, &what, &start);
             }
         }
+    }
+
+    #[test]
+    fn s_in_the_trash_lets_in_only_whoever_the_message_is_from() {
+        let store = store();
+        let mut actions = Actions::default();
+        let all = conversation(&store, &[JANA, IVAN, EVA]);
+        let (hers, his, evas) = (all[0], all[1], all[2]);
+        let thread = store.thread_of(hers).unwrap().unwrap();
+        let mine = store
+            .insert_incoming(&Incoming {
+                mailbox: Mailbox::Sent,
+                thread: Some(thread),
+                ..incoming(("Me", "me@example.com"), "Re: Hello", 3)
+            })
+            .unwrap();
+        let elsewhere = come_in(&store, IVAN, "Something else", 0);
+        apply(&store, MailAction::Delete, hers).unwrap().unwrap();
+        let trashed = thread_state(&store, hers);
+        block_sender_of(&store, his);
+        assert_eq!(place(&store, elsewhere), Mailbox::Blocked);
+        let blocked = |id| store.sender_of(id).unwrap().unwrap().blocked;
+        let start = store.filed();
+        // On hers, or on mine: his stays in the Trash, its days as they were, and he's blocked.
+        for id in [hers, mine] {
+            let done = actions.perform(&store, MailAction::SortThrough, id);
+            assert_eq!(done.unwrap().unwrap().to, Some(Mailbox::Inbox));
+            for id in [hers, evas, mine] {
+                assert_eq!(store.thread_of(id).unwrap(), Some(thread));
+            }
+            assert_eq!(thread_state(&store, hers), ThreadState::at(Mailbox::Inbox));
+            assert_ne!(store.thread_of(his).unwrap(), Some(thread));
+            assert_eq!(thread_state(&store, his), trashed);
+            assert!(blocked(his));
+            assert_eq!(place(&store, elsewhere), Mailbox::Blocked);
+            back_and_forth(&mut actions, &store, "s in the Trash", &start);
+        }
+        // Two of them blocked, on his: he's let in, and hers stays.
+        block_sender_of(&store, hers);
+        let start = store.filed();
+        actions
+            .perform(&store, MailAction::SortThrough, his)
+            .unwrap()
+            .unwrap();
+        assert!(!blocked(his) && blocked(hers));
+        assert_eq!(place(&store, elsewhere), Mailbox::Inbox);
+        assert_eq!(store.thread_of(his).unwrap(), Some(thread));
+        assert_eq!(thread_state(&store, his), ThreadState::at(Mailbox::Inbox));
+        assert_eq!(thread_state(&store, hers), trashed);
+        back_and_forth(&mut actions, &store, "s on one of two", &start);
+        // All of them blocked, on mine: mine alone comes out, in no drawer.
+        block_sender_of(&store, evas);
+        let start = store.filed();
+        let done = actions.perform(&store, MailAction::SortThrough, mine);
+        assert_eq!(done.unwrap().unwrap().to, Some(Mailbox::Sent));
+        assert_eq!(thread_state(&store, mine), ThreadState::default());
+        for id in [hers, his, evas] {
+            assert!(blocked(id));
+            assert_eq!(thread_state(&store, id), trashed);
+        }
+        back_and_forth(&mut actions, &store, "s on mine", &start);
     }
 
     #[test]
