@@ -216,12 +216,9 @@ pub fn checksum(data: &[u8], big_endian: bool, (mut s0, mut s1): (u32, u32)) -> 
             u32::from_le_bytes(bytes)
         }
     };
-    for pair in data.as_chunks::<8>().0 {
-        let (first, second) = pair.split_at(4);
-        let first: [u8; 4] = first.try_into().unwrap_or_default();
-        let second: [u8; 4] = second.try_into().unwrap_or_default();
-        s0 = s0.wrapping_add(word(first)).wrapping_add(s1);
-        s1 = s1.wrapping_add(word(second)).wrapping_add(s0);
+    for [first, second] in data.as_chunks().0.as_chunks().0 {
+        s0 = s0.wrapping_add(word(*first)).wrapping_add(s1);
+        s1 = s1.wrapping_add(word(*second)).wrapping_add(s0);
     }
     (s0, s1)
 }
