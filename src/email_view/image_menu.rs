@@ -1,11 +1,11 @@
 //! What the menu of an image drawn in a message's text does (a right-click on it, the field's
-//! `ImageChoice`): Open Image in Browser, its URL there, or its file (an inline image's
-//! attachment, or the HTML's `data:` URL written to one); Use as Contact's Picture, the editor
-//! over the page of whoever sent the message (mine: my card), the image under its picture's
-//! circle; Save to Downloads, a copy there under its own name (one not taken), the Downloads
-//! stack in the Dock bouncing for it, as a browser's download does; on a square image, Ignore
-//! Images This Size and Smaller, every message leaving out square images as big as it or smaller
-//! from then on (`images::set_small_squares`), Settings' Reading saying so.
+//! `ImageChoice`): Open Image in Browser, its URL there, or a file of it (an inline image's
+//! attachment, or the HTML's `data:` URL) a browser can't run anything of (`images::inert`); Use
+//! as Contact's Picture, the editor over the page of whoever sent the message (mine: my card), the
+//! image under its picture's circle; Save to Downloads, a copy there under its own name (one not
+//! taken), the Downloads stack in the Dock bouncing for it, as a browser's download does; on a
+//! square image, Ignore Images This Size and Smaller, every message leaving out square images as
+//! big as it or smaller from then on (`images::set_small_squares`), Settings' Reading saying so.
 //!
 //! Only an image that's drawn has a menu, so only one whose message's images load
 //! (`Store::remote_content`), which is asked again here before anything is done: a sender
@@ -16,7 +16,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, anyhow};
 use gpui::{App, AppContext as _, EntityId, SharedString, Task};
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSDistributedNotificationCenter, NSString, NSURL};
@@ -97,8 +97,7 @@ pub fn chosen(email_id: EmailId, field: EntityId, notice: &Notice, chosen: Chose
     }
 }
 
-/// Opens it in the default browser: from the web, its URL; else its file, as it is (an inline
-/// image's attachment) or written to a private folder of its own (a `data:` URL's).
+/// Opens it in the default browser: from the web, its URL; else a file written for it.
 fn open_in_browser(
     email_id: EmailId,
     field: EntityId,
@@ -116,12 +115,10 @@ fn open_in_browser(
     cx.spawn(async move |cx| {
         let opened = match &request {
             ImageRequest::Web(url) => crate::opening::url(url),
-            ImageRequest::File(path) => cx.update(|cx| open_file_in_browser(path, cx)).await,
-            ImageRequest::Data(_) => {
-                let written = cx.background_executor().spawn({
-                    let request = request.clone();
-                    async move { written(&request) }
-                });
+            ImageRequest::File(_) | ImageRequest::Data(_) => {
+                let written = cx
+                    .background_executor()
+                    .spawn(async move { written(&request) });
                 match written.await {
                     Ok(file) => cx.update(|cx| open_file_in_browser(&file, cx)).await,
                     Err(error) => Err(error),
@@ -137,26 +134,24 @@ fn open_in_browser(
     .detach();
 }
 
-/// A `data:` URL's image, written to a file in a new private folder, under the name it'd be
-/// saved under.
+/// The image, written to a file in a new private folder as nothing but one (`images::inert`):
+/// what it came as may be a page under an image's name, or an SVG with scripts.
 fn written(request: &ImageRequest) -> Result<PathBuf> {
-    let bytes = images::bytes(request)?;
+    let (bytes, extension) = images::inert(images::bytes(request)?)?;
     let dir = tempfile::Builder::new()
         .prefix("wavelope-image-")
         .tempdir()
         .context("making a folder for the image")?
         .keep();
-    attachments::save_bytes(&bytes, &dir, &images::file_name(request, &bytes))
+    attachments::save_bytes(&bytes, &dir, &format!("image.{extension}"))
 }
 
-/// Opens `file` in the default browser (the app that opens `https:` URLs); without one, in its
-/// own app.
+/// Opens `file` in the default browser (the app that opens `https:` URLs).
 fn open_file_in_browser(file: &Path, cx: &App) -> Task<Result<()>> {
-    let browser = default_browser();
-    if browser.is_none() {
-        log::warn!("no default browser: the image opens in its own app");
+    match default_browser() {
+        Some(browser) => crate::opening::file(file, Some(&browser), cx),
+        None => Task::ready(Err(anyhow!("there's no default browser"))),
     }
-    crate::opening::file(file, browser.as_deref(), cx)
 }
 
 /// Where the app that opens web pages is.

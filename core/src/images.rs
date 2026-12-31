@@ -21,7 +21,9 @@ use std::time::Duration;
 
 use image::error::{LimitError, LimitErrorKind};
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageError, ImageReader, ImageResult, RgbaImage};
+use image::{
+    DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, ImageResult, RgbaImage,
+};
 
 use crate::store::Store;
 use crate::{LogErr as _, debug_log, rich};
@@ -406,6 +408,25 @@ fn decode(bytes: &[u8], widest: u32) -> anyhow::Result<Picture> {
     Ok(Picture { pixels, natural })
 }
 
+/// How wide an SVG is drawn to be opened in the browser, at most.
+const WIDEST_OPENED: u32 = 4096;
+
+/// The image in `bytes` as a file a browser can't run anything of, and its extension: as it
+/// came, by what it starts with, whatever its name was; an SVG drawn, as a PNG, as a browser
+/// runs its scripts.
+pub fn inert(bytes: Vec<u8>) -> anyhow::Result<(Vec<u8>, &'static str)> {
+    match format_of(&bytes) {
+        None => anyhow::bail!("it isn't an image"),
+        Some(Format::Svg) => {
+            let drawn = decode(&bytes, WIDEST_OPENED)?;
+            let mut png = Cursor::new(Vec::new());
+            drawn.pixels.write_to(&mut png, ImageFormat::Png)?;
+            Ok((png.into_inner(), "png"))
+        }
+        Some(format) => Ok((bytes, extension(format))),
+    }
+}
+
 /// An SVG drawn no wider than `widest`, and its own size (`svg.rs`: within bounds, and nothing
 /// from outside it).
 fn render_svg(bytes: &[u8], widest: u32) -> anyhow::Result<(RgbaImage, (u32, u32))> {
@@ -625,6 +646,30 @@ mod tests {
         assert_eq!((pixels.dimensions(), natural), ((1584, 50), (3168, 100)));
         assert_eq!(pixels.get_pixel(780, 25).0, [255, 0, 0, 255]);
         assert_eq!(pixels.get_pixel(800, 25).0[3], 0);
+    }
+
+    #[test]
+    fn what_a_browser_opens_can_run_nothing() {
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='2' height='1'>\
+                   <script>fetch('https://example.com')</script>\
+                   <rect width='2' height='1' fill='red' onclick='x()'/></svg>";
+        let (png, extension) = inert(svg.into()).unwrap();
+        assert_eq!(
+            (format_of(&png), extension),
+            (Some(Format::Png), "png"),
+            "drawn"
+        );
+        let drawn = decode(&png, WIDEST).unwrap();
+        assert_eq!(drawn.natural, (2, 1));
+        assert_eq!(drawn.pixels.get_pixel(1, 0).0, [255, 0, 0, 255]);
+
+        // A page with an SVG in it, as `x.html` may be drawn, is no SVG on its own.
+        assert!(inert(b"<html><script>x()</script><svg></svg></html>".to_vec()).is_err());
+        assert!(inert(b"<html></html>".to_vec()).is_err());
+
+        // Anything else stays as it came.
+        let photo = jpeg(4, 2, None);
+        assert_eq!(inert(photo.clone()).unwrap(), (photo, "jpg"));
     }
 
     #[test]

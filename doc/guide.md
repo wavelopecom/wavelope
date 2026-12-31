@@ -69,7 +69,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 - A click on a link opens it in the browser. Only `http`, `https` and `mailto` links open.
 - The mouse resting on a link for 0.3 seconds shows the URL it opens. A right-click offers Copy URL.
 - Editing a contact from their card or from an image goes back, saved or not, to the page it was started from, scrolled where it was.
-- A right-click on a drawn image offers Open Image in Browser, Use as Contact's Picture, Save to Downloads and, for a square one up to 128 pixels, Ignore Images This Size and Smaller. That last one only ever raises the setting.
+- A right-click on a drawn image offers Open Image in Browser, Use as Contact's Picture, Save to Downloads and, for a square one up to 128 pixels, Ignore Images This Size and Smaller. That last one only ever raises the setting. The browser gets an image from the web by its URL, and any other as a plain image file: an SVG as a PNG, as a browser would run its scripts.
 
 ### Attachments
 
