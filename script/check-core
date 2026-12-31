@@ -5,8 +5,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-frameworks=$(cargo tree -p wavelope-core -e normal,build --target all --prefix none |
-  awk '{ print $1 }' | sort -u | grep -E '^(gpui|rune|zed)([-_]|$)|^(winit|objc2-ui-kit)$' || true)
+# On its own: if it fails, so does this.
+tree=$(cargo tree -p wavelope-core -e normal,build --target all --prefix none)
+frameworks=$(awk '{ print $1 }' <<<"$tree" | sort -u |
+  grep -E '^(gpui|rune|zed)([-_]|$)|^(winit|objc2-ui-kit)$' || true)
 if [[ -n "$frameworks" ]]; then
   echo "the core depends on a UI framework:" $frameworks >&2
   exit 1
