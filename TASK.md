@@ -458,14 +458,6 @@ TODO
 
 In a new branch, implement top menu dot notifications: Yellow (sort through based color) dot on next to Inbox (right side) if there is any unread email in Sort through. Red dot if there is any in Get back to. There can be multiple dots next to a top menu item. News item - this behaves differently. A blue dot if there is any new email I haven't read from the last time I opened that section for at least 3 seconds. Change the "Latest news" underline to blue.
 
-## Deliberate Power through mode
-
-Currently when taking an action on a thread, like archiving, it takes you to the next message. Sometimes, like when viewing News, I don't want this behavior. I just wanted to view and sort one thread, then get back to the list. This can be achieved by actually triggering this mode action->next (calling it "Power through") using "p". When I'm on a list, "p" triggers this mode, starting from the message on top of the list, going in the direction of older messages. "P" starts the same in the reverse order - start with the oldest message in the list and continue with newer. Bottom left corner should include an indicator "Power through" and an arrow pointing either down or up, depending on which direction we're going.
-
-Without this mode on, taking an action on a thread takes us back to the index/list.
-
-This mode can be turned on when on individual thread too, but it doesn't jump to the first/last message in the list, it simply "resumes" from this thread we're looking at.
-
 ## Regex contact email addresses
 
 I'd like a way for changing senders like no-reply-*@anthropic.com to land under the same contact. Since "*" is an allowed character in the email address, it can't be as simple as adding another address into the contact like this.

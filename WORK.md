@@ -81,7 +81,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### 2026-12-31 — Power through a list (`power-through`)
 
-- [x] `p` and `P` go through a list thread by thread (TASK.md, Deliberate Power through mode). Without it, sorting an open thread goes back to the list now, with the row that took its place selected.
+- [x] `p` and `P` go through a list thread by thread. Without it, sorting an open thread goes back to the list now, with the row that took its place selected.
 - Decided by the operator: of the seven ways in [references/power-through.html](references/power-through.html), the second, on the open drawer. It's gold, as recommended there, and has no "more" beside it: the drawer has its count.
 - Decided while building, for the operator to say otherwise:
   - The same key ends it and stays on the thread, the other turns it round, and Escape ends it on the list. So does going to another list or page.
