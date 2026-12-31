@@ -313,15 +313,14 @@ impl Mail {
     }
 
     /// Merges contacts `ids` into the first, keeping what's in `picks`, after asking
-    /// (`confirm.rs`, `core::merge_contacts`). Its id.
+    /// (`confirm.rs`, `Actions::merge_contacts`). Its id.
     pub fn merge_contacts(
         &mut self,
         ids: &[ContactId],
         picks: &[MergePick],
         cx: &mut Context<Self>,
     ) -> Result<ContactId> {
-        let into = core::merge_contacts(cx.store(), ids, picks)?;
-        self.actions.forget_redo();
+        let into = self.actions.merge_contacts(cx.store(), ids, picks)?;
         for &id in ids {
             crate::avatars::forget(id, cx);
         }

@@ -538,6 +538,44 @@ impl Actions {
         Ok(kept)
     }
 
+    /// Merges contacts `ids` into the first, keeping what's in `picks` from the contact picked
+    /// (`Store::merge_contacts_keeping`), once that's been asked. Not an action to undo: an
+    /// address taken off again in the editor is a contact of its own. What approved, blocked or
+    /// moved any of them before isn't to undo any more either: it would go for the mail of only
+    /// one of them, and all of them as contacts. Its id.
+    pub fn merge_contacts(
+        &mut self,
+        store: &Store,
+        ids: &[ContactId],
+        picks: &[MergePick],
+    ) -> Result<ContactId> {
+        let into = store.merge_contacts_keeping(ids, picks)?;
+        let merged: Vec<String> = (ids.iter())
+            .filter(|&&id| id != into)
+            .map(ToString::to_string)
+            .collect();
+        log::info!("merged contacts {} into {into}", merged.join(", "));
+        for (field, from) in picks {
+            log::info!("kept the {} of contact {from}", field.code());
+        }
+        let theirs = |revert: &Revert| match revert {
+            Revert::Sender { contact, .. } => ids.contains(contact),
+            _ => false,
+        };
+        self.undo_stack.retain_mut(|undo| match undo {
+            Undo::Mail(group) => {
+                group.retain(|done| !done.revert.iter().any(theirs));
+                !group.is_empty()
+            }
+            Undo::Contacts(moves) => {
+                moves.retain(|moved| !moved.revert.iter().any(theirs));
+                !moves.is_empty()
+            }
+        });
+        self.forget_redo();
+        Ok(into)
+    }
+
     /// Deletes threads in the Trash for good (`Store::destroy_trash`), and what was done to them
     /// for ⌘Z with them: there's nothing to put back.
     fn destroy_trash(&mut self, store: &Store, purge: Purge) -> Result<usize> {
@@ -601,22 +639,6 @@ pub fn save_contact(store: &Store, edit: &ContactEdit) -> Result<ContactId> {
         None => log::info!("added contact {id}"),
     }
     Ok(id)
-}
-
-/// Merges contacts `ids` into the first, keeping what's in `picks` from the contact picked
-/// (`Store::merge_contacts_keeping`), once that's been asked. Not an action to undo: an address
-/// taken off again in the editor is a contact of its own. Its id.
-pub fn merge_contacts(store: &Store, ids: &[ContactId], picks: &[MergePick]) -> Result<ContactId> {
-    let into = store.merge_contacts_keeping(ids, picks)?;
-    let merged: Vec<String> = (ids.iter())
-        .filter(|&&id| id != into)
-        .map(ToString::to_string)
-        .collect();
-    log::info!("merged contacts {} into {into}", merged.join(", "));
-    for (field, from) in picks {
-        log::info!("kept the {} of contact {from}", field.code());
-    }
-    Ok(into)
 }
 
 /// What an action asks before it's done: whether a sender's mail goes to News from now on (or
@@ -3880,6 +3902,53 @@ mod tests {
         assert!(actions.can_redo());
         actions.empty_trash(&store).unwrap();
         assert!(!actions.can_redo());
+    }
+
+    #[test]
+    fn what_approved_or_blocked_a_contact_isnt_undone_once_theyre_merged() {
+        let store = store();
+        let mut actions = Actions::default();
+        let [jana, ivan, eva] = [JANA, IVAN, EVA].map(|from| come_in(&store, from, "Hello", 0));
+        let contact = |id| store.sender_of(id).unwrap().unwrap().contact_id;
+        // With another's in one go, moved as contacts, or undone.
+        actions
+            .perform(&store, MailAction::Archive, jana)
+            .unwrap()
+            .unwrap();
+        actions
+            .perform_all(&store, MailAction::ApproveSender, &[jana, eva])
+            .unwrap();
+        let both = [contact(jana), contact(eva)];
+        actions
+            .move_contacts(&store, &both, ContactStatus::New)
+            .unwrap();
+        actions
+            .perform(&store, MailAction::Block, ivan)
+            .unwrap()
+            .unwrap();
+        actions
+            .perform(&store, MailAction::ApproveSender, ivan)
+            .unwrap()
+            .unwrap();
+        actions.undo(&store).unwrap().unwrap();
+        let into = actions
+            .merge_contacts(&store, &[contact(jana), contact(ivan)], &[])
+            .unwrap();
+        assert!(!actions.can_redo());
+        let merged = store.contact(into).unwrap().unwrap();
+        // Only what was done to Eva, and the archived thread, are left to undo.
+        for approved in [true, false] {
+            actions.undo(&store).unwrap().unwrap();
+            assert_eq!(store.contact(into).unwrap().unwrap(), merged);
+            let eva = store.sender_of(eva).unwrap().unwrap();
+            assert_eq!(eva.approved, approved);
+        }
+        let Some(Undo::Mail(archived)) = actions.undo(&store).unwrap() else {
+            panic!("the archived thread is still to undo");
+        };
+        assert_eq!(archived[0].email_id, jana);
+        assert_eq!(store.contact(into).unwrap().unwrap(), merged);
+        assert!(!actions.can_undo());
     }
 
     #[test]
