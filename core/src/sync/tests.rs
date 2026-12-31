@@ -2345,7 +2345,7 @@ fn a_contact_blocked_on_another_mac_is_blocked_here_though_their_card_is_gone_to
     // Nothing is written back.
     engine.pass(&client).unwrap();
     for set in fake.asked("Email/set") {
-        assert_eq!(set["create"], json!({}), "no record");
+        assert!(set["create"].is_null(), "no record");
     }
     assert_eq!(fake.asked("ContactCard/set"), Vec::<Value>::new());
 }
@@ -2360,7 +2360,7 @@ fn a_contact_changed_on_another_mac_is_here_as_their_record_says_not_only_their_
     assert_eq!(nina.name, "Nina Novak");
     assert!(nina.news && nina.approved);
     for set in fake.asked("Email/set") {
-        assert_eq!(set["create"], json!({}), "no record");
+        assert!(set["create"].is_null(), "no record");
     }
 }
 
@@ -2415,7 +2415,7 @@ fn a_record_gone_while_the_server_couldnt_say_what_changed_is_written_again() {
 }
 
 #[test]
-fn a_card_is_written_once_its_contacts_record_is() {
+fn a_record_refused_keeps_the_one_before_and_its_contacts_card_waits() {
     let refuses = Arc::new(AtomicBool::new(true));
     let refusing = refuses.clone();
     let as_it_was = ninas(1, json!({}));
@@ -2430,12 +2430,19 @@ fn a_card_is_written_once_its_contacts_record_is() {
     });
     let client = engine.client.clone().unwrap();
     store.set_sender_blocked(nina(&store).id, true).unwrap();
-    // Another Mac would take her card's deletion for one made on the phone.
+    // Another Mac would take her card's deletion for one made on the phone, and her record's for
+    // one to write again as it has it.
     engine.send_changes().unwrap();
     assert_eq!(fake.asked("Email/set").len(), 1, "her record, refused");
+    assert_eq!(store.stale_records().unwrap(), Vec::<String>::new());
     assert_eq!(fake.asked("ContactCard/set"), Vec::<Value>::new());
     refuses.store(false, Ordering::Relaxed);
     engine.pass(&client).unwrap();
+    // The one before goes once the server has the next.
+    let sets = fake.asked("Email/set");
+    assert_eq!(sets.len(), 3);
+    assert!(sets[1]["destroy"].is_null());
+    assert_eq!(sets[2], json!({"accountId": "u1", "destroy": ["R1"]}));
     let sets = fake.asked("ContactCard/set");
     assert_eq!(sets.len(), 1);
     assert_eq!(sets[0]["destroy"], json!(["C1"]));
@@ -2503,8 +2510,8 @@ fn records_are_written_in_batches_the_server_takes() {
     engine.write_records(&client).unwrap();
     let asked = fake.asked("Email/set");
     for set in &asked {
-        let objects =
-            set["create"].as_object().unwrap().len() + set["destroy"].as_array().unwrap().len();
+        let objects = set["create"].as_object().map_or(0, |made| made.len())
+            + set["destroy"].as_array().map_or(0, |gone| gone.len());
         assert!((1..=4).contains(&objects), "{objects}");
     }
     assert_eq!(store.stale_records().unwrap(), Vec::<String>::new());

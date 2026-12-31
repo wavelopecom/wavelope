@@ -2,7 +2,7 @@
 //! server's mailbox "Wavelope" (made by its name the first time a record is written, unsubscribed),
 //! all of its records read once before any mail, then each as `Email/changes` brings it, and the
 //! ones changed here written as the queue is sent: each the next revision, its JSON gzipped and
-//! a contact's picture uploaded, the message before it destroyed in the same `Email/set`. A
+//! a contact's picture uploaded, the message before it destroyed once the server has it. A
 //! record moved out of their mailbox (archived by another app) is moved back. The header alone
 //! makes no record: anyone can write it on mail they send, so a message is one only if it's
 //! known here already, or it's in the records' mailbox and was never delivered (`record_in`).
@@ -74,6 +74,39 @@ fn upload_record(client: &Client, write: &ToWrite) -> Result<(String, Option<Str
         (Some(bytes), _) => Some(client.upload(bytes, PICTURE_TYPE)?),
     };
     Ok((file, picture))
+}
+
+/// The message record `write` is on the server, in `mailbox`, from and to `me`: its JSON is the
+/// blob `file`, and its picture, if it has one, `picture`.
+fn record_message(
+    write: &ToWrite,
+    mailbox: &str,
+    me: &Value,
+    file: &str,
+    picture: Option<&str>,
+) -> Result<Value> {
+    let header = (write.file.header()).context("a record of no type to write")?;
+    let mut attachments = vec![json!({"blobId": file, "type": FILE_TYPE, "name": FILE_NAME,
+                                      "disposition": "attachment"})];
+    if let Some(blob) = picture {
+        attachments.push(
+            json!({"blobId": blob, "type": PICTURE_TYPE, "name": PICTURE_NAME,
+                                "disposition": "attachment"}),
+        );
+    }
+    Ok(json!({
+        "mailboxIds": {mailbox: true},
+        "keywords": {"$seen": true},
+        "from": me,
+        "to": me,
+        "subject": SUBJECT,
+        "messageId": [header.message_id()],
+        "sentAt": write.file.updated.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        format!("header:{HEADER}:asText"): header.format(),
+        "bodyValues": {"t": {"value": TEXT}},
+        "textBody": [{"partId": "t", "type": "text/plain"}],
+        "attachments": attachments,
+    }))
 }
 
 impl Engine {
@@ -330,134 +363,90 @@ impl Engine {
         Ok(())
     }
 
-    /// Writes the records changed here (`Store::records_to_write`), a batch at a time: each the
-    /// next revision, the one before destroyed with it, and the stale ones destroyed. One the
-    /// server refuses is tried again with the next.
+    /// Writes the records changed here (`Store::records_to_write`), a batch at a time, each the
+    /// next revision, and then destroys what's stale: the ones they replaced, once the server has
+    /// the next, and the tombstones kept long enough. One the server refuses is tried again with
+    /// the next.
     pub(super) fn write_records(&mut self, client: &Client) -> Result<()> {
         if client.read_only() {
             return Ok(());
         }
         let database = self.store().database_id()?;
-        let writes = self.store().records_to_write(&database, Utc::now())?;
-        let mut stale = self.store().stale_records()?;
-        if writes.is_empty() && stale.is_empty() {
-            return Ok(());
-        }
-        let mailbox = self.records_mailbox_id(client)?;
-        let me = self.store().identity()?;
-        let me = json!([{"name": me.name.trim(), "email": me.email.trim()}]);
-        // Each is made, and the one before it destroyed: two of what an `Email/set` may take.
-        let most = client.max_set();
-        let mut batches = writes.chunks(WRITES.min(most / 2).max(1));
-        loop {
+        let (expired, writes): (Vec<ToWrite>, Vec<ToWrite>) = (self.store())
+            .records_to_write(&database, Utc::now())?
+            .into_iter()
+            .partition(|write| write.expired);
+        for batch in writes.chunks(WRITES.min(client.max_set())) {
             self.go_on()?;
-            let batch = batches.next().unwrap_or_default();
-            let room = most.saturating_sub(2 * batch.len());
-            let mut destroy = stale.split_off(stale.len().saturating_sub(room));
-            if batch.is_empty() && destroy.is_empty() {
-                return Ok(());
-            }
-            let mut create = Map::new();
-            let mut pictures: HashMap<String, String> = HashMap::new();
-            // Those that couldn't be uploaded: the next pass tries them again.
-            let mut left = BTreeSet::new();
-            for (index, write) in batch.iter().enumerate() {
-                if write.expired {
-                    destroy.extend(write.row.jmap_id.clone());
-                    continue;
-                }
-                let header = (write.file.header()).context("a record of no type to write")?;
-                let key = format!("r{index}");
-                let uploaded = upload_record(client, write);
-                let what = format_args!("record {} not uploaded", write.row.uid);
-                let Some((file_blob, picture_blob)) = or_passed_over(uploaded, what)? else {
-                    left.insert(index);
-                    continue;
-                };
-                destroy.extend(write.row.jmap_id.clone());
-                let mut attachments = vec![json!({"blobId": file_blob, "type": FILE_TYPE,
-                                                  "name": FILE_NAME, "disposition": "attachment"})];
-                if let Some(blob) = picture_blob {
-                    attachments.push(json!({"blobId": blob, "type": PICTURE_TYPE,
-                                            "name": PICTURE_NAME, "disposition": "attachment"}));
-                    pictures.insert(key.clone(), blob);
-                }
-                create.insert(
-                    key,
-                    json!({
-                        "mailboxIds": {&mailbox: true},
-                        "keywords": {"$seen": true},
-                        "from": me,
-                        "to": me,
-                        "subject": SUBJECT,
-                        "messageId": [header.message_id()],
-                        "sentAt": write.file.updated
-                            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-                        format!("header:{HEADER}:asText"): header.format(),
-                        "bodyValues": {"t": {"value": TEXT}},
-                        "textBody": [{"partId": "t", "type": "text/plain"}],
-                        "attachments": attachments,
-                    }),
-                );
-            }
-            if create.is_empty() && destroy.is_empty() {
-                continue;
-            }
+            self.write_batch(client, batch)?;
+        }
+        for write in &expired {
+            let uid = &write.row.uid;
+            log::info!("sync: tombstone {uid} kept long enough");
+            self.store().record_expired(uid)?;
+        }
+        let stale = self.store().stale_records()?;
+        for ids in stale.chunks(client.max_set()) {
+            self.go_on()?;
             let responses = client.request(vec![call(
                 "Email/set",
-                json!({"accountId": client.account, "create": create, "destroy": destroy}),
+                json!({"accountId": client.account, "destroy": ids}),
                 "0",
             )])?;
             let set: jmap::Set = responses.get("0")?;
-            let store = self.store();
-            store.in_transaction(|store| {
-                for id in &destroy {
-                    if set.gone(id) {
-                        store.stale_destroyed(id)?;
-                    } else {
-                        // Tried again with the next records written.
-                        store.record_is_stale(id)?;
-                    }
-                }
-                for (index, write) in batch.iter().enumerate() {
-                    if left.contains(&index) {
-                        continue;
-                    }
-                    if write.expired {
-                        let done = write.row.jmap_id.as_ref().is_none_or(|id| set.gone(id));
-                        if done {
-                            store.record_expired(&write.row.uid)?;
-                            log::info!("sync: tombstone {} kept long enough", write.row.uid);
-                        }
-                        continue;
-                    }
-                    let key = format!("r{index}");
-                    match set.created_id(&key) {
-                        Some(id) => {
-                            store.record_written(
-                                write,
-                                id,
-                                pictures.get(&key).map(String::as_str),
-                            )?;
-                            log::info!(
-                                "sync: wrote record {} rev {} ({})",
-                                write.row.uid,
-                                write.file.revision,
-                                write.file.kind
-                            );
-                        }
-                        None => {
-                            let error = jmap::why_not(set.not_created.get(&key));
-                            log::warn!(
-                                "sync: the server refused record {}: {error}",
-                                write.row.uid
-                            );
-                        }
-                    }
+            self.store().in_transaction(|store| {
+                // One it didn't destroy is tried again with the next records written.
+                for id in ids.iter().filter(|id| set.gone(id)) {
+                    store.stale_destroyed(id)?;
                 }
                 Ok(())
             })?;
         }
+        Ok(())
+    }
+
+    /// Writes the records of `batch`, in one `Email/set`.
+    fn write_batch(&mut self, client: &Client, batch: &[ToWrite]) -> Result<()> {
+        let mailbox = self.records_mailbox_id(client)?;
+        let me = self.store().identity()?;
+        let me = json!([{"name": me.name.trim(), "email": me.email.trim()}]);
+        let mut create = Map::new();
+        // Each that's in it, with its picture's blob. One that couldn't be uploaded isn't: the
+        // next pass tries it again.
+        let mut sent = Vec::new();
+        for write in batch {
+            let uploaded = upload_record(client, write);
+            let what = format_args!("record {} not uploaded", write.row.uid);
+            if let Some((file, picture)) = or_passed_over(uploaded, what)? {
+                let message = record_message(write, &mailbox, &me, &file, picture.as_deref())?;
+                let key = format!("r{}", sent.len());
+                create.insert(key.clone(), message);
+                sent.push((key, write, picture));
+            }
+        }
+        if sent.is_empty() {
+            return Ok(());
+        }
+        let responses = client.request(vec![call(
+            "Email/set",
+            json!({"accountId": client.account, "create": create}),
+            "0",
+        )])?;
+        let set: jmap::Set = responses.get("0")?;
+        self.store().in_transaction(|store| {
+            for (key, write, picture) in &sent {
+                let uid = &write.row.uid;
+                let Some(id) = set.created_id(key) else {
+                    let error = jmap::why_not(set.not_created.get(key));
+                    log::warn!("sync: the server refused record {uid}: {error}");
+                    continue;
+                };
+                store.record_written(write, id, picture.as_deref())?;
+                let (revision, kind) = (write.file.revision, &write.file.kind);
+                log::info!("sync: wrote record {uid} rev {revision} ({kind})");
+            }
+            Ok(())
+        })
     }
 }
 

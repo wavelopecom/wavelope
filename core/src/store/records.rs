@@ -729,9 +729,9 @@ impl Store {
         }
     }
 
-    /// Record `write` is on the server as `jmap_id` (the message before it destroyed), its
-    /// picture as `picture_blob`. Changes made to it here since it was read for writing are
-    /// still to look at.
+    /// Record `write` is on the server as `jmap_id`, its picture as `picture_blob`: the message
+    /// before it is to destroy, and not sooner, or refused, the record would be nowhere. Changes
+    /// made to it here since it was read for writing are still to look at.
     pub fn record_written(
         &self,
         write: &ToWrite,
@@ -741,6 +741,9 @@ impl Store {
         let picture = picture_of(&write.file.fields, picture_blob);
         let fields = write.file.fields.to_string();
         self.in_transaction(|store| {
+            if let Some(old) = &write.row.jmap_id {
+                store.add_stale(old)?;
+            }
             if write.row.kind == RecordKind::Trash {
                 // The dates read before (`apply_trash`) that the server's record no longer has.
                 store.connection.execute(
@@ -768,13 +771,21 @@ impl Store {
         })
     }
 
-    /// A tombstone kept long enough is gone from the server: gone here too.
+    /// A tombstone kept long enough is gone here, its message on the server to destroy.
     pub fn record_expired(&self, uid: &str) -> Result<()> {
-        self.connection.execute(
-            "DELETE FROM records WHERE uid = ?1 AND kind = 'tombstone'",
-            [uid],
-        )?;
-        Ok(())
+        self.in_transaction(|store| {
+            store.connection.execute(
+                "INSERT OR IGNORE INTO stale_records (jmap_id)
+                 SELECT jmap_id FROM records
+                 WHERE uid = ?1 AND kind = 'tombstone' AND jmap_id IS NOT NULL",
+                [uid],
+            )?;
+            store.connection.execute(
+                "DELETE FROM records WHERE uid = ?1 AND kind = 'tombstone'",
+                [uid],
+            )?;
+            Ok(())
+        })
     }
 
     // MARK: Reading them

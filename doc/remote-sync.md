@@ -34,7 +34,7 @@ The theme and the window's place belong to the Mac and stay there.
 
 ### Rules
 
-- **Replaced, not edited.** A change writes revision n+1 and destroys n in the same `Email/set`, reusing the picture's blob. If both are found, the higher counts and the other is destroyed.
+- **Replaced, not edited.** A change writes revision n+1, reusing the picture's blob, and destroys n once the server has n+1: refused, it would leave the record nowhere. If both are found, the higher counts and the other is destroyed.
 - **Two Macs at once.** The later `updated` wins, then the database's id. A change here not written yet goes after the server's, as the next revision, unless they agree. There's no merge field by field.
 - **A new database** takes the server's records. Its defaults never overwrite them.
 - **One address, two contacts.** The one changed later keeps it, the lower `uid` on a tie.
