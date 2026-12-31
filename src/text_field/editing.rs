@@ -248,15 +248,11 @@ impl TextField {
     }
 
     pub(super) fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
-        // Rich text from a browser or a message: through our subset of HTML, without its
-        // decoration (images with no alt text, which would show as nothing but chips).
+        // Rich text from a browser or a message.
         if self.rich
-            && let Some(html) = pasteboard::html()
+            && let Some(fragment) = pasteboard::html().and_then(|html| rich::pasted(&html))
         {
-            let fragment = rich::from_html(&html).without_decoration();
-            if fragment.has_text() {
-                return self.paste_rich(&fragment, window, cx);
-            }
+            return self.paste_rich(&fragment, window, cx);
         }
         if let Some(text) = clipboard_text(cx) {
             let start = self.selected_range.start;

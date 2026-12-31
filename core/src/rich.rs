@@ -444,6 +444,22 @@ impl Rich {
         }
     }
 
+    /// With its images from elsewhere (`https:`, `data:`) as their alt text, in the link they
+    /// had. Its inline images (`cid:`) stay: a file of the message's own is behind each.
+    fn with_images_elsewhere_as_text(mut self) -> Rich {
+        // The image's own character gone, its span goes too (`normalize`): what's left is text.
+        let edits: Vec<(Range<usize>, String)> = (self.spans.iter())
+            .filter(|span| match &span.style {
+                Style::Image(picture) => content_id(&picture.source).is_none(),
+                _ => false,
+            })
+            .map(|span| span.range.start..span.range.start + IMAGE.len_utf8())
+            .map(|image| (image, String::new()))
+            .collect();
+        self.splice(&edits);
+        self
+    }
+
     /// Has text of its own, not only images' chips.
     pub fn has_text(&self) -> bool {
         !self.shown_text(0..self.text.len()).trim().is_empty()
@@ -1445,6 +1461,15 @@ pub fn incoming(text: &str, html: &str, format: TextFormat) -> Option<Rich> {
     from_html.filter(|rich| !rich.is_blank())
 }
 
+/// What's pasted of `html` (from a browser, or a message) into one being written, through our
+/// subset. None with no text to it, only images. Images are their alt text, and decoration (none)
+/// goes: sent as they were, they'd be loaded from wherever they are, by whoever reads the
+/// message, and by my own copy of it, though it's from a sender whose images I don't load.
+pub fn pasted(html: &str) -> Option<Rich> {
+    let rich = from_html(html).without_decoration();
+    (rich.has_text()).then(|| rich.with_images_elsewhere_as_text())
+}
+
 /// Only these links may leave the app, even in a message cached by an older version.
 pub fn external_link(url: &str) -> bool {
     !url.chars().any(char::is_control)
@@ -2180,6 +2205,29 @@ mod tests {
         );
         // Kept: as it was.
         assert_eq!(rich.with_inline_images(|_, _| None), rich);
+    }
+
+    #[test]
+    fn what_is_pasted_loads_no_images_from_elsewhere() {
+        let html = r#"<p>Our <b>new <img src="https://track.example/a.png?to=me" alt="floor plan">
+            is</b> here</p><p><a href="https://example.com"><img src="data:image/png;base64,AAAA"
+            alt="Shop"></a> <img src="https://track.example/dot.png" alt=""></p>
+            <p><img src="cid:plan@example.com" alt="plan.png"></p>"#;
+        let rich = pasted(html).unwrap();
+        assert_eq!(
+            rich.text,
+            "Our new floor plan is here\n\nShop\n\n\u{FFFC}plan.png"
+        );
+        let sent = rich.to_html();
+        assert!(!sent.contains("track.example") && !sent.contains("data:"));
+        assert!(sent.contains("<b>new floor plan is</b>"), "{sent}");
+        assert!(sent.contains(r#"<a href="https://example.com">Shop</a>"#));
+        assert!(sent.contains(r#"src="cid:plan@example.com""#));
+        // Images alone: nothing to paste of them (the pasteboard's own image is, as a file).
+        assert_eq!(
+            pasted(r#"<img src="https://x.example/a.png" alt="A">"#),
+            None
+        );
     }
 
     #[test]
