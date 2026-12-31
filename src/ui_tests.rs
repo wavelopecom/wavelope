@@ -274,16 +274,15 @@ pub fn run(args: Vec<String>) -> i32 {
     std::fs::create_dir_all(out).expect("make target/ui-tests");
 
     let started = Instant::now();
-    let queue = Mutex::new(names.iter().copied().enumerate().collect::<Vec<_>>());
+    let queue = Mutex::new(names.iter().copied().enumerate());
     let (done, results) = mpsc::channel();
     std::thread::scope(|scope| {
         for _ in 0..at_once().min(names.len()) {
             let (queue, done) = (&queue, done.clone());
             scope.spawn(move || {
-                while let Some((index, name)) = {
-                    let mut queue = queue.lock().unwrap();
-                    (!queue.is_empty()).then(|| queue.remove(0))
-                } {
+                // The lock's let go of before the scenario runs.
+                let next = || queue.lock().unwrap().next();
+                while let Some((index, name)) = next() {
                     done.send((index, run_one(name, &out.join(name)))).ok();
                 }
             });
@@ -363,6 +362,7 @@ fn run_one(name: &str, dir: &Path) -> Outcome {
         let ended = match status {
             None => Some(format!("stopped after {} s", limit.as_secs())),
             Some(status) if !status.success() => Some(format!("crashed ({status})")),
+            Some(_) if passed == 0 => Some("checked nothing".to_string()),
             Some(_) => None,
         };
         if let Some(ended) = ended {
@@ -384,6 +384,12 @@ fn run_one(name: &str, dir: &Path) -> Outcome {
         passed,
         failed: failure,
     }
+}
+
+/// Where `what` was drawn, if `line` of the log says so (`WHAT at X,Y`: `layout::log_position`).
+fn place(line: &str, what: &str) -> Option<(i32, i32)> {
+    let (x, y) = (line.strip_prefix(what)?.strip_prefix(" at ")?).split_once(',')?;
+    Some((x.parse().ok()?, y.parse().ok()?))
 }
 
 /// The run's totals, as the VM's end: each scenario's checks passed and its failure.
@@ -554,6 +560,17 @@ impl Ui {
     pub fn wait(&mut self, duration: Duration) {
         for _ in 0..duration.as_millis().div_ceil(FRAME.as_millis()) {
             self.cx.advance_clock(FRAME);
+            self.cx.run_until_parked();
+            self.frame();
+        }
+        self.settle();
+    }
+
+    /// Lets what's flying land and the rows close up, a frame drawn ten times a second: `wait`
+    /// draws each, for where something's looked at on the way.
+    pub fn land(&mut self) {
+        for _ in 0..15 {
+            self.cx.advance_clock(Duration::from_millis(100));
             self.cx.run_until_parked();
             self.frame();
         }
@@ -968,15 +985,8 @@ impl Ui {
 
     /// Where `what` was drawn since `log_mark`, frame by frame.
     pub fn positions_since(&self, what: &str) -> Vec<(i32, i32)> {
-        let prefix = format!("{what} at ");
         let lines = self.lines_since();
-        lines
-            .iter()
-            .filter_map(|line| {
-                let (x, y) = line.strip_prefix(&prefix)?.split_once(',')?;
-                Some((x.parse().ok()?, y.parse().ok()?))
-            })
-            .collect()
+        lines.iter().filter_map(|line| place(line, what)).collect()
     }
 
     /// Where `what` was drawn last since `log_mark`.
@@ -987,10 +997,7 @@ impl Ui {
     /// How far apart, up or down, `other` was from `lead` since `log_mark`, frame by frame, `lead`
     /// drawn first in each: what gathers into what's flying, or splits from it.
     pub fn apart(&self, lead: &str, other: &str) -> Vec<i32> {
-        let y_of = |line: &str, what: &str| -> Option<i32> {
-            let at = line.strip_prefix(what)?.strip_prefix(" at ")?;
-            at.split_once(',')?.1.parse().ok()
-        };
+        let y_of = |line: &str, what: &str| place(line, what).map(|(_, y)| y);
         let mut leads = None;
         let mut apart = Vec::new();
         for line in self.lines_since() {
@@ -1091,24 +1098,17 @@ impl Ui {
 
     /// Where `what` was drawn last, as the log says (`… at X,Y`: `layout::log_position`).
     pub fn at(&self, what: &str) -> Option<(i32, i32)> {
-        let prefix = format!("{what} at ");
         let log = LOG.lock().unwrap();
-        let at = log
-            .iter()
-            .rev()
-            .find_map(|line| line.strip_prefix(&prefix))?;
-        let (x, y) = at.split_once(',')?;
-        Some((x.parse().ok()?, y.parse().ok()?))
+        log.iter().rev().find_map(|line| place(line, what))
     }
 
     /// Where `what` was drawn first, as the log says: a list's name, where it is at the list's
     /// top.
     pub fn first_at(&self, what: &str) -> Option<(i32, i32)> {
-        let prefix = format!("{what} at ");
-        let log = LOG.lock().unwrap();
-        let at = log.iter().find_map(|line| line.strip_prefix(&prefix))?;
-        let (x, y) = at.split_once(',')?;
-        Some((x.parse().ok()?, y.parse().ok()?))
+        LOG.lock()
+            .unwrap()
+            .iter()
+            .find_map(|line| place(line, what))
     }
 
     /// The window's width, in points.

@@ -25,7 +25,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let found = super::attachments::select(ui, build);
     ui.check("the build, in Sort through", found)?;
     ui.key_logs("a", "a archives it", &format!("archived email {build}"))?;
-    ui.wait(ms(1300));
+    ui.land();
     ui.key_logs("#", "⇧3: News", "showed tab news")?;
     ui.wait(ms(600));
     ui.key_logs("cmd-z", "⌘Z puts it back", &went(build, "inbox"))?;
@@ -53,7 +53,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "⌘Z there takes it out: to Sort through again",
         &went(build, "inbox"),
     )?;
-    ui.wait(ms(1300));
+    ui.land();
 
     ui.step("With another message open, ⌘Z goes from it to the list");
     ui.key_logs("a", "a archives it", &format!("archived email {build}"))?;
@@ -64,14 +64,14 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(500));
     ui.key_logs("cmd-z", "⌘Z puts the build back", &went(build, "inbox"))?;
     ui.check("it selected in the list", row(ui, build))?;
-    ui.wait(ms(1300));
+    ui.land();
 
     ui.step("On the page already, the page stays: in the list, and in its thread");
     ui.key_logs("a", "a archives it", &format!("archived email {build}"))?;
-    ui.wait(ms(1300));
+    ui.land();
     ui.key_logs("cmd-z", "⌘Z in the list", "undid Archived")?;
     ui.check("the page stays", !ui.log_since("showed tab"))?;
-    ui.wait(ms(1300));
+    ui.land();
     ui.key_logs("enter", "Return opens it", &format!("opened email {build}"))?;
     ui.key_logs("m", "m marks it", &format!("marked email {build}"))?;
     ui.key_logs("cmd-z", "⌘Z on its page", "undid Marked")?;
@@ -95,7 +95,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         .filter(|line| line.starts_with("archived email "))
         .count();
     ui.equals("two archived", two, 2)?;
-    ui.wait(ms(1300));
+    ui.land();
     ui.key_logs("$", "⇧4: Contacts", "showed tab contacts")?;
     ui.key_logs("cmd-z", "⌘Z puts them back", "went to email ")?;
     let first = ui.sql(&format!(
@@ -106,7 +106,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("their envelopes fly back", back)?;
     ui.wait(ms(300));
     ui.shot("two-back");
-    ui.wait(ms(1000));
+    ui.land();
 
     ui.step("A contact moved, ⌘Z from the Inbox: New senders' index, their card selected");
     ui.key_logs("$", "⇧4: Contacts", "showed tab contacts")?;
@@ -117,7 +117,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "q approves them",
         &format!("moved contact {contact} to drawer approved"),
     )?;
-    ui.wait(ms(1300));
+    ui.land();
     ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
     ui.key_logs(
         "cmd-z",
@@ -141,7 +141,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let selected = ui.selected_contact();
     ui.equals("their card selected there", selected, Some(contact))?;
     ui.key_logs("cmd-z", "⌘Z", "showed drawer new senders")?;
-    ui.wait(ms(1300));
+    ui.land();
 
     ui.step("A new message discarded over the Inbox, ⌘Z: on with writing it");
     ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
@@ -233,14 +233,14 @@ pub fn kept_reply(ui: &mut Ui) -> Checked {
 
     ui.step("Written here, it isn't written in another window as well");
     ui.key_logs("escape", "Escape", "closed compose")?;
-    ui.wait(ms(1300));
+    ui.land();
     ui.key_logs("r", "r", &on)?;
     let elsewhere = ui.replying_elsewhere(dinner);
     ui.check("not from her message's own window", !elsewhere)?;
     let said = ui.log_has(&format!("draft {draft} is being written in another window"));
     ui.check("which leaves it to the one it's in", said)?;
     ui.key_logs("escape", "Escape", "closed compose")?;
-    ui.wait(ms(1300));
+    ui.land();
 
     ui.step("Discarded and brought back with ⌘Z, it's written on, in its thread");
     ui.key_logs("r", "r", &on)?;
@@ -254,7 +254,7 @@ pub fn kept_reply(ui: &mut Ui) -> Checked {
     let page = ui.log_since("showed compose");
     ui.check("not on a page of its own", !page)?;
     ui.key_logs("escape", "Escape", "closed compose")?;
-    ui.wait(ms(1300));
+    ui.land();
 
     ui.step("Opened from Drafts and sent, it's in its thread still, under Sent");
     ui.key_logs("@", "⇧2: Writings", "showed tab sent")?;

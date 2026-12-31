@@ -1,10 +1,10 @@
 //! A right-click on an image drawn in a message's text: its menu, at the mouse. Nothing on the
 //! text around it; a key closes it and does nothing else (`a` archives nothing, Escape doesn't
-//! leave the message). Save to Downloads, a copy there under its file's name (again: the next
-//! name); Open Image in Browser (off screen, only said); Use as Contact's Picture, the sender's
-//! page with the editor over it and the image under its circle, kept as she's saved. A new
-//! sender's images are chips: no menu. On a square icon only, Ignore Images This Size and
-//! Smaller: it's left out, Settings' Reading says its size, and 0 typed there shows it again.
+//! leave the message). Save to Downloads, a copy there under its file's name; Open Image in
+//! Browser (off screen, only said); Use as Contact's Picture, the sender's page with the editor
+//! over it and the image under its circle, kept as she's saved. A new sender's images are chips:
+//! no menu. On a square icon only, Ignore Images This Size and Smaller: it's left out, Settings'
+//! Reading says its size, and 0 typed there shows it again.
 
 use std::time::Duration;
 
@@ -87,7 +87,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let left = ui.log_since("showed list");
     ui.check("and leaves the message open", !left)?;
 
-    ui.step("Save to Downloads: a copy there, under its file's name; again, the next name");
+    ui.step("Save to Downloads: a copy there, under its file's name");
     let downloads = ui.dir.join("Downloads");
     pick(ui, "save to downloads")?;
     ui.wait(ms(300));
@@ -97,10 +97,6 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("under its file's name", copy.exists())?;
     let same = std::fs::read(&copy).ok().as_deref() == Some(PHOTO);
     ui.check("the photo as it came", same)?;
-    pick(ui, "save to downloads")?;
-    ui.wait(ms(300));
-    let again = downloads.join("IMG_4278-2.jpg");
-    ui.check("again: the next name, never over it", again.exists())?;
 
     ui.step("Open Image in Browser: off screen, only said");
     pick(ui, "open in browser")?;

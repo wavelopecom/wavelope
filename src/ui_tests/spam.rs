@@ -93,7 +93,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("its envelope flies to Sort through's drawer", flew)?;
     let listed = ui.log_since("loaded 3 emails in junk");
     ui.check("Spam lists 3 now", listed)?;
-    ui.wait(ms(1300));
+    ui.land();
     ui.log_mark();
     ui.key("cmd-z");
     ui.wait(ms(600));
@@ -203,7 +203,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("went to email {prize} in junk"),
     )?;
     ui.equals("selected", ui.selected(), Some(prize))?;
-    ui.wait(ms(1500));
+    ui.land();
 
     ui.step("q on Spam's list goes to where it went, it selected; several marked, the first");
     ui.key_logs(
@@ -216,19 +216,19 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("its envelope flies out of Spam to it", flew)?;
     ui.wait(ms(400));
     ui.shot("not-spam-on-the-list");
-    ui.wait(ms(1100));
+    ui.land();
     ui.key_logs(
         "cmd-z",
         "⌘Z: Spam",
         &format!("went to email {prize} in junk"),
     )?;
-    ui.wait(ms(1500));
+    ui.land();
     ui.key_logs(
         "cmd-shift-z",
         "⇧⌘Z: Sort through again",
         &format!("went to email {prize} in inbox"),
     )?;
-    ui.wait(ms(1500));
+    ui.land();
     ui.key_logs(
         "cmd-z",
         "⌘Z: Spam",
@@ -252,7 +252,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "one of them selected",
         selected == Some(prize) || selected == Some(iphone),
     )?;
-    ui.wait(ms(1500));
+    ui.land();
     ui.key("cmd-z");
     let mailboxes = (ui.mailbox_of(prize), ui.mailbox_of(iphone));
     ui.equals(
@@ -261,7 +261,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         ("junk", "junk"),
     )?;
     ui.equals("which shows", ui.pulled_out(), "junk".into())?;
-    ui.wait(ms(1500));
+    ui.land();
 
     ui.step("q on the lookalike's invoice, held out of Maria's thread: the page is that thread, at it; ⌘Z, it alone");
     ui.key("shift-g");
@@ -317,7 +317,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("undid Not spam of email {prize}"),
     )?;
     ui.key("escape");
-    ui.wait(ms(1300));
+    ui.land();
 
     ui.step(
         "An approved sender's message archived, then moved to Spam: the button there takes it back to the archive",
@@ -352,7 +352,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         from.as_str(),
         "archive",
     )?;
-    ui.wait(ms(1300));
+    ui.land();
     ui.key_logs("shift-x", "⇧X shows Spam", "showed tab junk")?;
     ui.key("shift-g");
     let selected = ui.selected();
@@ -415,7 +415,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("their other thread goes along", along)?;
     let mailbox = ui.mailbox_of(first);
     ui.equals("their first in Spam too", mailbox.as_str(), "junk")?;
-    ui.wait(ms(1300));
+    ui.land();
     ui.shot("spammer-gone");
     let listed = ui.sql(&format!(
         "select count(*) from {} where mailbox = 'inbox' and id in ({first}, {last})",
@@ -478,7 +478,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ));
     ui.equals("out of Sort through", listed.as_str(), "0")?;
     // The undo before it lands first.
-    ui.wait(ms(1500));
+    ui.land();
     ui.shot("spam-from-the-server");
     Ok(())
 }

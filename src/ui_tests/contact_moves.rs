@@ -169,7 +169,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let place = ui.mailbox_of(recruiter);
     ui.equals("her mail back in the inbox", place.as_str(), "inbox")?;
-    ui.wait(ms(1300));
+    ui.land();
     ui.key_logs(
         "cmd-z",
         "⌘Z: blocked again",
@@ -177,7 +177,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let place = ui.mailbox_of(recruiter);
     ui.equals("her mail in Blocked again", place.as_str(), "blocked")?;
-    ui.wait(ms(1300));
+    ui.land();
     ui.key_logs(
         "s",
         "s: New senders",
@@ -187,7 +187,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("a new sender", now.as_str(), "0,0")?;
     let place = ui.mailbox_of(recruiter);
     ui.equals("her mail in the inbox", place.as_str(), "inbox")?;
-    ui.wait(ms(1300));
+    ui.land();
 
     ui.step(
         "Marked with v on Approved, two move together to New senders, their pictures gathering \
@@ -271,7 +271,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("cmd-z");
     let now = count(ui, "approved");
     ui.equals("⌘Z: both approved again", now, approved)?;
-    ui.wait(ms(1300));
+    ui.land();
 
     ui.step("A count moves as many from the selected one down: 2s");
     ui.key("g j");
@@ -281,9 +281,9 @@ pub fn run(ui: &mut Ui) -> Checked {
         .filter(|line| line.starts_with("moved contact ") && line.ends_with("new senders"))
         .count();
     ui.equals("two moved", moved, 2)?;
-    ui.wait(ms(1300));
+    ui.land();
     ui.key_logs("cmd-z", "⌘Z brings them back", "undid moving contact")?;
-    ui.wait(ms(1300));
+    ui.land();
 
     ui.step(
         "In a search's results, her card stays where it is: q approves her, it folds, her \
@@ -320,7 +320,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("a new sender again", now.as_str(), "0,0")?;
     ui.wait(ms(60));
     ui.shot("search-fading");
-    ui.wait(ms(1300));
+    ui.land();
 
     ui.step(
         "Every new sender approved (`9q` from the first), New senders' drawer has a check in \

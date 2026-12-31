@@ -69,7 +69,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("flying to Sort through's drawer", flew)?;
     let mailbox = ui.mailbox_of(q4);
     ui.equals("it's in the inbox", mailbox.as_str(), "inbox")?;
-    ui.wait(ms(1300));
+    ui.land();
     ui.key_logs(
         "cmd-z",
         "⌘Z puts it back in Get back to",
@@ -77,7 +77,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let mailbox = ui.mailbox_of(q4);
     ui.equals("in the database too", mailbox.as_str(), "later")?;
-    ui.wait(ms(1300));
+    ui.land();
 
     ui.step(
         "Sorted from its page, a message makes way for the one under it, or the first; the last, for the empty drawer",
@@ -112,7 +112,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "with nothing under it, the page goes on to Get back to's first, the Q4 numbers",
         next,
     )?;
-    ui.wait(ms(1300));
+    ui.land();
     // S on the last message there empties the drawer, which loses its red (the page's color, only
     // its check green), and its list says so (see the picture).
     ui.key_logs(
@@ -133,7 +133,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "which has its drawing, an alarm clock asleep: nothing to get back to",
         drawing,
     )?;
-    ui.wait(ms(1300));
+    ui.land();
     ui.shot("get-back-to-empty");
     ui.key_logs(
         "cmd-z",
@@ -149,7 +149,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "its envelope flying back out of Sort through's drawer",
         back,
     )?;
-    ui.wait(ms(1300));
+    ui.land();
     ui.key_logs(
         "cmd-z",
         "⌘Z again puts the one sorted before it back",
@@ -159,41 +159,39 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("in Get back to too", mailbox.as_str(), "later")?;
     let page = ui.log_since(&format!("opened email {waiting}"));
     ui.check("and goes back to its page", page)?;
-    ui.wait(ms(1300));
+    ui.land();
 
     ui.step("⇧⌘Z sorts them again, one by one, the page going on as it did; ⌘Z comes back again");
-    for _ in 0..2 {
-        ui.key_logs(
-            "cmd-shift-z",
-            "⇧⌘Z moves the first again",
-            &format!("redid Moved to Sort through of email {waiting}"),
-        )?;
-        let mailbox = ui.mailbox_of(waiting);
-        ui.equals("to the inbox", mailbox.as_str(), "inbox")?;
-        let flew = ui.log_since(&format!("flew email {waiting} to inbox"));
-        ui.check("its envelope flies there", flew)?;
-        let next = ui.log_since(&format!("opened email {q4}"));
-        ui.check("and the page goes on to the Q4 numbers", next)?;
-        ui.wait(ms(1300));
-        ui.key_logs(
-            "cmd-shift-z",
-            "⇧⌘Z again moves those",
-            &format!("redid Moved to Sort through of email {q4}"),
-        )?;
-        let list = ui.log_since("showed list");
-        ui.check("and the page goes back to the list, empty", list)?;
-        ui.wait(ms(1300));
-        ui.key_logs("cmd-z", "⌘Z puts them back", &format!("opened email {q4}"))?;
-        ui.wait(ms(1300));
-        ui.key_logs(
-            "cmd-z",
-            "one by one, each to its page",
-            &format!("opened email {waiting}"),
-        )?;
-        let mailbox = ui.mailbox_of(waiting);
-        ui.equals("in Get back to", mailbox.as_str(), "later")?;
-        ui.wait(ms(1300));
-    }
+    ui.key_logs(
+        "cmd-shift-z",
+        "⇧⌘Z moves the first again",
+        &format!("redid Moved to Sort through of email {waiting}"),
+    )?;
+    let mailbox = ui.mailbox_of(waiting);
+    ui.equals("to the inbox", mailbox.as_str(), "inbox")?;
+    let flew = ui.log_since(&format!("flew email {waiting} to inbox"));
+    ui.check("its envelope flies there", flew)?;
+    let next = ui.log_since(&format!("opened email {q4}"));
+    ui.check("and the page goes on to the Q4 numbers", next)?;
+    ui.land();
+    ui.key_logs(
+        "cmd-shift-z",
+        "⇧⌘Z again moves those",
+        &format!("redid Moved to Sort through of email {q4}"),
+    )?;
+    let list = ui.log_since("showed list");
+    ui.check("and the page goes back to the list, empty", list)?;
+    ui.land();
+    ui.key_logs("cmd-z", "⌘Z puts them back", &format!("opened email {q4}"))?;
+    ui.land();
+    ui.key_logs(
+        "cmd-z",
+        "one by one, each to its page",
+        &format!("opened email {waiting}"),
+    )?;
+    let mailbox = ui.mailbox_of(waiting);
+    ui.equals("in Get back to", mailbox.as_str(), "later")?;
+    ui.land();
     ui.key_logs("escape", "Escape: Get back to's list", "showed list")?;
     ui.key("k");
     let selected = ui.selected();

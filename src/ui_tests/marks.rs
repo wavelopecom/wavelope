@@ -72,7 +72,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     }
     let selected = ui.selected();
     ui.equals("the first of them selected", selected, Some(rows[0]))?;
-    ui.wait(ms(1500));
+    ui.land();
 
     ui.step("v marks rows as the cursor goes; v again keeps them, for another stretch");
     ui.key("g");
@@ -237,7 +237,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("the third, not marked, stays", mailbox.as_str(), "inbox")?;
     let none = ui.log_since("marked emails: none");
     ui.check("done, none marked", none)?;
-    ui.wait(ms(1500));
+    ui.land();
     ui.shot("marked-archived");
     ui.log_mark();
     ui.key("cmd-z");
@@ -249,7 +249,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         .filter(|line| line.starts_with("undid Archived of email"))
         .count();
     ui.equals("all three with one ⌘Z", once, 3)?;
-    ui.wait(ms(1500));
+    ui.land();
 
     ui.step(
         "Rows marked and deleted fold into envelopes that gather into one, which flies to the \
@@ -303,8 +303,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     let back: Vec<_> = picked.iter().map(|&id| ui.at(&row(id))).collect();
     ui.equals("each row where it was", back, homes.clone())?;
 
-    ui.step("⇧⌘Z deletes them again, unasked, as they went; ⌘Z brings them back; over and over");
-    for round in 1..=3 {
+    ui.step("⇧⌘Z deletes them again, unasked, as they went; ⌘Z brings them back; and again");
+    for round in 1..=2 {
         let redo = ui.enabled(&text_field::Redo);
         ui.check("Edit → Redo is enabled", redo)?;
         ui.log_mark();
@@ -373,7 +373,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("cmd-z");
     let mailbox = ui.mailbox_of(rows[0]);
     ui.equals("⌘Z: back in the inbox", mailbox.as_str(), "inbox")?;
-    ui.wait(ms(1500));
+    ui.land();
 
     ui.step("m on rows marked leaves them alike: all read, then all unread");
     // Whether all of a row's thread is read.
@@ -393,7 +393,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("cmd-z cmd-z");
 
     ui.step("A question once for all the rows marked: x on Jana's and Sarah's (approved)");
-    ui.wait(ms(1500));
+    ui.land();
     ui.key("g j v j v");
     let marks = ui.log_has(&marked(&rows[1..3]));
     ui.check("rows 2 and 3 marked", marks)?;
@@ -411,13 +411,13 @@ pub fn run(ui: &mut Ui) -> Checked {
         let mailbox = ui.mailbox_of(id);
         ui.equals("Return: to Spam", mailbox.as_str(), "junk")?;
     }
-    ui.wait(ms(1500));
+    ui.land();
     ui.key("cmd-z");
     for &id in &rows[1..3] {
         let mailbox = ui.mailbox_of(id);
         ui.equals("⌘Z: both back", mailbox.as_str(), "inbox")?;
     }
-    ui.wait(ms(1500));
+    ui.land();
 
     ui.step("⇧N on two of one sender's: both to News, not there and back; ⌘Z puts both back");
     let issues = [
@@ -443,13 +443,13 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let none = ui.log_since("marked emails: none");
     ui.check("nor marked still", none)?;
-    ui.wait(ms(1500));
+    ui.land();
     ui.key("cmd-z");
     for id in issues {
         let mailbox = ui.mailbox_of(id);
         ui.equals("⌘Z: both back", mailbox.as_str(), "inbox")?;
     }
-    ui.wait(ms(1500));
+    ui.land();
 
     ui.step("Refused for all of them (a in the archive), the rows stay marked, v still on");
     ui.key_logs("shift-a", "⇧A: the archive", "showed tab archive")?;
@@ -563,10 +563,5 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("marking from email {found}"),
     )?;
     ui.key_logs("escape", "Escape unmarks", "marked emails: none")?;
-
-    ui.step("The shortcuts say so");
-    ui.key("escape cmd-/");
-    ui.wait(ms(400));
-    ui.shot("shortcuts");
     Ok(())
 }

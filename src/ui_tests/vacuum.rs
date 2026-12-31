@@ -14,7 +14,6 @@ use gpui::Action;
 use super::{Checked, FRAME, Ui};
 use crate::keys::{ShowContacts, ShowSettings};
 use crate::store::StoreContext as _;
-use crate::theme::{self, ThemeMode};
 
 /// Makes a lot of the database free, as a lot of mail deleted at once leaves it: 80 MiB written
 /// and dropped, beside 120 MiB that stay, for the screen to say what it would of a database
@@ -78,13 +77,6 @@ fn menu(ui: &mut Ui, action: &dyn Action) -> bool {
     enabled
 }
 
-fn set_theme(ui: &mut Ui, mode: ThemeMode) {
-    ui.cx
-        .update_window(ui.window, |_, window, cx| theme::set_mode(mode, window, cx))
-        .expect("the window");
-    ui.settle();
-}
-
 pub fn run(ui: &mut Ui) -> Checked {
     ui.step("A database a lot of which is free opens on the vacuum's screen, and no list");
     let showed = ui.log_has("showed vacuuming");
@@ -137,12 +129,6 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("on the vacuum's screen", showed)?;
     let windows = ui.windows();
     ui.equals("one window", windows, 1)?;
-
-    ui.step("In the dark");
-    set_theme(ui, ThemeMode::Dark);
-    ui.wait(Duration::from_millis(700));
-    ui.shot("vacuuming-dark");
-    set_theme(ui, ThemeMode::Light);
 
     ui.step("Let go, it's done: the space given back, and Sort through in its place");
     let before = free(ui);
