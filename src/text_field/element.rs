@@ -277,7 +277,7 @@ impl Element for TextFieldElement {
                 caret_color,
             )
         });
-        let placeholder = field.content.is_empty().then(|| {
+        let placeholder = field.content.text.is_empty().then(|| {
             let run = TextRun {
                 len: field.placeholder.len(),
                 font: base.font.clone(),

@@ -1426,10 +1426,10 @@ impl ComposeView {
     fn draft(&self, cx: &App) -> Draft {
         let written = self.body.read(cx).rich_text();
         let shown = (self.under_signature.as_ref()).map(|(field, _)| field.read(cx).rich_text());
-        let forwarded = (self.forwarded.as_ref()).map(|forwarded| forwarded.rich.clone());
-        let quote = (self.quote.clone().or(shown).or(forwarded)).filter(|quote| !quote.is_blank());
+        let forwarded = (self.forwarded.as_ref()).map(|forwarded| &forwarded.rich);
+        let quote = (self.quote.as_ref().or(shown).or(forwarded)).filter(|quote| !quote.is_blank());
         let body = match quote {
-            Some(quote) => written.with_quote(&quote),
+            Some(quote) => &written.with_quote(quote),
             None => written,
         };
         let header = |field: Field| address::header_list(&self.recipients(field, cx));
@@ -2165,7 +2165,7 @@ impl ComposeView {
             self.quote_turned = Some(crate::now(cx));
             let had_keyboard = field.focus_handle(cx).is_focused(window);
             let quote = field.read(cx).rich_text();
-            self.quote = (!quote.is_blank()).then_some(quote);
+            self.quote = (!quote.is_blank()).then(|| quote.clone());
             if had_keyboard {
                 self.focus_field(Field::Body, true, window, cx);
             }

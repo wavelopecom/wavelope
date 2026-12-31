@@ -23,12 +23,17 @@ use crate::theme::{self, theme};
 impl TextField {
     /// The link `offset` is in or at either end of: its words and URL.
     pub(super) fn link_around(&self, offset: usize) -> Option<(Range<usize>, String)> {
-        self.spans.iter().find_map(|span| match &span.style {
-            rich::Style::Link(url) if span.range.start <= offset && offset <= span.range.end => {
-                Some((span.range.clone(), url.clone()))
-            }
-            _ => None,
-        })
+        self.content
+            .spans
+            .iter()
+            .find_map(|span| match &span.style {
+                rich::Style::Link(url)
+                    if span.range.start <= offset && offset <= span.range.end =>
+                {
+                    Some((span.range.clone(), url.clone()))
+                }
+                _ => None,
+            })
     }
 
     /// ⌘K: the link popup (`LinkPopup`) for the selection or the link the cursor's in.
@@ -66,7 +71,7 @@ impl TextField {
                 None => return,
             }
         } else {
-            let links: Vec<(Range<usize>, &String)> = (self.spans.iter())
+            let links: Vec<(Range<usize>, &String)> = (self.content.spans.iter())
                 .filter_map(|span| match &span.style {
                     rich::Style::Link(url)
                         if span.range.start <= selected.end && selected.start <= span.range.end =>
@@ -83,11 +88,14 @@ impl TextField {
         };
         let prefill = url.clone().unwrap_or_else(|| {
             let clipboard = clipboard_text(cx);
-            [clipboard.as_deref(), Some(&self.content[range.clone()])]
-                .into_iter()
-                .flatten()
-                .find_map(link_url)
-                .unwrap_or_default()
+            [
+                clipboard.as_deref(),
+                Some(&self.content.text[range.clone()]),
+            ]
+            .into_iter()
+            .flatten()
+            .find_map(link_url)
+            .unwrap_or_default()
         });
         self.close_link_popup(window, cx);
         let input = cx.new(|cx| {
@@ -154,7 +162,7 @@ impl TextField {
         }
         // Typing goes on after the words, not over them (a link doesn't go on as typed).
         self.close_link_popup(window, cx);
-        self.move_to(range.end.min(self.content.len()), window, cx);
+        self.move_to(range.end.min(self.content.text.len()), window, cx);
     }
 
     /// The link popup's X: its words aren't a link any more.
@@ -163,7 +171,7 @@ impl TextField {
             return;
         };
         let range = popup.range.clone();
-        let linked = (self.spans.iter()).any(|span| {
+        let linked = (self.content.spans.iter()).any(|span| {
             matches!(span.style, rich::Style::Link(_))
                 && span.range.start < range.end
                 && range.start < span.range.end
@@ -177,7 +185,9 @@ impl TextField {
     /// Links `range` to `url`, or with none takes the links there off (`Rich::set_link`): ⌘Z
     /// undoes it. Logged `linked N..M to URL` or `took the link off N..M`.
     fn set_link(&mut self, range: Range<usize>, url: Option<String>, cx: &mut Context<Self>) {
-        let valid = |offset| offset <= self.content.len() && self.content.is_char_boundary(offset);
+        let valid = |offset| {
+            offset <= self.content.text.len() && self.content.text.is_char_boundary(offset)
+        };
         if range.is_empty() || !valid(range.start) || !valid(range.end) {
             return;
         }

@@ -18,7 +18,7 @@ use gpui::{
 };
 
 use crate::images::{self, ImageRequest};
-use crate::rich::{self, Paragraph, Rich, Span};
+use crate::rich::{self, Rich};
 use crate::spelling::{Language, Spelling};
 
 mod editing;
@@ -38,7 +38,7 @@ use element::TextFieldElement;
 use layout::FieldLayout;
 use links::{LinkPopup, LinkTip};
 use menu::ContextMenu;
-use movement::{one_for_each_line, paragraph_end, paragraph_start};
+use movement::{paragraph_end, paragraph_start};
 use pictures::PictureState;
 use words::SpellKey;
 
@@ -129,7 +129,9 @@ pub enum TextFieldEvent {
 
 pub struct TextField {
     focus_handle: FocusHandle,
-    content: String,
+    /// The text, each line's kind and how many quotes it's in, and the spans over it (bold, a
+    /// link…): none in plain text.
+    content: Rich,
     placeholder: SharedString,
     /// Soft-wrap to the field's width and grow with the text.
     wrap: bool,
@@ -150,12 +152,7 @@ pub struct TextField {
     /// Read-only: parts shown fainter still, and smaller, in the signature's color (a message's:
     /// `set_faint`).
     faint: Vec<Range<usize>>,
-    /// Rich text: each line's kind and how many quotes it's in (`rich::Paragraph`), and the
-    /// spans over the text (bold, a link…). None: plain text.
-    paragraphs: Vec<Paragraph>,
-    spans: Vec<Span>,
-    /// Written as rich text (`rich`): edits keep `paragraphs` and `spans` in step, and the
-    /// formatting keys work.
+    /// Written as rich text (`rich`): the formatting keys work.
     rich: bool,
     /// ⌘B and the rest with nothing selected: what's typed next is styled so (until the cursor
     /// moves). None: as the text before the cursor is (`Rich::typing_styles`).
@@ -289,7 +286,7 @@ impl TextField {
         let mut this = Self::blank(cx.focus_handle(), SharedString::default());
         this.read_only = true;
         this.wrap = true;
-        this.content = text.to_owned();
+        this.content = Rich::plain(text);
         this
     }
 
@@ -347,7 +344,6 @@ impl TextField {
     /// is the same.
     pub fn set_read_only_text(&mut self, text: &str, cx: &mut Context<Self>) {
         self.set_rich_text(&Rich::plain(text), Vec::new(), cx);
-        self.paragraphs.clear();
     }
 
     /// Shows rich text in a read-only field, with the parts to mute (a note): its headings,
@@ -355,15 +351,14 @@ impl TextField {
     /// right-click's menu copies its URL), bold and the rest. The selection stays if the text is
     /// the same.
     pub fn set_rich_text(&mut self, rich: &Rich, muted: Vec<Range<usize>>, cx: &mut Context<Self>) {
-        if self.content != rich.text {
-            self.content = rich.text.clone();
+        let changed = self.content.text != rich.text;
+        self.content = rich.clone();
+        if changed {
             self.close_read_only_menu(cx);
             self.text_changed(0..0);
             self.found.clear();
             self.found_current = None;
         }
-        self.paragraphs = rich.paragraphs.clone();
-        self.spans = rich.spans.clone();
         self.muted = muted;
         self.faint.clear();
         cx.notify();
@@ -417,7 +412,7 @@ impl TextField {
         current: Option<usize>,
         cx: &mut Context<Self>,
     ) {
-        let len = self.content.len();
+        let len = self.content.text.len();
         let found: Vec<_> = (found.into_iter())
             .filter(|range| range.start < range.end && range.end <= len)
             .collect();
@@ -437,7 +432,7 @@ impl TextField {
         if self.laid_out != self.content_version {
             return None;
         }
-        let rects = layout.selection_rects(range.start..range.end.min(self.content.len()));
+        let rects = layout.selection_rects(range.start..range.end.min(self.content.text.len()));
         let first = rects.first()?;
         let bounds = rects.iter().fold(*first, |all, rect| all.union(rect));
         Some(bounds + layout.text_origin)
@@ -449,7 +444,8 @@ impl TextField {
     }
 
     fn first_link(&self) -> Option<&rich::Span> {
-        self.spans
+        self.content
+            .spans
             .iter()
             .find(|span| matches!(span.style, rich::Style::Link(_)))
     }
@@ -461,20 +457,20 @@ impl TextField {
         let drawn = !self.pictures.is_empty()
             && (self.shown_images().iter()).any(|(range, _, shown)| at(range) && !shown.is_chip());
         if drawn {
-            return (self.spans.iter())
+            return (self.content.spans.iter())
                 .filter(|span| at(&span.range))
                 .find_map(|span| match &span.style {
                     rich::Style::Link(url) => Some(url.clone()),
                     _ => None,
                 });
         }
-        rich::link_at(&self.spans, offset).map(str::to_string)
+        rich::link_at(&self.content.spans, offset).map(str::to_string)
     }
 
     fn blank(focus_handle: FocusHandle, placeholder: SharedString) -> Self {
         Self {
             focus_handle,
-            content: String::new(),
+            content: Rich::plain(""),
             placeholder,
             wrap: false,
             newlines: false,
@@ -492,8 +488,6 @@ impl TextField {
             failed: HashSet::new(),
             muted: Vec::new(),
             faint: Vec::new(),
-            paragraphs: Vec::new(),
-            spans: Vec::new(),
             rich: false,
             typing_styles: None,
             link_press: None,
@@ -596,7 +590,7 @@ impl TextField {
     }
 
     pub fn text(&self) -> &str {
-        &self.content
+        &self.content.text
     }
 
     /// What it says while it's empty.
@@ -610,42 +604,18 @@ impl TextField {
     /// start; Tab and ⇧Tab in a list).
     pub fn rich(mut self) -> Self {
         self.rich = true;
-        self.paragraphs = vec![Paragraph::default(); self.content.split('\n').count()];
         self
     }
 
     /// What's written, as rich text.
-    pub fn rich_text(&self) -> Rich {
-        let mut rich = Rich {
-            text: self.content.clone(),
-            paragraphs: self.paragraphs.clone(),
-            spans: self.spans.clone(),
-        };
-        one_for_each_line(&mut rich.paragraphs, &rich.text);
-        rich
+    pub fn rich_text(&self) -> &Rich {
+        &self.content
     }
 
     /// Starts over with `rich` (as `set_text`).
     pub fn set_rich(&mut self, rich: &Rich, cursor: usize, cx: &mut Context<Self>) {
         self.set_text(&rich.text, cursor, cx);
-        self.paragraphs = rich.paragraphs.clone();
-        one_for_each_line(&mut self.paragraphs, &rich.text);
-        self.spans = rich.spans.clone();
-    }
-
-    /// Runs `change` on the text as rich text, then takes it back.
-    fn with_rich<R>(&mut self, change: impl FnOnce(&mut Rich) -> R) -> R {
-        let mut rich = Rich {
-            text: std::mem::take(&mut self.content),
-            paragraphs: std::mem::take(&mut self.paragraphs),
-            spans: std::mem::take(&mut self.spans),
-        };
-        one_for_each_line(&mut rich.paragraphs, &rich.text);
-        let result = change(&mut rich);
-        self.content = rich.text;
-        self.paragraphs = rich.paragraphs;
-        self.spans = rich.spans;
-        result
+        self.content = rich.clone();
     }
 
     /// The text changed, and `selection` is what's selected in it now: nothing known of the text
@@ -680,7 +650,7 @@ impl TextField {
 
     /// `offset`, kept within the text and off the middle of a character.
     fn within_text(&self, offset: usize) -> usize {
-        self.content.floor_char_boundary(offset)
+        self.content.text.floor_char_boundary(offset)
     }
 
     /// Selects `range` (kept within the text) and scrolls it into view.
@@ -700,14 +670,14 @@ impl TextField {
     /// Puts the cursor at the start or end of the text and scrolls it into view.
     pub fn move_cursor_to(&mut self, end: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.goal_x = None;
-        let offset = if end { self.content.len() } else { 0 };
+        let offset = if end { self.content.text.len() } else { 0 };
         self.move_to(offset, window, cx);
     }
 
     /// Puts the cursor after the text's last line with anything on it, before the empty ones.
     pub fn move_cursor_after_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.goal_x = None;
-        let offset = self.content.trim_end_matches('\n').len();
+        let offset = self.content.text.trim_end_matches('\n').len();
         self.move_to(offset, window, cx);
     }
 
@@ -717,8 +687,8 @@ impl TextField {
 
     /// Empties the field, as an edit (⌘Z brings the text back).
     pub fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.content.is_empty() {
-            self.edit(0..self.content.len(), "", EditKind::Other, window, cx);
+        if !self.content.text.is_empty() {
+            self.edit(0..self.content.text.len(), "", EditKind::Other, window, cx);
         }
     }
 
@@ -738,13 +708,9 @@ impl TextField {
     /// its line breaks are spaces, as they are typed or pasted (`edit`).
     pub fn set_text(&mut self, text: &str, cursor: usize, cx: &mut Context<Self>) {
         self.content = match self.newlines || self.read_only {
-            true => text.to_owned(),
-            false => one_line(text),
+            true => Rich::plain(text),
+            false => Rich::plain(&one_line(text)),
         };
-        if self.rich {
-            self.paragraphs = vec![Paragraph::default(); text.split('\n').count()];
-            self.spans.clear();
-        }
         let cursor = self.within_text(cursor);
         self.text_changed(cursor..cursor);
         self.last_edit = None;
@@ -793,8 +759,8 @@ impl TextField {
                 self.select_to(word.end, window, cx);
             }
             3 => {
-                let start = paragraph_start(&self.content, offset);
-                let end = paragraph_end(&self.content, offset);
+                let start = paragraph_start(&self.content.text, offset);
+                let end = paragraph_end(&self.content.text, offset);
                 self.move_to(start, window, cx);
                 self.select_to(end, window, cx);
             }
@@ -839,7 +805,7 @@ impl TextField {
         if self.is_selecting {
             self.select_to_place(self.place_for_mouse_position(event.position), window, cx);
         }
-        if self.read_only && !self.spans.is_empty() {
+        if self.read_only && !self.content.spans.is_empty() {
             let spot = self.link_spot(event.position);
             let over = spot.is_some();
             if over != self.over_link {
@@ -873,12 +839,13 @@ impl Render for TextField {
                     None => PictureState::Loading,
                     Some(Ok(image)) => {
                         let natural = image.natural;
-                        let small_square = (self.spans.iter()).any(|span| match &span.style {
-                            rich::Style::Image(picture) if picture.source == *source => {
-                                pictures::is_small_square(picture, natural, self.small_squares)
-                            }
-                            _ => false,
-                        });
+                        let small_square =
+                            (self.content.spans.iter()).any(|span| match &span.style {
+                                rich::Style::Image(picture) if picture.source == *source => {
+                                    pictures::is_small_square(picture, natural, self.small_squares)
+                                }
+                                _ => false,
+                            });
                         let why = match (pictures::is_tiny(natural), small_square) {
                             (true, _) => Some("too small to show"),
                             (false, true) => Some("a small square"),

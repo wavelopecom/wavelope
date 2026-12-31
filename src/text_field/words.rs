@@ -13,8 +13,8 @@ impl TextField {
     /// The word that a space, a punctuation mark or Return typed at `end` finishes, and where it
     /// is: what `add_diacritics` is given once that's typed.
     pub(super) fn word_finished_at(&self, end: usize) -> Option<(String, Range<usize>)> {
-        let range = word_finished_at(&self.content, end)?;
-        Some((self.content[range.clone()].to_string(), range))
+        let range = word_finished_at(&self.content.text, end)?;
+        Some((self.content.text[range.clone()].to_string(), range))
     }
 
     /// Tab, ⇧Tab or Return leaving the field (compose's `next_field`): the word being typed at
@@ -24,7 +24,7 @@ impl TextField {
         let cursor = self.cursor_offset();
         if !self.selected_range.is_empty()
             || self.typing_offset != Some(cursor)
-            || self.content[cursor..]
+            || self.content.text[cursor..]
                 .chars()
                 .next()
                 .is_some_and(char::is_alphanumeric)
@@ -51,8 +51,8 @@ impl TextField {
         if !self.spellcheck
             || self.read_only
             || !spelling::adds_diacritics(cx)
-            || self.content.get(range.clone()) != Some(word.as_str())
-            || self.spans.iter().any(|span| {
+            || self.content.text.get(range.clone()) != Some(word.as_str())
+            || self.content.spans.iter().any(|span| {
                 matches!(span.style, rich::Style::Mono | rich::Style::Link(_))
                     && span.range.start < range.end
                     && range.start < span.range.end
@@ -94,7 +94,7 @@ impl TextField {
     ) {
         let over =
             |span: &&rich::Span| span.range.start <= range.start && range.end <= span.range.end;
-        let styles = (self.spans.iter().filter(over)).map(|span| span.style.clone());
+        let styles = (self.content.spans.iter().filter(over)).map(|span| span.style.clone());
         self.typing_styles = Some(styles.collect());
         self.edit(range, text, EditKind::Other, window, cx);
         self.typing_styles = None;
@@ -126,12 +126,12 @@ impl TextField {
             self.checked_words.clear();
         }
         let being_typed = (self.typing_offset).filter(|_| self.selected_range.is_empty());
-        let mut misspelled = words_to_check(&self.content);
+        let mut misspelled = words_to_check(&self.content.text);
         misspelled.retain(|range| {
             if Some(range.end) == being_typed {
                 return false;
             }
-            let word = &self.content[range.clone()];
+            let word = &self.content.text[range.clone()];
             let correct = self.checked_words.get(word).copied().unwrap_or_else(|| {
                 let correct = spelling.is_correct(self.language, word);
                 self.checked_words.insert(word.to_string(), correct);
@@ -148,8 +148,9 @@ impl TextField {
         let Some(spelling) = cx.try_global::<Spelling>().filter(|_| self.spellcheck) else {
             return Vec::new();
         };
-        let mut words = words_to_check(&self.content);
-        words.retain(|range| !spelling.is_correct(self.language, &self.content[range.clone()]));
+        let mut words = words_to_check(&self.content.text);
+        words
+            .retain(|range| !spelling.is_correct(self.language, &self.content.text[range.clone()]));
         words
     }
 }

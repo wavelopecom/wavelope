@@ -10,7 +10,7 @@ use super::{
     DeleteWordLeft, Newline, Paste, Redo, TextField, Undo,
 };
 use crate::pasteboard;
-use crate::rich::{self, Kind, Paragraph, Rich, Span};
+use crate::rich::{self, Kind, Paragraph, Rich};
 
 impl TextField {
     /// Every edit goes through here: undo bookkeeping, spelling state, notifications.
@@ -35,18 +35,14 @@ impl TextField {
         // Typing goes on in the styles picked for it (⌘B, then a word).
         let typing_styles = self.typing_styles.take();
 
-        if self.rich {
-            let styles = typing_styles.clone();
-            self.with_rich(|rich| {
-                let styles = styles.unwrap_or_else(|| rich.typing_styles(range.start));
-                rich.replace(range.clone(), &new_text, &styles);
-                // A URL typed, ended by a space or a line break, is a link.
-                if new_text.chars().next().is_some_and(char::is_whitespace) {
-                    rich.link_url_before(range.start);
-                }
-            });
-        } else {
-            self.content.replace_range(range.clone(), &new_text);
+        let styles = match &typing_styles {
+            Some(styles) => styles.clone(),
+            None => self.content.typing_styles(range.start),
+        };
+        (self.content).replace(range.clone(), &new_text, &styles);
+        // A URL typed, ended by a space or a line break, is a link.
+        if self.rich && new_text.chars().next().is_some_and(char::is_whitespace) {
+            self.content.link_url_before(range.start);
         }
         let cursor = range.start + new_text.len();
         self.text_changed(cursor..cursor);
@@ -64,12 +60,12 @@ impl TextField {
     /// `- ` (or `* `) at the start of a paragraph of text makes it a bulleted list's item, `1. `
     /// a numbered one's, `> ` a quote, as Notes and Pages do. ⌘Z puts the characters back.
     fn autoformat(&mut self, cursor: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let start = paragraph_start(&self.content, cursor);
-        let line = paragraph_at(&self.content, cursor);
-        let Some(paragraph) = self.paragraphs.get(line).cloned() else {
+        let start = paragraph_start(&self.content.text, cursor);
+        let line = paragraph_at(&self.content.text, cursor);
+        let Some(paragraph) = self.content.paragraphs.get(line).cloned() else {
             return;
         };
-        let kind = match &self.content[start..cursor] {
+        let kind = match &self.content.text[start..cursor] {
             "- " | "* " | "• " => Some(Kind::Item {
                 depth: 0,
                 numbered: false,
@@ -88,7 +84,7 @@ impl TextField {
             return;
         }
         self.edit(start..cursor, "", EditKind::Other, window, cx);
-        if let Some(paragraph) = self.paragraphs.get_mut(line) {
+        if let Some(paragraph) = self.content.paragraphs.get_mut(line) {
             match kind {
                 Some(kind) => paragraph.kind = kind,
                 None => paragraph.quote = paragraph.quote.saturating_add(1),
@@ -102,8 +98,6 @@ impl TextField {
         Snapshot {
             content: self.content.clone(),
             selection: self.selected_range.clone(),
-            paragraphs: self.paragraphs.clone(),
-            spans: self.spans.clone(),
         }
     }
 
@@ -123,8 +117,6 @@ impl TextField {
 
     fn restore(&mut self, snapshot: Snapshot, window: &mut Window, cx: &mut Context<Self>) {
         self.content = snapshot.content;
-        self.paragraphs = snapshot.paragraphs;
-        self.spans = snapshot.spans;
         self.text_changed(snapshot.selection);
         self.last_edit = None;
         self.edited(window, cx);
@@ -163,7 +155,7 @@ impl TextField {
         let cursor = self.cursor_offset();
         if self.rich
             && self.selected_range.is_empty()
-            && paragraph_start(&self.content, cursor) == cursor
+            && paragraph_start(&self.content.text, cursor) == cursor
             && self.unformat_paragraph(cursor, window, cx)
         {
             return;
@@ -200,7 +192,7 @@ impl TextField {
         cx: &mut Context<Self>,
     ) {
         let cursor = self.cursor_offset();
-        self.delete_selection_or(paragraph_start(&self.content, cursor), window, cx)
+        self.delete_selection_or(paragraph_start(&self.content.text, cursor), window, cx)
     }
 
     pub(super) fn delete_to_paragraph_end(
@@ -210,9 +202,9 @@ impl TextField {
         cx: &mut Context<Self>,
     ) {
         let cursor = self.cursor_offset();
-        let mut end = paragraph_end(&self.content, cursor);
+        let mut end = paragraph_end(&self.content.text, cursor);
         // At the end of a paragraph, ⌃K joins it with the next one (as in Emacs and macOS).
-        if end == cursor && self.content[cursor..].starts_with('\n') {
+        if end == cursor && self.content.text[cursor..].starts_with('\n') {
             end = cursor + 1;
         }
         self.delete_selection_or(end, window, cx)
@@ -223,8 +215,8 @@ impl TextField {
         let cursor = self.cursor_offset();
         if self.rich
             && self.selected_range.is_empty()
-            && paragraph_start(&self.content, cursor) == cursor
-            && paragraph_end(&self.content, cursor) == cursor
+            && paragraph_start(&self.content.text, cursor) == cursor
+            && paragraph_end(&self.content.text, cursor) == cursor
             && self.unformat_paragraph(cursor, window, cx)
         {
             return;
@@ -266,7 +258,7 @@ impl TextField {
             // Its URLs are links.
             if self.rich {
                 let end = self.cursor_offset();
-                self.with_rich(|rich| rich.link_urls(start..end));
+                self.content.link_urls(start..end);
                 cx.notify();
             }
         }
@@ -276,7 +268,7 @@ impl TextField {
     fn paste_rich(&mut self, fragment: &Rich, window: &mut Window, cx: &mut Context<Self>) {
         let range = self.selected_range.clone();
         self.start_undo_step();
-        self.with_rich(|rich| rich.replace_with(range.clone(), fragment, true));
+        (self.content).replace_with(range.clone(), fragment, true);
         let cursor = range.start + fragment.text.len();
         self.text_changed(cursor..cursor);
         self.edited(window, cx);
@@ -297,7 +289,7 @@ impl TextField {
     pub fn copy_selection(&self, cx: &mut App) {
         if !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
-                self.content[self.selected_range.clone()].to_string(),
+                self.content.text[self.selected_range.clone()].to_string(),
             ));
             self.copy_html();
         }
@@ -305,10 +297,7 @@ impl TextField {
 
     /// What's copied as HTML too, beside its text, so it's pasted with its formatting.
     fn copy_html(&self) {
-        if self.paragraphs.is_empty() {
-            return;
-        }
-        let rich = self.rich_text().fragment(self.selected_range.clone());
+        let rich = self.content.fragment(self.selected_range.clone());
         let formatted = !rich.spans.is_empty()
             || rich
                 .paragraphs
@@ -353,9 +342,6 @@ pub(super) enum EditKind {
 }
 
 pub(super) struct Snapshot {
-    pub(super) content: String,
-    pub(super) selection: Range<usize>,
-    /// Rich text's (`TextField::rich`): what it's styled with.
-    pub(super) paragraphs: Vec<Paragraph>,
-    pub(super) spans: Vec<Span>,
+    content: Rich,
+    selection: Range<usize>,
 }

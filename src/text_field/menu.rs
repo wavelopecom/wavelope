@@ -64,6 +64,7 @@ impl TextField {
     ) -> ContextMenu {
         let word = self
             .content
+            .text
             .get(range.clone())
             .unwrap_or_default()
             .to_string();
@@ -299,7 +300,7 @@ impl TextField {
             return;
         };
         // The text may have changed while the menu was open.
-        if self.content.get(misspelling.range.clone()) == Some(misspelling.word.as_str()) {
+        if self.content.text.get(misspelling.range.clone()) == Some(misspelling.word.as_str()) {
             self.replace_word(misspelling.range.clone(), &replacement, window, cx);
             resolved(menu.anchor, misspelling.range, replacement.len(), cx);
         }

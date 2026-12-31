@@ -13,7 +13,6 @@ use super::{
     SelectLineStart, SelectRight, SelectUp, SelectWordLeft, SelectWordRight, TextField,
     TextFieldEvent, Up, WordLeft, WordRight,
 };
-use crate::rich::Paragraph;
 
 impl TextField {
     pub(super) fn cursor_offset(&self) -> usize {
@@ -88,31 +87,32 @@ impl TextField {
     }
 
     pub(super) fn previous_boundary(&self, offset: usize) -> usize {
-        previous_boundary(&self.content, offset)
+        previous_boundary(&self.content.text, offset)
     }
 
     pub(super) fn next_boundary(&self, offset: usize) -> usize {
-        next_boundary(&self.content, offset)
+        next_boundary(&self.content.text, offset)
     }
 
     pub(super) fn previous_word_start(&self, offset: usize) -> usize {
-        self.content[..offset]
+        self.content.text[..offset]
             .unicode_word_indices()
             .next_back()
             .map_or(0, |(index, _)| index)
     }
 
     fn next_word_end(&self, offset: usize) -> usize {
-        self.content[offset..]
+        self.content.text[offset..]
             .unicode_word_indices()
             .next()
-            .map_or(self.content.len(), |(index, word)| {
+            .map_or(self.content.text.len(), |(index, word)| {
                 offset + index + word.len()
             })
     }
 
     pub(super) fn word_range_at(&self, offset: usize) -> Range<usize> {
         self.content
+            .text
             .split_word_bound_indices()
             .map(|(start, segment)| start..start + segment.len())
             .find(|range| range.start <= offset && offset < range.end)
@@ -122,7 +122,7 @@ impl TextField {
     /// Start or end of the visual (wrapped) row the cursor is on.
     pub(super) fn row_boundary(&self, end: bool) -> (usize, bool) {
         let Some(layout) = &self.layout else {
-            return (if end { self.content.len() } else { 0 }, false);
+            return (if end { self.content.text.len() } else { 0 }, false);
         };
         let position = self.cursor_position(layout);
         // Far left: before a heading's marker too, which hangs left of the text.
@@ -147,7 +147,7 @@ impl TextField {
         if y < px(0.) {
             (0, false)
         } else if y >= layout.total_height {
-            (self.content.len(), false)
+            (self.content.text.len(), false)
         } else {
             let x = *self.goal_x.get_or_insert(position.x);
             layout.place_for_position(point(x, y))
@@ -325,7 +325,7 @@ impl TextField {
     ) {
         self.goal_x = None;
         self.move_to(
-            previous_paragraph_start(&self.content, self.cursor_offset()),
+            previous_paragraph_start(&self.content.text, self.cursor_offset()),
             window,
             cx,
         );
@@ -340,7 +340,7 @@ impl TextField {
     ) {
         self.goal_x = None;
         self.move_to(
-            next_paragraph_end(&self.content, self.cursor_offset()),
+            next_paragraph_end(&self.content.text, self.cursor_offset()),
             window,
             cx,
         );
@@ -353,7 +353,7 @@ impl TextField {
 
     pub(super) fn doc_end(&mut self, _: &DocEnd, window: &mut Window, cx: &mut Context<Self>) {
         self.goal_x = None;
-        self.move_to(self.content.len(), window, cx);
+        self.move_to(self.content.text.len(), window, cx);
     }
 
     pub(super) fn select_doc_start(
@@ -371,7 +371,7 @@ impl TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.select_to(self.content.len(), window, cx);
+        self.select_to(self.content.text.len(), window, cx);
     }
 
     pub(super) fn select_all(
@@ -381,7 +381,7 @@ impl TextField {
         cx: &mut Context<Self>,
     ) {
         self.move_to(0, window, cx);
-        self.select_to(self.content.len(), window, cx)
+        self.select_to(self.content.text.len(), window, cx)
     }
 }
 
@@ -400,11 +400,6 @@ pub(super) fn paragraph_end(text: &str, offset: usize) -> usize {
 /// Which paragraph `offset` is in, counted from 0.
 pub(super) fn paragraph_at(text: &str, offset: usize) -> usize {
     text[..offset].matches('\n').count()
-}
-
-/// Makes `paragraphs` as many as `text` has lines: any that were missing are plain.
-pub(super) fn one_for_each_line(paragraphs: &mut Vec<Paragraph>, text: &str) {
-    paragraphs.resize(text.split('\n').count(), Paragraph::default());
 }
 
 /// Where the letter before `offset` starts, whatever it's made of (`é` in two, a flag).

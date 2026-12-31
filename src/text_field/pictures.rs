@@ -263,7 +263,7 @@ impl TextField {
     /// How each of its images shows, in order: drawn, hidden, or a chip.
     pub(super) fn shown_images(&self) -> Vec<(Range<usize>, &rich::Picture, Shown)> {
         let image = rich::IMAGE.len_utf8();
-        (self.spans.iter())
+        (self.content.spans.iter())
             .filter_map(|span| match &span.style {
                 rich::Style::Image(picture) => Some((span.range.clone(), picture)),
                 _ => None,
@@ -315,7 +315,7 @@ impl TextField {
         let Some(PictureState::Loaded(loaded)) = self.picture_states.get(source) else {
             return None;
         };
-        let picture = (self.spans.iter()).find_map(|span| match &span.style {
+        let picture = (self.content.spans.iter()).find_map(|span| match &span.style {
             rich::Style::Image(picture) if picture.source == source => Some(picture),
             _ => None,
         })?;

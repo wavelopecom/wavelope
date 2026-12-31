@@ -24,7 +24,7 @@ impl EntityInputHandler for TextField {
     ) -> Option<String> {
         let range = self.range_from_utf16(&range_utf16);
         actual_range.replace(self.range_to_utf16(&range));
-        Some(self.content[range].to_string())
+        Some(self.content.text[range].to_string())
     }
 
     fn selected_text_range(
@@ -51,7 +51,7 @@ impl EntityInputHandler for TextField {
     }
 
     fn text_length_utf16(&mut self, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
-        Some(self.content.encode_utf16().count())
+        Some(self.content.text.encode_utf16().count())
     }
 
     fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
@@ -171,7 +171,7 @@ impl TextField {
     fn offset_from_utf16(&self, offset: usize) -> usize {
         let mut utf8_offset = 0;
         let mut utf16_count = 0;
-        for ch in self.content.chars() {
+        for ch in self.content.text.chars() {
             if utf16_count >= offset {
                 break;
             }
@@ -182,7 +182,7 @@ impl TextField {
     }
 
     fn offset_to_utf16(&self, offset: usize) -> usize {
-        self.content[..offset.min(self.content.len())]
+        self.content.text[..offset.min(self.content.text.len())]
             .encode_utf16()
             .count()
     }

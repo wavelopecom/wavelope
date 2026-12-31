@@ -507,7 +507,7 @@ fn shaped_text(
     base: &BaseStyle,
     text_system: &Rc<gpui::WindowTextSystem>,
 ) -> String {
-    let mut shown = field.content.clone();
+    let mut shown = field.content.text.clone();
     let plain = Paragraph::default();
     let faint = base.faint();
     // How wide an `M` is (`pictures::ROOM_LETTER`), at each size.
@@ -517,8 +517,8 @@ fn shaped_text(
             Shown::Chip => continue,
             Shown::Hidden => pictures::nothing(range.len()),
             Shown::Drawn { size, .. } => {
-                let line = paragraph_at(&field.content, range.start);
-                let paragraph = field.paragraphs.get(line).unwrap_or(&plain);
+                let line = paragraph_at(&field.content.text, range.start);
+                let paragraph = field.content.paragraphs.get(line).unwrap_or(&plain);
                 let base = match is_faint_line(&field.faint, range) {
                     true => &faint,
                     false => base,
@@ -593,19 +593,19 @@ pub(super) fn layout_lines(
     width: Option<Pixels>,
     window: &mut Window,
 ) -> Laid {
-    let content = field.content.as_str();
+    let content = field.content.text.as_str();
     let marked = field.marked_range.as_ref();
 
     // Where runs may change: around misspellings, composed text and rich text's spans.
     let mut boundaries = vec![0, content.len()];
-    let spans = field.spans.iter().map(|span| &span.range);
+    let spans = field.content.spans.iter().map(|span| &span.range);
     let current = field.found_current.and_then(|index| field.found.get(index));
     let marks = field.misspelled.iter().chain(marked).chain(current);
     for range in marks.chain(&field.muted).chain(&field.faint).chain(spans) {
         boundaries.extend([range.start, range.end].map(|offset| offset.min(content.len())));
     }
     // An image's character is a run of its own (`shape`).
-    for span in &field.spans {
+    for span in &field.content.spans {
         if matches!(span.style, rich::Style::Image(_)) {
             boundaries.push((span.range.start + rich::IMAGE.len_utf8()).min(content.len()));
         }
@@ -653,7 +653,7 @@ pub(super) fn layout_lines(
             true => &faint,
             false => base,
         };
-        let paragraph = field.paragraphs.get(index).unwrap_or(&plain);
+        let paragraph = field.content.paragraphs.get(index).unwrap_or(&plain);
         let heading = match paragraph.kind {
             Kind::Heading(level) => Some(level),
             _ => None,
@@ -895,7 +895,7 @@ fn table_columns(
     width: Option<Pixels>,
     text_system: &Rc<gpui::WindowTextSystem>,
 ) -> Vec<Option<Rc<Vec<Pixels>>>> {
-    let content = field.content.as_str();
+    let content = field.content.text.as_str();
     let mut lines = Vec::new();
     let mut start = 0;
     for text in content.split('\n') {
@@ -904,7 +904,7 @@ fn table_columns(
     }
     let faint = base.faint();
     let mut columns = vec![None; lines.len()];
-    let row_of = |index: usize| match field.paragraphs.get(index) {
+    let row_of = |index: usize| match field.content.paragraphs.get(index) {
         Some(Paragraph {
             kind: Kind::Row { cells, first },
             quote,
@@ -1042,9 +1042,14 @@ fn runs(
     } = context;
     let marked = field.marked_range.as_ref();
     // Of what the text has all along it, what's over this stretch: each run looks through that.
-    let spans = over(&field.spans, |span| &span.range, &field.content, &range);
-    let drawn = over(drawn, |drawn| drawn, &field.content, &range);
-    let misspelled = over(&field.misspelled, |word| word, &field.content, &range);
+    let spans = over(
+        &field.content.spans,
+        |span| &span.range,
+        &field.content.text,
+        &range,
+    );
+    let drawn = over(drawn, |drawn| drawn, &field.content.text, &range);
+    let misspelled = over(&field.misspelled, |word| word, &field.content.text, &range);
     // A few, over many lines each.
     let parts = |parts: &[Range<usize>]| -> Vec<Range<usize>> {
         (parts.iter())

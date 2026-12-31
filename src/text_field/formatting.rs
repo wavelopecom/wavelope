@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use gpui::{Context, Window};
 
-use super::movement::{one_for_each_line, paragraph_at};
+use super::movement::paragraph_at;
 use super::{
     Indent, Outdent, TextField, TextFieldEvent, ToggleBold, ToggleCode, ToggleItalic,
     ToggleStrikethrough,
@@ -16,7 +16,7 @@ impl TextField {
     /// Changes how the text looks, not what it says: a step of its own to undo.
     pub(super) fn restyle(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Rich)) {
         self.start_undo_step();
-        self.with_rich(change);
+        change(&mut self.content);
         self.revision += 1;
         cx.emit(TextFieldEvent::Changed);
         cx.notify();
@@ -30,8 +30,8 @@ impl TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let line = paragraph_at(&self.content, offset);
-        let Some(paragraph) = self.paragraphs.get(line).cloned() else {
+        let line = paragraph_at(&self.content.text, offset);
+        let Some(paragraph) = self.content.paragraphs.get(line).cloned() else {
             return false;
         };
         if paragraph.kind.is_text() && paragraph.quote == 0 {
@@ -56,8 +56,7 @@ impl TextField {
         change: impl FnMut(&mut Paragraph),
     ) {
         self.start_undo_step();
-        one_for_each_line(&mut self.paragraphs, &self.content);
-        self.paragraphs[lines].iter_mut().for_each(change);
+        self.content.paragraphs[lines].iter_mut().for_each(change);
         self.revision += 1;
         window.notify_text_input_changed(&self.focus_handle);
         cx.emit(TextFieldEvent::Changed);
@@ -67,17 +66,13 @@ impl TextField {
     /// The paragraphs the selection is in.
     fn selected_lines(&self) -> Range<usize> {
         let selected = &self.selected_range;
-        paragraph_at(&self.content, selected.start)..paragraph_at(&self.content, selected.end) + 1
+        paragraph_at(&self.content.text, selected.start)
+            ..paragraph_at(&self.content.text, selected.end) + 1
     }
 
     /// Whether all the paragraphs `lines` are as `matches` says.
-    fn all_paragraphs(
-        &mut self,
-        lines: &Range<usize>,
-        matches: impl Fn(&Paragraph) -> bool,
-    ) -> bool {
-        one_for_each_line(&mut self.paragraphs, &self.content);
-        self.paragraphs[lines.clone()].iter().all(matches)
+    fn all_paragraphs(&self, lines: &Range<usize>, matches: impl Fn(&Paragraph) -> bool) -> bool {
+        self.content.paragraphs[lines.clone()].iter().all(matches)
     }
 
     /// ⌘B, ⌘I, ⌘⇧X, ⌘E: the selection (or what's typed next) bold, italic, struck through or
@@ -92,7 +87,7 @@ impl TextField {
             let mut styles = self
                 .typing_styles
                 .clone()
-                .unwrap_or_else(|| self.rich_text().typing_styles(range.start));
+                .unwrap_or_else(|| self.content.typing_styles(range.start));
             match styles.iter().position(|other| *other == style) {
                 Some(at) => {
                     styles.remove(at);
@@ -156,7 +151,7 @@ impl TextField {
         if !self.rich {
             return Formats::default();
         }
-        let rich = self.rich_text();
+        let rich = &self.content;
         let range = self.selected_range.clone();
         let styles = if range.is_empty() {
             self.typing_styles
@@ -176,7 +171,7 @@ impl TextField {
         let link = if range.is_empty() {
             self.link_around(range.start).is_some()
         } else {
-            self.spans.iter().any(|span| {
+            self.content.spans.iter().any(|span| {
                 matches!(span.style, rich::Style::Link(_))
                     && span.range.start < range.end
                     && range.start < span.range.end
@@ -228,9 +223,9 @@ impl TextField {
             cx.notify();
             return;
         }
-        let mut plain = self.rich_text();
+        let mut plain = self.content.clone();
         plain.unstyle(range.clone());
-        if plain.spans == self.spans {
+        if plain.spans == self.content.spans {
             return;
         }
         self.restyle(cx, |rich| rich.unstyle(range));
@@ -286,7 +281,10 @@ impl TextField {
             && self.spelling_menu_word().is_none()
             && lines.clone().all(|line| {
                 matches!(
-                    self.paragraphs.get(line).map(|paragraph| &paragraph.kind),
+                    self.content
+                        .paragraphs
+                        .get(line)
+                        .map(|paragraph| &paragraph.kind),
                     Some(Kind::Item { .. })
                 )
             });
