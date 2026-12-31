@@ -2044,6 +2044,49 @@ fn a_change_that_fails_by_itself_doesnt_hold_up_the_rest() {
 }
 
 #[test]
+fn a_submission_refused_asks_for_the_identity_again() {
+    let (dir, store, mut engine, fake) = with_fake(|method, arguments| {
+        let submits = &arguments["create"]["s"];
+        Ok(match method {
+            "Identity/get" => {
+                json!({"state": "i", "list": [{"id": "new", "email": "me@example.com"}]})
+            }
+            // Made by the first try.
+            "Email/query" => json!({"ids": ["made-m"], "queryState": "q"}),
+            "Email/get" => got(arguments, |id| {
+                let mut email = fake_email(id, "Saturday?");
+                email["mailboxIds"] = json!({"D": true});
+                email["keywords"] = json!({"$draft": true});
+                email["messageId"] = json!(["plans@example.com"]);
+                email
+            }),
+            "EmailSubmission/set" if submits["identityId"] == "gone" => {
+                json!({"notCreated": {"s": {"type": "invalidProperties"}}})
+            }
+            _ => all_set(arguments),
+        })
+    });
+    let id = sent_here(&store);
+    let db = Connection::open(dir.path().join("mail.sqlite")).unwrap();
+    db.execute("UPDATE emails SET message_id = '<plans@example.com>'", [])
+        .unwrap();
+    // The identity was deleted on the server, and made again.
+    store.set_sync_value("identity", "gone").unwrap();
+    let from = store.email(id).unwrap().unwrap().from.email;
+    store.set_sync_value("identity_from", &from).unwrap();
+    engine.send_changes().unwrap();
+    assert!(store.waits_to_be_sent(id).unwrap());
+    db.execute("UPDATE pending_changes SET retry_at = NULL", [])
+        .unwrap();
+    engine.send_changes().unwrap();
+    assert!(!store.waits_to_be_sent(id).unwrap());
+    let sent_as: Vec<Value> = (fake.asked("EmailSubmission/set").iter())
+        .map(|set| set["create"]["s"]["identityId"].clone())
+        .collect();
+    assert_eq!(sent_as, ["gone", "new"]);
+}
+
+#[test]
 fn a_server_thats_down_ends_the_pass_with_nothing_put_off() {
     let (dir, store, mut engine, _fake) = with_fake(|_, _| Err("503"));
     let written = draft("friend@example.com", "Plans", "Attached.", None);
@@ -2485,6 +2528,40 @@ fn a_card_the_server_refuses_is_left_alone_for_a_while() {
     rename_nina(&store, "N. Novak");
     engine.send_changes().unwrap();
     assert_eq!(fake.asked("ContactCard/set").len(), 2);
+}
+
+#[test]
+fn a_new_card_refused_asks_for_the_address_book_again() {
+    let card = Some(ninas_card("Nina"));
+    let (_dir, store, mut engine, fake) = changed_elsewhere(
+        ninas(1, json!({})),
+        card,
+        |method, arguments| match method {
+            "Email/changes" => Some(Ok(json!({"newState": "e1"}))),
+            "ContactCard/set" => {
+                let refused = |key: &String| (key.clone(), json!({"type": "invalidProperties"}));
+                let created = arguments["create"].as_object().unwrap();
+                let refused: serde_json::Map<_, _> = created.keys().map(refused).collect();
+                Some(Ok(json!({"notCreated": refused})))
+            }
+            _ => None,
+        },
+    );
+    store.card_destroyed("C1").unwrap();
+    store.set_sync_value("address_book", "gone").unwrap();
+    engine.send_changes().unwrap();
+    let sets = fake.asked("ContactCard/set");
+    assert_eq!(
+        sets[0]["create"]["c0"]["addressBookIds"],
+        json!({"gone": true})
+    );
+    engine.refused = Refused::default();
+    engine.send_changes().unwrap();
+    let sets = fake.asked("ContactCard/set");
+    assert_eq!(
+        sets[1]["create"]["c0"]["addressBookIds"],
+        json!({"K": true})
+    );
 }
 
 #[test]

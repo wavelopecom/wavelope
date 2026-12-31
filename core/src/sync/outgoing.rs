@@ -801,6 +801,8 @@ impl Engine {
             }
         });
         if let Err(error) = submitted {
+            // The identity kept may be gone from the server, and another made: asked for again.
+            self.store().delete_sync_value(IDENTITY)?;
             return self.made_not_sent(pending, &id, &drafts, &error);
         }
         self.store().in_transaction(|store| {

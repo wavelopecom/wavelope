@@ -724,7 +724,7 @@ impl Engine {
                     self.store().card_written(write, id, blob.as_deref())?;
                     log::info!("cards: wrote contact {}'s card {id}", write.contact);
                 }
-                Err(error) => self.card_refused(&write.uid, &what_goes(write), error),
+                Err(error) => self.card_refused(&write.uid, &what_goes(write), goes, error)?,
             }
         }
         if let Some((group, goes)) = &batch.group {
@@ -734,7 +734,7 @@ impl Engine {
                     self.store().group_written(id, &group.members)?;
                     log::info!("cards: the News group has {} members", group.members.len());
                 }
-                Err(error) => self.card_refused(NEWS_GROUP, &group_goes(group), error),
+                Err(error) => self.card_refused(NEWS_GROUP, &group_goes(group), goes, error)?,
             }
         }
         for id in destroy {
@@ -750,11 +750,25 @@ impl Engine {
         Ok(())
     }
 
-    /// The server refused card `uid`, saying `what`: it's tried again later.
-    fn card_refused(&mut self, uid: &str, what: &str, error: Option<&jmap::SetError>) {
-        let why = jmap::why_not(error);
-        log::warn!("cards: the server refused card {uid}: {why}");
+    /// The server refused card `uid`, which went as `goes`, saying `what`: it's tried again
+    /// later.
+    fn card_refused(
+        &mut self,
+        uid: &str,
+        what: &str,
+        goes: &Goes,
+        error: Option<&jmap::SetError>,
+    ) -> Result<()> {
+        log::warn!(
+            "cards: the server refused card {uid}: {}",
+            jmap::why_not(error)
+        );
         self.refused.add(uid, what, Utc::now());
+        if let Goes::Made(_) = goes {
+            // The address book it was to be made in may be gone: it's asked for again.
+            self.store().delete_sync_value(ADDRESS_BOOK)?;
+        }
+        Ok(())
     }
 }
 
