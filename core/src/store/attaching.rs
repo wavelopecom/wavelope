@@ -14,12 +14,25 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use rusqlite::params;
+use tempfile::TempDir;
 
 use super::{Attachment, Change, EmailId, Store, cache::file_name};
+
+/// How the folder of a file copied starts, till it's an attachment's (`<id>-…`).
+const UNATTACHED: &str = "0-";
+
+/// A file copied into a folder of its own in `Attachments/`, no row's yet: dropped, it goes.
+struct Copied {
+    dir: TempDir,
+    /// Its name in the folder.
+    name: String,
+    /// As big as it was copied.
+    size: u64,
+}
 
 impl Store {
     /// Attaches the file at `source` to draft `id`, copied now: its row, as it is. A folder is
@@ -34,7 +47,7 @@ impl Store {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| "attachment".into());
-        self.attach(id, &name, &mime_type_of(&name), meta.len(), |path| {
+        self.attach(id, &name, &mime_type_of(&name), |path| {
             copy_file(source, path)
         })
     }
@@ -47,48 +60,35 @@ impl Store {
         mime_type: &str,
         data: &[u8],
     ) -> Result<Attachment> {
-        self.attach(id, name, mime_type, data.len() as u64, |path| {
+        self.attach(id, name, mime_type, |path| {
             Ok(fs::File::create_new(path)?.write_all(data)?)
         })
     }
 
-    /// A row for a file of `size` attached to draft `id`, its copy written by `write` into a
-    /// folder of its own, made for it.
+    /// A row for a file attached to draft `id`, its copy written by `write`. It's written before
+    /// the database is locked: a big file from a slow disk takes longer than the sync's own
+    /// writes would wait.
     fn attach(
         &self,
         id: EmailId,
         name: &str,
         mime_type: &str,
-        size: u64,
         write: impl FnOnce(&Path) -> Result<()>,
     ) -> Result<Attachment> {
+        self.ensure_draft(id)?;
+        let copied = self.copy_in(name, write)?;
         self.in_transaction(|store| {
             store.ensure_draft(id)?;
-            let attachment = store.add_attachment(id, name, mime_type, size, None)?;
-            let root = store.attachments_dir();
-            fs::create_dir_all(&root)?;
-            ensure!(
-                root.symlink_metadata()?.is_dir(),
-                "invalid attachment folder"
-            );
-            let dir = tempfile::Builder::new()
-                .prefix(&format!("{attachment}-"))
-                .permissions(fs::Permissions::from_mode(0o700))
-                .tempdir_in(&root)?;
-            let path = dir.path().join(file_name(name));
-            write(&path)?;
-            // What was copied, as big as it is now.
-            let size = fs::metadata(&path)?.len();
+            let attachment = store.add_attachment(id, name, mime_type, copied.size, None)?;
+            let path = copied.become_of(attachment)?;
             store.connection.execute(
-                "UPDATE attachments SET path = ?2, size = ?3 WHERE id = ?1",
+                "UPDATE attachments SET path = ?2 WHERE id = ?1",
                 params![
                     attachment,
                     path.to_str().context("invalid attachment path")?,
-                    size as i64
                 ],
             )?;
             store.record_change(id, Change::Draft)?;
-            let _ = dir.keep();
             log::debug!(
                 "attached {} to draft {id} as attachment {attachment}",
                 path.display()
@@ -97,6 +97,26 @@ impl Store {
                 .attachment(attachment)?
                 .context("the attachment is gone")
         })
+    }
+
+    /// The file named `name` that `write` writes, in a new folder in `Attachments/`: attachment
+    /// 0's, which none is, so what a crash leaves of it is cleared (`sweep_attachments`).
+    fn copy_in(&self, name: &str, write: impl FnOnce(&Path) -> Result<()>) -> Result<Copied> {
+        let root = self.attachments_dir();
+        fs::create_dir_all(&root)?;
+        ensure!(
+            root.symlink_metadata()?.is_dir(),
+            "invalid attachment folder"
+        );
+        let dir = tempfile::Builder::new()
+            .prefix(UNATTACHED)
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in(&root)?;
+        let name = file_name(name);
+        let path = dir.path().join(&name);
+        write(&path)?;
+        let size = fs::metadata(&path)?.len();
+        Ok(Copied { dir, name, size })
     }
 
     /// Rows for `files` (another message's: a forward's), on draft `id`: each the same blob,
@@ -115,8 +135,7 @@ impl Store {
                         store.add_attachment(id, name, mime_type, file.size, Some(blob))?
                     }
                     (None, Some(path)) => {
-                        let copied = store
-                            .attach(id, name, mime_type, file.size, |to| copy_file(path, to))?;
+                        let copied = store.attach(id, name, mime_type, |to| copy_file(path, to))?;
                         copied.id
                     }
                     (None, None) => continue,
@@ -239,6 +258,23 @@ impl Store {
     }
 }
 
+impl Copied {
+    /// It's attachment `attachment`'s now, its folder named so: where the file is.
+    fn become_of(self, attachment: i64) -> Result<PathBuf> {
+        let made = (self.dir.path().file_name())
+            .and_then(|name| name.to_str()?.strip_prefix(UNATTACHED))
+            .context("invalid attachment folder")?;
+        let dir = self
+            .dir
+            .path()
+            .with_file_name(format!("{attachment}-{made}"));
+        fs::rename(self.dir.path(), &dir)?;
+        // Not there to clear any more.
+        let _ = self.dir.keep();
+        Ok(dir.join(self.name))
+    }
+}
+
 fn copy_file(from: &Path, to: &Path) -> Result<()> {
     fs::copy(from, to).with_context(|| format!("copying {}", from.display()))?;
     Ok(())
@@ -296,4 +332,63 @@ pub fn mime_type_of(name: &str) -> String {
         _ => "application/octet-stream",
     };
     kind.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::*;
+    use crate::spelling::Language;
+    use crate::store::Draft;
+
+    #[test]
+    fn a_file_is_copied_with_the_database_free_and_one_that_cant_be_leaves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("mail.sqlite");
+        let store = Store::open(&file).unwrap();
+        let draft = Draft {
+            to: String::new(),
+            cc: String::new(),
+            bcc: String::new(),
+            subject: "Plans".into(),
+            body: "Here they are.".into(),
+            rich: None,
+            language: Language::EnglishUs,
+            in_reply_to: None,
+        };
+        let id = store.save_draft(None, &draft, Utc::now()).unwrap();
+        // The sync's thread writes meanwhile, on a connection of its own.
+        let other = rusqlite::Connection::open(&file).unwrap();
+        other.busy_timeout(std::time::Duration::ZERO).unwrap();
+        let attached = store
+            .attach(id, "plan.pdf", "application/pdf", |path| {
+                fs::write(path, b"%PDF plan")?;
+                other.execute("UPDATE threads SET id = id", [])?;
+                Ok(())
+            })
+            .unwrap();
+        let path = attached.path.unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"%PDF plan");
+        assert_eq!(attached.size, 9);
+        let folder = path.parent().unwrap().file_name().unwrap();
+        let named = format!("{}-", attached.id);
+        assert!(folder.to_str().unwrap().starts_with(&named));
+
+        // Its disk pulled out half way.
+        let failed = store.attach(id, "big.mov", "video/quicktime", |path| {
+            fs::write(path, b"half")?;
+            bail!("the disk is gone")
+        });
+        assert!(failed.is_err());
+        assert_eq!(store.attachments(id).unwrap().len(), 1);
+        let folders = fs::read_dir(store.attachments_dir()).unwrap().count();
+        assert_eq!(folders, 1, "only the plan's");
+        // The app killed half way: what's left is cleared as it starts.
+        let left = store.attachments_dir().join("0-half");
+        fs::create_dir(&left).unwrap();
+        fs::write(left.join("big.mov"), b"half").unwrap();
+        assert_eq!(store.sweep_attachments().unwrap(), 1);
+        assert!(!left.exists() && path.exists());
+    }
 }
