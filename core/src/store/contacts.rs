@@ -117,6 +117,9 @@ fn contact_row(row: &Row) -> rusqlite::Result<Contact> {
     })
 }
 
+/// A spammer among `contacts c` (`ContactStatus::Spammer`).
+const SPAMMER: &str = "c.spam AND NOT c.approved AND NOT c.blocked";
+
 impl Store {
     /// Every contact, in alphabetical order (`contacts::sort`): by name, or by address without
     /// one, ignoring case and diacritics.
@@ -131,9 +134,9 @@ impl Store {
 
     /// The spammers (`ContactStatus::Spammer`), whose picture is the spammer's (`avatars.rs`).
     pub fn spammers(&self) -> Result<std::collections::HashSet<ContactId>> {
-        let mut statement = self.connection.prepare_cached(
-            "SELECT id FROM contacts WHERE spam AND NOT approved AND NOT blocked",
-        )?;
+        let mut statement = self
+            .connection
+            .prepare_cached(&format!("SELECT id FROM contacts c WHERE {SPAMMER}"))?;
         let rows = statement.query_map([], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -144,7 +147,7 @@ impl Store {
         let theirs = match group {
             ContactStatus::Known => "c.approved AND NOT c.blocked AND NOT c.me AND c.agent IS NULL",
             ContactStatus::New => "NOT c.approved AND NOT c.blocked AND NOT c.spam",
-            ContactStatus::Spammer => "NOT c.approved AND NOT c.blocked AND c.spam",
+            ContactStatus::Spammer => SPAMMER,
             ContactStatus::Blocked => "c.blocked",
             ContactStatus::Agent => "c.agent IS NOT NULL",
         };
@@ -299,17 +302,7 @@ impl Store {
                 )?;
             }
             None => {
-                self.connection.execute(
-                    "INSERT INTO contacts (name, first_seen_at) VALUES (?1, ?2)",
-                    params![from.name.trim(), at],
-                )?;
-                let id = ContactId(self.connection.last_insert_rowid());
-                self.give_face(id)?;
-                self.connection.execute(
-                    "INSERT INTO contact_addresses (address, contact_id, position)
-                     VALUES (?1, ?2, 0)",
-                    params![from.email.trim().to_lowercase(), id],
-                )?;
+                self.new_contact(&from.email, &from.name, Some(at), false, false)?;
             }
         }
         self.sender(&from.email)?.context("the sender is gone")
@@ -330,18 +323,31 @@ impl Store {
             return Ok(None);
         }
         self.in_transaction(|store| {
-            store.connection.execute(
-                "INSERT INTO contacts (name, first_seen_at, approved, news) VALUES (?1, ?2, 1, ?3)",
-                params![name.trim(), at.map(timestamp), news],
-            )?;
-            let id = ContactId(store.connection.last_insert_rowid());
-            store.give_face(id)?;
-            store.connection.execute(
-                "INSERT INTO contact_addresses (address, contact_id, position) VALUES (?1, ?2, 0)",
-                params![address.trim().to_lowercase(), id],
-            )?;
-            Ok(Some(id))
+            (store.new_contact(address, name, at.map(timestamp), true, news)).map(Some)
         })
+    }
+
+    /// A contact for an address no one has yet, with a face, first seen `at`: a new sender, or
+    /// `approved`, their mail to News if `news`.
+    fn new_contact(
+        &self,
+        address: &str,
+        name: &str,
+        at: Option<String>,
+        approved: bool,
+        news: bool,
+    ) -> Result<ContactId> {
+        self.connection.execute(
+            "INSERT INTO contacts (name, first_seen_at, approved, news) VALUES (?1, ?2, ?3, ?4)",
+            params![name.trim(), at, approved, news],
+        )?;
+        let id = ContactId(self.connection.last_insert_rowid());
+        self.give_face(id)?;
+        self.connection.execute(
+            "INSERT INTO contact_addresses (address, contact_id, position) VALUES (?1, ?2, 0)",
+            params![address.trim().to_lowercase(), id],
+        )?;
+        Ok(id)
     }
 
     /// Sets contact `id`'s flags, without moving their mail (for the sample mail, and an undo).

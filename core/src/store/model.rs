@@ -341,6 +341,11 @@ impl Sender {
     pub fn sortable(&self) -> bool {
         !self.me && self.agent.is_none()
     }
+
+    /// Their contact's (`Contact::status`).
+    pub fn status(&self) -> ContactStatus {
+        ContactStatus::by(self.agent, self.approved, self.blocked, self.spam)
+    }
 }
 
 id_type!(
@@ -426,13 +431,20 @@ impl Contact {
     }
 
     pub fn status(&self) -> ContactStatus {
-        if self.agent.is_some() {
+        ContactStatus::by(self.agent, self.approved, self.blocked, self.spam)
+    }
+}
+
+impl ContactStatus {
+    /// By a contact's flags. `contacts::SPAMMER` says the same of a spammer in SQL.
+    fn by(agent: Option<AgentKind>, approved: bool, blocked: bool, spam: bool) -> Self {
+        if agent.is_some() {
             ContactStatus::Agent
-        } else if self.blocked {
+        } else if blocked {
             ContactStatus::Blocked
-        } else if self.approved {
+        } else if approved {
             ContactStatus::Known
-        } else if self.spam {
+        } else if spam {
             ContactStatus::Spammer
         } else {
             ContactStatus::New

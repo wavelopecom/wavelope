@@ -5,6 +5,7 @@
 //! Timestamps are RFC 3339 UTC strings with milliseconds (`2026-11-29T15:04:05.123Z`), so they
 //! read well in `sqlite3` and sort as text.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -280,16 +281,9 @@ impl Store {
     /// Every spammer's mail in Sort through to Spam (`file_spammer`), once (`FILE_SPAMMERS`).
     fn file_spammers(&self) -> Result<()> {
         self.in_transaction(|store| {
-            let spammers: Vec<ContactId> = store
-                .connection
-                .prepare(
-                    "SELECT id FROM contacts WHERE spam AND NOT approved AND NOT blocked
-                     ORDER BY id",
-                )?
-                .query_map([], |row| row.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
+            let spammers = store.spammers()?;
             let mut moved = 0;
-            for contact in spammers {
+            for contact in BTreeSet::from_iter(spammers) {
                 moved += store.file_spammer(contact)?.len();
             }
             if moved > 0 {
@@ -409,8 +403,7 @@ impl Store {
         // A new sender's mail come in as spam (the server's filter, `Mailbox::Junk`) makes them a
         // spammer, the rest of theirs in Sort through going to Spam with it, once it's in.
         let new_spammer = sender.as_ref().filter(|sender| {
-            mailbox == Mailbox::Junk
-                && !(sender.spam || sender.approved || sender.blocked || sender.me)
+            mailbox == Mailbox::Junk && sender.status() == ContactStatus::New && !sender.me
         });
         let joins = email
             .thread
@@ -665,9 +658,7 @@ impl Store {
 
     /// Whether the message with `id` is a draft in Drafts: one to write on (not one in the Trash).
     pub fn in_drafts(&self, id: EmailId) -> Result<bool> {
-        Ok(self
-            .email(id)?
-            .is_some_and(|email| email.mailbox == Mailbox::Drafts))
+        Ok(self.place_of(id)? == Some(Mailbox::Drafts))
     }
 
     /// The HTML part of the message with `id`, as it came: none without one.
@@ -1335,7 +1326,7 @@ impl Store {
 /// Where mail from `sender` that came for `mailbox` goes: a blocked sender's to Blocked (but in
 /// the Trash), and what came for the inbox, a spammer's to Spam and a newsletter's to News.
 fn place_from(sender: &Sender, mailbox: Mailbox) -> Mailbox {
-    let spammer = sender.spam && !sender.approved && !sender.blocked;
+    let spammer = sender.status() == ContactStatus::Spammer;
     match mailbox {
         mailbox if sender.blocked && Mailbox::BLOCKED_FROM.contains(&mailbox) => Mailbox::Blocked,
         Mailbox::Inbox if spammer => Mailbox::Junk,
