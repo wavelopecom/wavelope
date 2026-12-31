@@ -1,6 +1,6 @@
 //! Changes to messages: where each thread is (and every message of it with it), whether a message
 //! is read, the Trash and Spam emptied, and what the server is told of it (`pending_changes`,
-//! which the sync in Phase 6 sends, a message's at a time).
+//! which the sync sends, a message's at a time).
 
 use std::collections::{BTreeSet, HashSet};
 

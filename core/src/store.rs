@@ -1,6 +1,6 @@
 //! SQLite storage. Wavelope is offline first: every view reads this database and every action
-//! writes to it right away. Phase 6 syncs it with the server over JMAP in the background: it fills
-//! the tables from `Email/get` and pushes `pending_changes`.
+//! writes to it right away. The sync (`sync.rs`) fills the tables from the server over JMAP, and
+//! sends it `pending_changes`, in the background.
 //!
 //! Timestamps are RFC 3339 UTC strings with milliseconds (`2026-11-29T15:04:05.123Z`), so they
 //! read well in `sqlite3` and sort as text.
@@ -325,7 +325,7 @@ impl Store {
 
     /// Runs `f` in one transaction: all of its writes happen, or none. The outermost one takes
     /// the write lock from the start (`BEGIN IMMEDIATE`): otherwise a write from another
-    /// connection (the sync's, in Phase 6) between its first read and its first write would make
+    /// connection (the sync's) between its first read and its first write would make
     /// it fail. One inside another is a savepoint (sending a draft while the sample mail is
     /// stored).
     pub fn in_transaction<T>(&self, f: impl FnOnce(&Self) -> Result<T>) -> Result<T> {

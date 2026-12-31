@@ -115,8 +115,7 @@ impl Store {
         Ok(())
     }
 
-    /// Who mail is sent as: me (`Contact::me`), by my name and my first address. (Phase 6
-    /// takes it from the server's identities.)
+    /// Who mail is sent as: me (`Contact::me`), by my name and my first address.
     pub fn identity(&self) -> Result<Address> {
         let me = self.me()?.context("there's no contact for me")?;
         Ok(Address::new(me.name.trim(), me.first_address()))

@@ -51,14 +51,13 @@ macro_rules! id_type {
 id_type!(
     /// A message's id here (`emails.id`), never given to another once it's gone (AUTOINCREMENT):
     /// changes for the server, undo, threads and replies name a message by it. Not the server's
-    /// id (`jmap_id`, Phase 6).
+    /// id (`jmap_id`).
     EmailId
 );
 
 id_type!(
     /// A thread's id here (`threads.id`), never given to another (AUTOINCREMENT). Every message
-    /// is in one; a message on its own is a thread of one. Not the server's (`threads.jmap_id`,
-    /// Phase 6).
+    /// is in one; a message on its own is a thread of one. Not the server's (`threads.jmap_id`).
     ThreadId
 );
 
@@ -129,7 +128,7 @@ impl Role {
 
     /// The mailbox a message is in, in a thread in `thread` (`None`: a thread with no mail that
     /// came in): mail that came in is where its thread is; mine is in Sent or Drafts, or in the
-    /// Trash with its thread. As the server has it (Phase 6), and as a list of messages lists it.
+    /// Trash with its thread. As the server has it, and as a list of messages lists it.
     /// `rows::MAILBOX_OF` says the same in SQL.
     pub fn mailbox_in(self, thread: Option<Mailbox>) -> Mailbox {
         match (self, thread) {
@@ -649,7 +648,7 @@ impl DeletedDraft {
     }
 }
 
-/// A message coming in (sample mail now, the server's in Phase 6).
+/// A message coming in (the server's, or sample mail).
 pub struct Incoming<'a> {
     pub jmap_id: Option<JmapEmailId>,
     pub bcc: &'a str,

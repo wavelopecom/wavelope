@@ -931,7 +931,7 @@ fn standing(store: &Store, id: EmailId) -> Result<Standing> {
 fn change(store: &Store, action: MailAction, email_id: EmailId) -> Result<Option<Done>> {
     let email = store.email(email_id)?.context("the message is gone")?;
     // A blocked sender's mail is all in Blocked: only letting them in takes it out (`s`, `q`,
-    // `n`), and only the Trash takes it from there.
+    // `⇧N`), and only the Trash takes it from there.
     if matches!(
         action,
         MailAction::Archive | MailAction::GetBackTo | MailAction::Spam

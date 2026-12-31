@@ -299,9 +299,9 @@ impl Store {
     /// what it answers, which comes out of the Trash if it's there (back where it was). It gets a
     /// Message-ID of its own (so the sync can tell whether the server has it already, after a
     /// send that timed out), and a reply the References of what it answers. One to anyone
-    /// blocked is refused (`blocked_recipients`), and stays a draft. (Phase 6 submits it over
-    /// JMAP.) An AI agent it's to is asked it (`agent_questions`); to none but agents, it isn't
-    /// sent to the server at all.
+    /// blocked is refused (`blocked_recipients`), and stays a draft. The sync submits it
+    /// (`Change::Send`). An AI agent it's to is asked it (`agent_questions`); to none but agents,
+    /// it isn't sent to the server at all.
     pub fn send_draft(&self, id: EmailId, signature: &str, at: DateTime<Utc>) -> Result<()> {
         self.in_transaction(|store| {
             let Some(email) = store.email(id)? else {
