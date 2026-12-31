@@ -209,7 +209,7 @@ fn builds_every_moment_again() {
         }
         if steps.next(3) == 0 {
             clock.advance(10);
-            archiver.pass(false).unwrap();
+            archiver.pass().unwrap();
             moments.push((clock.now(), digest(&path)));
             clock.advance(10);
         }
@@ -253,7 +253,7 @@ fn writers_go_on_while_it_takes_a_base_and_checkpoints() {
         std::thread::spawn(move || -> Result<()> {
             let mut archiver = archiver(&path, &clock, small());
             while !done.load(Ordering::SeqCst) {
-                archiver.pass(false)?;
+                archiver.pass()?;
                 std::thread::sleep(std::time::Duration::from_millis(2));
             }
             archiver.flush()?;
@@ -316,7 +316,7 @@ fn goes_on_after_a_relaunch_a_crash_and_not_after_a_write_unseen() {
     let mut archiver = archiver(&path, &clock, small());
     for _ in 0..30 {
         change(&connection, &mut steps);
-        archiver.pass(false).unwrap();
+        archiver.pass().unwrap();
     }
     moments.push((clock.now(), digest(&path)));
     // Quit and launched again: the same generation goes on.
@@ -326,7 +326,7 @@ fn goes_on_after_a_relaunch_a_crash_and_not_after_a_write_unseen() {
     let mut archiver = archiver_again(&path, &clock);
     for _ in 0..30 {
         change(&connection, &mut steps);
-        archiver.pass(false).unwrap();
+        archiver.pass().unwrap();
     }
     moments.push((clock.now(), digest(&path)));
     let generations = || Archive::of(&path).generations().unwrap().len();
@@ -345,7 +345,7 @@ fn goes_on_after_a_relaunch_a_crash_and_not_after_a_write_unseen() {
     });
     let lock = Archive::of(&path).lock().unwrap().unwrap();
     let mut archiver = Archiver::open(&path, lock, clock.clock(), small(), left_over).unwrap();
-    archiver.pass(true).unwrap();
+    archiver.pass().unwrap();
     moments.push((clock.now(), digest(&path)));
     assert_eq!(generations(), 1, "after a crash it goes on");
 
@@ -371,7 +371,7 @@ fn goes_on_after_a_relaunch_a_crash_and_not_after_a_write_unseen() {
     moments.push((clock.now(), digest(&path)));
     clock.advance(1000);
     change(&connection, &mut steps);
-    archiver.pass(true).unwrap();
+    archiver.pass().unwrap();
     moments.push((clock.now(), digest(&path)));
     assert_eq!(generations(), 2, "which goes on");
     for (at, expected) in &moments {
@@ -398,7 +398,7 @@ fn keeps_thirty_days() {
         clock.set(START + d * day);
         for _ in 0..4 {
             change(&connection, &mut steps);
-            archiver.pass(false).unwrap();
+            archiver.pass().unwrap();
             moments.push((clock.now(), digest(&path)));
             clock.advance(60_000);
         }
@@ -967,7 +967,7 @@ fn a_damaged_archive_starts_a_new_generation_and_the_rest_can_be_restored() {
     let mut archiver = archiver(&path, &clock, small());
     for v in ["one", "two", "three"] {
         insert(&connection, v);
-        archiver.pass(true).unwrap();
+        archiver.pass().unwrap();
         moments.push((clock.now(), digest(&path)));
         clock.advance(5000);
     }
@@ -1037,15 +1037,26 @@ fn the_archiver_stops_with_everything_archived_or_never_having_started() {
     assert_eq!(built(dir.path(), &path, at), digest(&path));
     assert!(archive.lock().unwrap().is_some(), "its lock let go");
 
-    // No database to open: its thread has ended before it's asked to stop.
+    // No database to open: its thread has ended before it's asked to stop. The lock's held till
+    // then all the same, as the app has the database.
     let gone = dir.path().join("gone.sqlite");
     let prepared = prepare_within(&gone, Duration::ZERO).unwrap().unwrap();
-    assert_eq!(stopped(spawn(prepared).unwrap()), Some(false));
+    let running = spawn(prepared).unwrap();
+    while !running.thread.is_finished() {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(Archive::of(&gone).lock().unwrap().is_none(), "held");
+    assert_eq!(stopped(running), Some(false));
+    assert!(Archive::of(&gone).lock().unwrap().is_some(), "let go");
 
     // One that panicked.
     let thread = std::thread::spawn(|| panic!("as the test has it"));
-    let stop = Arc::new(AtomicBool::new(false));
-    assert_eq!(stopped(Running { stop, thread }), Some(false));
+    let running = Running {
+        stop: Arc::new(AtomicBool::new(false)),
+        thread,
+        _lock: tempfile::tempfile().unwrap(),
+    };
+    assert_eq!(stopped(running), Some(false));
 }
 
 #[test]
@@ -1156,7 +1167,7 @@ fn a_clock_set_back_holds_nothing_up() {
     // An hour back: what's committed then is archived at once, after what was before.
     clock.set(START - 3_600_000);
     set("three");
-    archiver.pass(false).unwrap();
+    archiver.pass().unwrap();
     let archived = archiver.last().unwrap().1;
     assert_eq!(archived, 2, "not once the clock's caught up");
     drop(archiver);
@@ -1247,7 +1258,7 @@ fn upkeep_clears_what_was_cut_short_and_goes_on_past_a_damaged_generation() {
         for v in ["base", "one", "two"] {
             clock.advance(1000);
             insert(&connection, v);
-            archiver.pass(true).unwrap();
+            archiver.pass().unwrap();
         }
         if n == 0 {
             let generation = archive.generations().unwrap().remove(0);
@@ -1268,6 +1279,9 @@ fn upkeep_clears_what_was_cut_short_and_goes_on_past_a_damaged_generation() {
         "the second's, whatever the first's failed at"
     );
     std::fs::write(&cut_short.path, kept).unwrap();
+    // A file the archiver has just renamed, listed and not there: nothing's held up by it.
+    let renamed = archive::tmp_of(&second.segment_path(8, 9));
+    std::os::unix::fs::symlink(dir.path().join("nowhere"), renamed).unwrap();
     // What a restore was building: one that may be going on, then one from hours ago.
     let building = archive.restoring();
     let journal = archive.dir.join("restoring.sqlite-journal");
@@ -1283,6 +1297,99 @@ fn upkeep_clears_what_was_cut_short_and_goes_on_past_a_damaged_generation() {
     assert!(!cut_short.path.exists(), "in the merged one");
     let expected = digest(&path);
     assert_eq!(built(dir.path(), &path, clock.now()), expected);
+}
+
+#[test]
+fn a_file_of_the_archive_s_not_finished_leaves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let header = archive::BaseHeader {
+        commit: 0,
+        time: START,
+        page_size: 4096,
+        pages: 1,
+        position: None,
+    };
+    let path = dir.path().join("base");
+    // The disk full, say: it goes as what was writing it gives up.
+    let mut writer = archive::Writer::base(path.clone(), &header).unwrap();
+    writer.write(&[1; 4096]).unwrap();
+    assert!(archive::tmp_of(&path).exists());
+    drop(writer);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    let mut writer = archive::Writer::base(path.clone(), &header).unwrap();
+    writer.write(&[1; 4096]).unwrap();
+    writer.finish().unwrap();
+    assert!(path.exists() && !archive::tmp_of(&path).exists());
+}
+
+#[test]
+fn an_archive_removed_while_it_s_kept_is_started_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let (path, connection) = database(dir.path());
+    let archive = Archive::of(&path);
+    let clock = TestClock::new(START);
+    let mut archiver = archiver(&path, &clock, small());
+    for removed in [&archive.dir, &archive.dir, &dir.path().join("nothing")] {
+        insert(&connection, "one");
+        archiver.pass().unwrap();
+        std::fs::remove_dir_all(removed).ok();
+        insert(&connection, "two");
+        archiver.pass().unwrap();
+        assert_eq!(archive.generations().unwrap().len(), 1);
+        assert_eq!(built(dir.path(), &path, clock.now()), digest(&path));
+    }
+}
+
+/// What a restore wrote is checked by the archive's own checksums, the last segment's too, though
+/// it's needed only up to the moment restored to.
+#[test]
+fn a_segment_damaged_past_the_moment_restored_to_isn_t_gone_by() {
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let (path, connection) = database(dir.path());
+    let archive = Archive::of(&path);
+    let day = chrono::Duration::days(1).num_milliseconds();
+    let clock = TestClock::new(START);
+    let mut archiver = archiver(&path, &clock, small());
+    archiver.flush().unwrap();
+    for v in ["one", "two"] {
+        clock.advance(1000);
+        insert(&connection, v);
+        archiver.pass().unwrap();
+    }
+    let at = clock.now() - 500;
+    // Both in one segment, as the upkeep merges a day's.
+    let now = Utc.timestamp_millis_opt(START + 3 * day).unwrap();
+    assert_eq!(maintain::maintain(&archive, now).unwrap().merged, 1);
+    let segment = archive.generations().unwrap()[0].segments().unwrap();
+    let [segment] = &segment[..] else {
+        panic!("{segment:?}");
+    };
+    let out = dir.path().join("out.sqlite");
+    restore::build(&archive, at, &out).unwrap();
+    let rows: i64 = Connection::open(&out)
+        .unwrap()
+        .query_row("SELECT count(*) FROM t", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(rows, 1, "the first alone");
+    std::fs::remove_file(&out).unwrap();
+    // Its checksum, as if something before it had changed.
+    let mut bytes = std::fs::read(&segment.path).unwrap();
+    let checksum = bytes.len() - 8;
+    bytes[checksum] ^= 1;
+    std::fs::write(&segment.path, bytes).unwrap();
+    let error = restore::build(&archive, at, &out).unwrap_err();
+    assert!(error.to_string().contains("is damaged"), "{error:#}");
+}
+
+#[test]
+fn the_upkeep_is_due_a_day_after_by_the_clock() {
+    let at = |hours: i64| Utc.timestamp_opt(1_765_000_000 + hours * 3600, 0).unwrap();
+    assert!(upkeep_due(None, at(0)));
+    assert!(!upkeep_due(Some(at(0)), at(23)));
+    assert!(upkeep_due(Some(at(0)), at(24)));
+    assert!(upkeep_due(Some(at(0)), at(-1)), "the clock set back");
 }
 
 /// The database another program is to open (`another_program_reads`).

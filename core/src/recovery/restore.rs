@@ -169,6 +169,7 @@ pub fn build_in(generation: &Generation, at: i64, out: &Path) -> Result<Built> {
                 return Err(error.context(format!("the archive can't be read after {last}")));
             }
         }
+        let whole = || format!("{} is damaged", segment.path.display());
         let (mut reader, header) = Reader::segment(&segment.path)?;
         if header.page_size != page_size {
             bail!("{} has pages of another size", segment.path.display());
@@ -181,6 +182,8 @@ pub fn build_in(generation: &Generation, at: i64, out: &Path) -> Result<Built> {
                 continue;
             }
             if commit.time > at {
+                // The rest of it read all the same, for its checksum: it covers what was written.
+                reader.finish().with_context(whole)?;
                 break 'segments;
             }
             if commit.number != built.commit + 1 {
@@ -198,7 +201,7 @@ pub fn build_in(generation: &Generation, at: i64, out: &Path) -> Result<Built> {
             built.commit = commit.number;
             built.time = commit.time;
         }
-        reader.finish()?;
+        reader.finish().with_context(whole)?;
     }
     // A database of its own, not one in the log's mode: opened, it makes no log beside it.
     file.write_all_at(&[1, 1], 18)?;
@@ -206,14 +209,21 @@ pub fn build_in(generation: &Generation, at: i64, out: &Path) -> Result<Built> {
     Ok(built)
 }
 
-/// Whether the database built at `path` is whole (`PRAGMA integrity_check`), and of a version
-/// this Wavelope knows.
-pub fn check(path: &Path, quick: bool) -> Result<()> {
+/// How closely a database built is checked.
+#[derive(Clone, Copy, Debug)]
+pub enum Check {
+    /// All of it, each index against its table (`PRAGMA integrity_check`).
+    Whole,
+    /// Its pages and rows alone (`PRAGMA quick_check`).
+    Quick,
+}
+
+/// Whether the database built at `path` is whole, and of a version this Wavelope knows.
+pub fn check(path: &Path, how: Check) -> Result<()> {
     let connection = Connection::open(path)?;
-    let pragma = if quick {
-        "PRAGMA quick_check"
-    } else {
-        "PRAGMA integrity_check"
+    let pragma = match how {
+        Check::Whole => "PRAGMA integrity_check",
+        Check::Quick => "PRAGMA quick_check",
     };
     let result: String = connection.query_row(pragma, [], |row| row.get(0))?;
     if result != "ok" {

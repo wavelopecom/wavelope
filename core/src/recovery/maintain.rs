@@ -5,6 +5,7 @@
 //! segments newer than any merged or removed.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 
 use anyhow::Result;
@@ -12,7 +13,7 @@ use chrono::{DateTime, Duration, Local, TimeZone as _, Utc};
 
 use super::archive::{Archive, Generation, Named, Reader, SegmentHeader, Writer, tmp_of};
 use super::archive::{BaseHeader, read_base_header, read_segment_header};
-use super::restore::{self, spans};
+use super::restore::{self, Check, spans};
 use super::{RECOVERY_DAYS, ROLL_DAYS, archiver};
 use crate::LogErr as _;
 
@@ -83,9 +84,14 @@ fn start_of_yesterday(now: DateTime<Utc>) -> i64 {
         .map_or(now.timestamp_millis(), |at| at.timestamp_millis())
 }
 
-/// Whether the file at `path` was last written over an hour ago: it isn't being written now.
+/// Whether the file at `path` was last written over an hour ago: it isn't being written now. One
+/// that isn't there (any more: the archiver goes on, and renames its own) isn't.
 fn stale(path: &Path, now: DateTime<Utc>) -> Result<bool> {
-    let modified: DateTime<Utc> = fs::metadata(path)?.modified()?.into();
+    let modified: DateTime<Utc> = match fs::metadata(path) {
+        Ok(meta) => meta.modified()?.into(),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
     Ok(now - modified > Duration::hours(1))
 }
 
@@ -93,7 +99,7 @@ fn stale(path: &Path, now: DateTime<Utc>) -> Result<bool> {
 fn remove_cut_short(archive: &Archive, now: DateTime<Utc>) -> Result<()> {
     let building = archive.restoring();
     for path in [tmp_of(&building), building] {
-        if path.exists() && stale(&path, now)? {
+        if stale(&path, now)? {
             restore::remove_built(&path);
         }
     }
@@ -195,7 +201,7 @@ fn roll(generation: &Generation, horizon: i64) -> Result<bool> {
         if built.commit == header.commit {
             return Ok(false);
         }
-        restore::check(&raw, true)?;
+        restore::check(&raw, Check::Quick)?;
         let pages = u32::try_from(fs::metadata(&raw)?.len() / u64::from(header.page_size))?;
         let rolled = BaseHeader {
             commit: built.commit,

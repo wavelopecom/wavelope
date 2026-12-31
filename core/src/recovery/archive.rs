@@ -12,6 +12,7 @@
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, ErrorKind, Read, Write};
+use std::mem::DropGuard;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -149,7 +150,12 @@ impl Archive {
             let mut size = 0;
             for entry in fs::read_dir(dir)? {
                 let entry = entry?;
-                let meta = entry.metadata()?;
+                let meta = match entry.metadata() {
+                    Ok(meta) => meta,
+                    // Renamed or removed meanwhile: the archiver goes on.
+                    Err(error) if error.kind() == ErrorKind::NotFound => continue,
+                    Err(error) => return Err(error),
+                };
                 size += if meta.is_dir() {
                     walk(&entry.path())?
                 } else {
@@ -313,7 +319,11 @@ impl Generation {
         for segment in all {
             match segments.last() {
                 Some(before) if segment.last <= before.last => superseded.push(segment),
-                Some(before) if segment.first <= before.last => {}
+                Some(before) if segment.first <= before.last => log::warn!(
+                    "recovery: {} is left out: some of its commits are in {} too",
+                    segment.path.display(),
+                    before.path.display()
+                ),
                 _ => segments.push(segment),
             }
         }
@@ -371,6 +381,7 @@ impl Generation {
             return Ok(Some(End {
                 commit: header.last,
                 time: header.last_time,
+                page_size: header.page_size,
                 position: Some(header.position),
             }));
         }
@@ -381,6 +392,7 @@ impl Generation {
         Ok(Some(End {
             commit: header.commit,
             time: header.time,
+            page_size: header.page_size,
             position: header.position,
         }))
     }
@@ -391,22 +403,33 @@ impl Generation {
 pub struct End {
     pub commit: u64,
     pub time: i64,
+    pub page_size: u32,
     pub position: Option<Position>,
 }
 
 // MARK: Writing
 
+/// A file made on the way, removed as this goes: nothing's left of what failed.
+pub type Temporary = DropGuard<PathBuf, fn(PathBuf)>;
+
+pub fn temporary(path: PathBuf) -> Temporary {
+    DropGuard::new(path, |path| {
+        fs::remove_file(path).ok();
+    })
+}
+
 /// A file being written: gzipped, beside its name until `finish` renames it once it's on disk.
+/// Not finished, nothing of it stays: a full disk isn't filled further by each try.
 pub struct Writer {
     path: PathBuf,
-    tmp: PathBuf,
+    tmp: Temporary,
     gz: GzEncoder<BufWriter<File>>,
 }
 
 impl Writer {
     fn create(path: PathBuf, magic: &[u8; 8], header: &impl Serialize) -> Result<Self> {
-        let tmp = tmp_of(&path);
-        let file = File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
+        let tmp = temporary(tmp_of(&path));
+        let file = File::create(&*tmp).with_context(|| format!("creating {}", tmp.display()))?;
         let mut gz = GzEncoder::new(BufWriter::new(file), Compression::fast());
         let json = serde_json::to_vec(header)?;
         gz.write_all(magic)?;
@@ -441,17 +464,15 @@ impl Writer {
 
     /// On disk, under its name.
     pub fn finish(self) -> Result<PathBuf> {
-        let file = self
-            .gz
-            .finish()?
-            .into_inner()
-            .map_err(|error| error.into_error())?;
+        let Self { path, tmp, gz } = self;
+        let file = (gz.finish()?.into_inner()).map_err(|error| error.into_error())?;
         file.sync_all()?;
-        fs::rename(&self.tmp, &self.path)?;
-        if let Some(dir) = self.path.parent() {
+        fs::rename(&*tmp, &path)?;
+        DropGuard::dismiss(tmp);
+        if let Some(dir) = path.parent() {
             sync_dir(dir)?;
         }
-        Ok(self.path)
+        Ok(path)
     }
 }
 

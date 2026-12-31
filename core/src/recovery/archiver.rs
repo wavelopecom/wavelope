@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Seek as _;
+use std::mem::DropGuard;
 use std::os::unix::fs::{FileExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -21,6 +22,7 @@ use rusqlite::{Connection, OpenFlags};
 
 use super::archive::{
     Archive, BaseHeader, Checkpoint, CommitHeader, FileId, Generation, SegmentHeader, Writer,
+    temporary, tmp_of,
 };
 use super::wal::{Position, Wal};
 use super::{Clock, Thresholds};
@@ -135,17 +137,10 @@ impl Archiver {
         let Some(position) = end.position else {
             return Ok(());
         };
-        let page_size = match generation.segments()?.last() {
-            Some(segment) => super::archive::read_segment_header(&segment.path)?.page_size,
-            None => match generation.bases()?.last() {
-                Some(base) => super::archive::read_base_header(&base.path)?.page_size,
-                None => return Ok(()),
-            },
-        };
         let checkpoint = generation.checkpoint()?;
         self.current = Some(Current {
             generation,
-            page_size,
+            page_size: end.page_size,
             next: end.commit + 1,
             position,
             time: end.time,
@@ -175,9 +170,9 @@ impl Archiver {
         !(0..ms).contains(&(self.now() - then))
     }
 
-    /// What's new in the log read, a segment written if it's time (or `now`), and the log
-    /// checkpointed once it's long.
-    pub fn pass(&mut self, now: bool) -> Result<()> {
+    /// What's new in the log read, a segment written if it's time, and the log checkpointed once
+    /// it's long.
+    pub fn pass(&mut self) -> Result<()> {
         // A vacuum has the write lock, which a new generation's base and a checkpoint would wait
         // on: what it wrote is read once it's done (the thread wakes every second anyway).
         if super::vacuuming(&self.database) {
@@ -185,7 +180,7 @@ impl Archiver {
         }
         self.read_new()?;
         let due = self.gone_by(self.written_at, self.thresholds.segment_ms);
-        if !self.pending.is_empty() && (now || due) {
+        if !self.pending.is_empty() && due {
             self.write_segment()?;
         }
         let Some(current) = &self.current else {
@@ -221,6 +216,11 @@ impl Archiver {
     /// The commits after where the archive is, read from the log and timed. A log that isn't
     /// the one being archived starts a new generation.
     fn read_new(&mut self) -> Result<()> {
+        let folder = self.current.as_ref().map(|current| &current.generation.dir);
+        if folder.is_some_and(|folder| fs::exists(folder).is_ok_and(|there| !there)) {
+            log::warn!("recovery: the archive's folder is gone: starting a new generation");
+            self.current = None;
+        }
         let wal = Wal::open(&self.database)?;
         let Some(current) = &self.current else {
             return self.start_generation();
@@ -392,20 +392,16 @@ impl Archiver {
         self.pending.clear();
         let now = self.now();
         let generation = self.archive.new_generation((self.clock)())?;
-        let raw = super::archive::tmp_of(&generation.dir.join("base.raw"));
-        let taken = match self.take_base(&raw) {
-            Ok(Some(taken)) => Ok(taken),
-            Ok(None) => self.with_write_lock(|archiver| {
+        // Cut short, nothing of it stays: the next pass starts another.
+        let started = DropGuard::new(generation.dir.clone(), |dir| {
+            fs::remove_dir_all(dir).ok();
+        });
+        let raw = temporary(tmp_of(&generation.dir.join("base.raw")));
+        let taken = match self.take_base(&raw)? {
+            Some(taken) => taken,
+            None => self.with_write_lock(|archiver| {
                 (archiver.take_base(&raw)?).context("the log started over with writers held back")
-            }),
-            Err(error) => Err(error),
-        };
-        let taken = match taken {
-            Ok(taken) => taken,
-            Err(error) => {
-                fs::remove_dir_all(&generation.dir).ok();
-                return Err(error);
-            }
+            })?,
         };
         let header = BaseHeader {
             commit: 0,
@@ -414,15 +410,11 @@ impl Archiver {
             pages: taken.pages,
             position: Some(taken.position),
         };
-        let written = write_base(&raw, generation.base_path(0), &header);
-        fs::remove_file(&raw).ok();
-        if let Err(error) = written {
-            fs::remove_dir_all(&generation.dir).ok();
-            return Err(error);
-        }
+        write_base(&raw, generation.base_path(0), &header)?;
         if let Some(checkpoint) = taken.checkpoint {
             generation.write_checkpoint(&checkpoint)?;
         }
+        DropGuard::dismiss(started);
         log::info!(
             "recovery: started generation {} ({} pages)",
             generation.name,

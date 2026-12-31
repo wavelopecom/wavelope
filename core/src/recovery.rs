@@ -26,6 +26,7 @@ mod wal;
 
 use std::ffi::c_int;
 use std::fs::{self, File};
+use std::mem::DropGuard;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -33,10 +34,11 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use chrono::{DateTime, Local, NaiveDateTime, SecondsFormat, TimeZone as _, Utc};
+use chrono::{DateTime, Local, NaiveDateTime, SecondsFormat, TimeDelta, TimeZone as _, Utc};
 
 use archive::Archive;
 use archiver::{Archiver, LeftOver};
+use restore::Check;
 
 /// How far back the database can be restored to.
 pub const RECOVERY_DAYS: i64 = 30;
@@ -175,6 +177,9 @@ fn left_over(database: &Path) -> Result<Option<LeftOver>> {
 struct Running {
     stop: Arc<AtomicBool>,
     thread: JoinHandle<bool>,
+    /// The archive's lock (its archiver's, shared): held till the app quits, whatever becomes of
+    /// the archiver, so a restore or another Wavelope is refused all along.
+    _lock: File,
 }
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
@@ -197,11 +202,16 @@ pub fn start(prepared: Prepared) {
 
 fn spawn(prepared: Prepared) -> std::io::Result<Running> {
     let stop = Arc::new(AtomicBool::new(false));
+    let lock = prepared.lock.try_clone()?;
     let stopping = stop.clone();
     let thread = std::thread::Builder::new()
         .name("recovery".into())
         .spawn(move || run(prepared, &stopping))?;
-    Ok(Running { stop, thread })
+    Ok(Running {
+        stop,
+        thread,
+        _lock: lock,
+    })
 }
 
 /// The archiver's thread: a pass after each commit (or each second), until it's stopped, then
@@ -235,7 +245,7 @@ fn run(prepared: Prepared, stop: &AtomicBool) -> bool {
         let stopping = stop.load(Ordering::SeqCst);
         let result = match stopping {
             true => archiver.flush(),
-            false => archiver.pass(false),
+            false => archiver.pass(),
         };
         let done = result.is_ok();
         match result {
@@ -284,21 +294,32 @@ pub fn stop() {
     }
 }
 
-/// The archive's upkeep: a minute after the app starts, and every day.
+/// The archive's upkeep: a minute after the app starts, and every day. It's looked at each hour
+/// whether a day has gone by: a thread's sleep doesn't count the time the Mac is asleep.
 fn upkeep(archive: Archive) {
-    std::thread::sleep(Duration::from_secs(60));
+    std::thread::sleep(Duration::from_mins(1));
+    let mut last = None;
     loop {
-        match maintain::maintain(&archive, Utc::now()) {
-            Ok(report) => log::info!(
-                "recovery: the archive takes {}, back to {}{}",
-                size(report.size),
-                report.oldest.map_or("nothing yet".into(), local),
-                done(&report)
-            ),
-            Err(error) => log::error!("recovery: keeping the archive failed: {error:#}"),
+        let now = Utc::now();
+        if upkeep_due(last, now) {
+            last = Some(now);
+            match maintain::maintain(&archive, now) {
+                Ok(report) => log::info!(
+                    "recovery: the archive takes {}, back to {}{}",
+                    size(report.size),
+                    report.oldest.map_or("nothing yet".into(), local),
+                    done(&report)
+                ),
+                Err(error) => log::error!("recovery: keeping the archive failed: {error:#}"),
+            }
         }
-        std::thread::sleep(Duration::from_secs(24 * 60 * 60));
+        std::thread::sleep(Duration::from_hours(1));
     }
+}
+
+/// Whether the upkeep, done `last`, is due `now`: a day after, or with the clock set back since.
+fn upkeep_due(last: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
+    last.is_none_or(|last| now < last || now - last >= TimeDelta::days(1))
 }
 
 fn done(report: &maintain::Report) -> String {
@@ -410,7 +431,7 @@ pub fn restore_to(database: &Path, at: DateTime<Utc>, clock: Clock) -> Result<St
     restore::remove_built(&building);
     let result = (|| {
         let built = restore::build(&archive, at.timestamp_millis(), &building)?;
-        restore::check(&building, false)?;
+        restore::check(&building, Check::Whole)?;
         let unsent = restore::reconcile(&building, database, &archive, at.timestamp_millis())?;
         // Restoring to the last commit before it undoes it.
         archiver.next_is_later();
@@ -458,7 +479,7 @@ pub fn restore_copy(database: &Path, at: DateTime<Utc>, into: &Path) -> Result<S
     let building = free_beside(into);
     let result = (|| {
         let built = restore::build(&archive, at.timestamp_millis(), &building)?;
-        restore::check(&building, false)?;
+        restore::check(&building, Check::Whole)?;
         restore::detach(&building)?;
         fs::rename(&building, into)?;
         Ok::<_, anyhow::Error>(built)
@@ -547,11 +568,7 @@ pub use rusqlite::InterruptHandle;
 
 /// Whether `database` is being vacuumed (`vacuum`).
 fn vacuuming(database: &Path) -> bool {
-    VACUUMING
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|path| path == database)
+    locked(&VACUUMING).iter().any(|path| path == database)
 }
 
 /// VACUUM on `connection`, one of `store::connect`'s (so the archive has the database it
@@ -559,13 +576,16 @@ fn vacuuming(database: &Path) -> bool {
 /// itself shrinks once the log is checkpointed, after. Interrupted
 /// (`Connection::get_interrupt_handle`), it's rolled back, and nothing changes.
 pub fn vacuum(connection: &rusqlite::Connection, database: &Path) -> Result<u64> {
-    VACUUMING.lock().unwrap().push(database.to_path_buf());
+    locked(&VACUUMING).push(database.to_path_buf());
+    // However it ends: left there, its archiver would wait for good.
+    let running = DropGuard::new(database, |database| {
+        let mut vacuuming = locked(&VACUUMING);
+        if let Some(at) = vacuuming.iter().position(|path| path == database) {
+            vacuuming.remove(at);
+        }
+    });
     let result = connection.execute_batch("VACUUM");
-    let mut vacuuming = VACUUMING.lock().unwrap();
-    if let Some(at) = vacuuming.iter().position(|path| path == database) {
-        vacuuming.remove(at);
-    }
-    drop(vacuuming);
+    drop(running);
     result?;
     let get = |pragma: &str| -> Result<u64> {
         Ok(connection.pragma_query_value(None, pragma, |row| row.get(0))?)
