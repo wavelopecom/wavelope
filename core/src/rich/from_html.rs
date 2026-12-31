@@ -15,7 +15,8 @@ use scraper::{ElementRef, Html, Node, Selector};
 use super::from_text::{outlook_original, strip_padding};
 use super::headers::{SUBJECT, says_forward};
 use super::parse::parsed;
-use super::{Align, Builder, Cell, Kind, Paragraph, Picture, Rich, Style, TINY_IMAGE};
+use super::{Align, Builder, Cell, Kind, Paragraph, Picture, Rich, Style, TINY_IMAGE, strip_start};
+use crate::images::percent_decoded;
 
 /// A row with a cell longer than this isn't data, but articles side by side.
 const LONGEST_CELL: usize = 300;
@@ -118,9 +119,9 @@ fn flattened(document: &Html) -> Rich {
                 builder.set_next(quoted(quotes));
             }
             "a" if opens && link.is_none() => {
-                let href = value.attr("href").map(str::trim).unwrap_or("");
-                if super::external_link(href) {
-                    builder.open(Style::Link(href.to_string()));
+                let href = url_of(value, "href");
+                if super::external_link(&href) {
+                    builder.open(Style::Link(href));
                     link = Some(node.id());
                 }
             }
@@ -221,7 +222,7 @@ impl Walker {
             match child.value() {
                 Node::Text(text) => {
                     let text = strip_padding(text);
-                    self.builder.text(&text, self.pre == 0);
+                    self.builder.text(&text, self.pre == 0 || self.cell);
                 }
                 Node::Element(_) => {
                     if let Some(child) = ElementRef::wrap(child) {
@@ -276,9 +277,9 @@ impl Walker {
                 self.block(2);
             }
             "a" => {
-                let href = value.attr("href").map(str::trim).unwrap_or("");
-                if super::external_link(href) {
-                    self.builder.open(Style::Link(href.to_string()));
+                let href = url_of(value, "href");
+                if super::external_link(&href) {
+                    self.builder.open(Style::Link(href));
                     self.children(element);
                     self.builder.close(&Style::Link(String::new()));
                 } else {
@@ -385,9 +386,8 @@ impl Walker {
     }
 
     /// An image: its alt text after it, for its chip where images don't load. None for a tracking
-    /// pixel. An image with an empty `alt`
-    /// (decorative, by HTML's rule), or a small icon with no `alt`, has no alt text: decoration,
-    /// shown only where images load.
+    /// pixel. An image with an empty `alt` (decorative, by HTML's rule), or a small icon with no
+    /// `alt`, has no alt text: decoration, shown only where images load.
     fn image(&mut self, element: ElementRef) {
         let value = element.value();
         let style = value.attr("style").unwrap_or("");
@@ -414,21 +414,20 @@ impl Walker {
             None if icon => String::new(),
             None => "Image".to_string(),
         };
-        let source = value.attr("src").unwrap_or("").trim();
-        let lower = source.to_lowercase();
-        let source = if ["http://", "https://", "cid:", "data:"]
-            .iter()
-            .any(|scheme| lower.starts_with(scheme))
+        let mut source = url_of(value, "src");
+        if let Some(content_id) = strip_start(&source, "cid:") {
+            // As its attachment has it: `a@b`, which a URL may write `a%40b`.
+            source = format!("cid:{}", percent_decoded(content_id));
+        } else if !(["http://", "https://", "data:"].iter())
+            .any(|scheme| strip_start(&source, scheme).is_some())
         {
-            source
-        } else {
-            ""
-        };
+            source.clear();
+        }
         let whole = |size: Option<f32>| size.map(|size| size.round() as u32);
         self.builder.image(
             &alt,
             Picture {
-                source: source.to_string(),
+                source,
                 width: whole(width),
                 height: whole(height),
             },
@@ -646,6 +645,13 @@ fn is_line_block(name: &str) -> bool {
     )
 }
 
+/// The URL in an element's attribute `name`, as a browser reads it: without the line breaks and
+/// tabs its sender's program wrapped it with.
+fn url_of(element: &Element, name: &str) -> String {
+    let url = element.attr(name).unwrap_or_default().trim();
+    url.replace(['\t', '\r', '\n'], "")
+}
+
 /// Whether an element's own style takes its bold or italics off it: `property` (`font-weight`,
 /// `font-style`) said to be normal, or lighter than bold.
 fn is_plain(element: ElementRef, property: &str) -> bool {
@@ -672,11 +678,14 @@ fn align_of(element: ElementRef) -> Option<Align> {
     }
 }
 
-/// A CSS length in pixels: `20`, `20px`; `None` for anything else (`100%`, `auto`).
+/// The longest a CSS length counts as, in pixels: no image is bigger (`images::check_size`).
+const LONGEST: f32 = 8192.;
+
+/// A CSS length in pixels, `LONGEST` at most: `20`, `20px`; `None` for anything else (`100%`,
+/// `auto`).
 fn pixels(value: &str) -> Option<f32> {
-    let value = value.trim();
-    let number = value.strip_suffix("px").unwrap_or(value).trim();
-    number.parse::<f32>().ok()
+    let number = value.trim().trim_suffix("px").trim().parse::<f32>().ok()?;
+    number.is_finite().then(|| number.min(LONGEST))
 }
 
 /// A `style` attribute's (or rule's) declarations, their names and values lowercase, without
@@ -1418,5 +1427,68 @@ mod tests {
         let rich = from_html("<pre>fn main() {\n    run();\n}</pre><p>after</p>");
         assert_eq!(rich.text, "fn main() {\n    run();\n}\n\nafter");
         assert_eq!(spans(&rich, |style| *style == Style::Mono).len(), 3);
+    }
+
+    #[test]
+    fn preformatted_text_in_a_cell_stays_in_it() {
+        let rich = from_html(
+            "<table><tr><td><pre>a\nb</pre></td><td>x</td></tr>\
+             <tr><td>c</td><td><pre>  d  e</pre></td></tr></table>",
+        );
+        assert_eq!(rich.to_text(), "a b | x\nc | d e");
+        assert_eq!(from_html(&rich.to_html()).to_text(), rich.to_text());
+        // Out of one, its lines and spaces stay.
+        assert_eq!(from_html("<pre>f\n  g</pre>").to_text(), "f\n  g");
+    }
+
+    #[test]
+    fn a_link_its_program_wrapped_is_one() {
+        let rich = from_html(
+            "<a href=' https://example.com/a\r\n\t/b '>Read</a> \
+             <a href='java\nscript:alert(1)'>more</a> <img src='https://example.com/\na.png'>",
+        );
+        let links: Vec<&str> = (rich.spans.iter())
+            .filter_map(|span| match &span.style {
+                Style::Link(url) => Some(url.as_str()),
+                Style::Image(picture) => Some(picture.source.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            links,
+            ["https://example.com/a/b", "https://example.com/a.png"]
+        );
+    }
+
+    #[test]
+    fn an_inline_images_id_is_as_its_attachment_has_it() {
+        for (source, kept) in [
+            ("cid:a%40b", "cid:a@b"),
+            ("CID:a@b", "cid:a@b"),
+            ("cid:100%", "cid:100%"),
+            ("file:///a.png", ""),
+        ] {
+            let rich = from_html(&format!("<img src='{source}'>"));
+            let Style::Image(picture) = &rich.spans[0].style else {
+                panic!("no image");
+            };
+            assert_eq!(picture.source, kept);
+        }
+    }
+
+    #[test]
+    fn no_image_is_said_to_be_bigger_than_one_can_be() {
+        let size = |value: &str| {
+            let rich = from_html(&format!("<img src='cid:a' width='{value}' height='40'>"));
+            let Style::Image(picture) = &rich.spans[0].style else {
+                panic!("no image");
+            };
+            (picture.width, picture.height)
+        };
+        assert_eq!(size("600"), (Some(600), Some(40)));
+        assert_eq!(size("600px"), (Some(600), Some(40)));
+        assert_eq!(size("1e30"), (Some(8192), Some(40)));
+        assert_eq!(size("inf"), (None, Some(40)));
+        assert_eq!(size("nan"), (None, Some(40)));
     }
 }

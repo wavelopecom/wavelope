@@ -122,7 +122,7 @@ pub fn file_name(request: &ImageRequest, bytes: &[u8]) -> String {
 }
 
 /// `%20` and the like decoded (a URL's path), what isn't UTF-8 replaced.
-fn percent_decoded(text: &str) -> String {
+pub(crate) fn percent_decoded(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut at = 0;
