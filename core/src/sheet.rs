@@ -13,8 +13,24 @@ use crate::store::{Email, EmailId, Mailbox, RemoteContent, Sender, Store};
 #[derive(Debug, PartialEq)]
 pub struct Text {
     pub body: Rich,
-    /// Its signature, and the line that signs it off (`signature`).
+    /// Its signature, and the line that signs it off (`signature`); and the hosts said after links
+    /// whose text says another (`Rich::say_hosts`).
     pub faint: Vec<Range<usize>>,
+}
+
+impl Text {
+    /// `body`, by someone who signs with one of `names`.
+    fn of(mut body: Rich, names: &[String], images_load: bool) -> Self {
+        let hosts = body.say_hosts(!images_load);
+        let mut faint = signature(&body, names);
+        for host in hosts {
+            let in_it = |part: &Range<usize>| part.start <= host.start && host.end <= part.end;
+            if !faint.iter().any(in_it) {
+                faint.push(host);
+            }
+        }
+        Self { body, faint }
+    }
 }
 
 /// A message as its sheet shows it.
@@ -55,15 +71,16 @@ impl Sheet {
         let has_quote = without.is_some();
         let fold = own.end_quote_fold();
         let (body, with_quote) = match without.filter(|_| !quote) {
-            Some(body) => (body, Some(own.text)),
+            Some(body) => (body, Some(own)),
             None => (own, None),
         };
+        let with_quote = with_quote.map(|mut whole| {
+            whole.say_hosts(!images_load);
+            whole.text
+        });
         Self {
-            own: Text {
-                faint: signature(&body, &sender_names(&email.from, store)),
-                body,
-            },
-            forwards: apart(forwards, store),
+            own: Text::of(body, &sender_names(&email.from, store), images_load),
+            forwards: apart(forwards, store, images_load),
             images_load,
             inline,
             left_out,
@@ -93,7 +110,7 @@ pub fn forwards(
     small_squares: u32,
 ) -> Vec<(Forward, Text)> {
     let (shown, _) = without_left_out(forwarded.clone(), images_load, small_squares);
-    apart(shown.as_forwards().unwrap_or_default(), store)
+    apart(shown.as_forwards().unwrap_or_default(), store, images_load)
 }
 
 /// `rich` without what isn't shown of it, and how many small squares that took out.
@@ -114,14 +131,13 @@ fn without_left_out(rich: Rich, images_load: bool, small_squares: u32) -> (Rich,
 }
 
 /// Each of `forwards` with its text apart from its header.
-fn apart(forwards: Vec<Forward>, store: &Store) -> Vec<(Forward, Text)> {
+fn apart(forwards: Vec<Forward>, store: &Store, images_load: bool) -> Vec<(Forward, Text)> {
     (forwards.into_iter())
         .map(|mut forward| {
             let body = some_paragraph(std::mem::take(&mut forward.body));
             let names = (address::parse_list(&forward.from).first())
                 .map_or_default(|from| sender_names(from, store));
-            let faint = signature(&body, &names);
-            (forward, Text { body, faint })
+            (forward, Text::of(body, &names, images_load))
         })
         .collect()
 }
@@ -236,6 +252,38 @@ mod tests {
         assert!(hidden.has_quote && shown.has_quote);
         assert!(hidden.fold.is_some());
         assert_eq!(hidden.fold, shown.fold);
+    }
+
+    #[test]
+    fn a_link_that_says_another_address_has_its_own_after_it_faint() {
+        let store = seeded();
+        let text = "Log in at www.bank.example <https://elsewhere.example/>.\n\n-- \nTom\n\
+                    bank.example <https://t.example/>\n\nOn Friday, Jana wrote:\n\
+                    > shop.example <https://t.example/>";
+        let email = written(
+            "sarah@millerlabs.io",
+            "Re: Bank",
+            rich::from_text(text, Default::default()),
+        );
+        let sheet = Sheet::read(&email, &store, false, 0);
+        let faint = |text: &Text| {
+            (text.faint.iter())
+                .map(|range| text.body.text[range.clone()].to_string())
+                .collect::<Vec<_>>()
+        };
+        // What's in the signature is faint with it.
+        assert_eq!(
+            faint(&sheet.own),
+            ["-- \nTom\nbank.example (t.example)", "(elsewhere.example)"]
+        );
+        // The text with its quote is the same, so what's found in it is where it shows.
+        let whole = sheet.with_quote.unwrap();
+        assert!(whole.starts_with(sheet.own.body.text.trim_end()));
+        assert!(whole.contains("shop.example (t.example)"));
+        let shown = Sheet::read(&email, &store, true, 0);
+        assert_eq!(shown.own.body.text, whole);
+        // What's kept of the message is as it came: a reply quotes that.
+        assert!(!rich::shown(&email).text.contains("elsewhere"));
     }
 
     #[test]

@@ -10,6 +10,7 @@ use std::rc::Rc;
 use gpui::{Action, AnyElement, ClickEvent, Context, Window, div, prelude::*, px};
 
 use super::{BAND_GAP, EmailView, HEADING_GAP};
+use crate::domains;
 use crate::keys::{ApproveSender, Block, Spam};
 use crate::layout;
 use crate::mail::SenderNotice;
@@ -103,7 +104,8 @@ impl EmailView {
                     .text_color(color)
                     .child(format!("{}:", notice.name())),
             )
-            .child(self.render_address(index));
+            .child(self.render_address(index))
+            .children(self.render_other_form(index, theme));
         let buttons = (self.sender_buttons(id, notice, live, theme, cx).into_iter())
             .fold(div().flex().gap(px(8.)), |row, button| row.child(button));
         let whole = div()
@@ -140,6 +142,22 @@ impl EmailView {
                 .opacity(*out)
                 .child(whole)
                 .into_any_element(),
+        )
+    }
+
+    /// The domain's `xn--` form beside an address whose letters may look like another's
+    /// (`domains::lookalike`).
+    fn render_other_form(&self, index: usize, theme: &Theme) -> Option<impl IntoElement> {
+        let email = &self.messages[index].email;
+        let form = domains::lookalike(&email.from.email)?;
+        let logged = layout::logged(format!("other form of the address of email {}", email.id));
+        Some(
+            div()
+                .relative()
+                .min_w_0()
+                .text_color(theme.secondary_text)
+                .child(form)
+                .children(logged),
         )
     }
 

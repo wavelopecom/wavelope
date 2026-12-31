@@ -73,9 +73,9 @@ use std::time::Instant;
 // The core (`core/`), its modules called as if they were the app's. One that's in both crates
 // is the app's here (`store`, `mail`, `sync`…): the core's, and what gpui needs of it.
 use wavelope_core::{
-    LogErr, address, app_log, contact_picture, contacts, debug_log, debugging, faces, find, format,
-    jmap, languages, mail_file, navigation, off_screen, quarantine, recovery, resolved, rich,
-    sample, sheet, uploads,
+    LogErr, address, app_log, contact_picture, contacts, debug_log, debugging, domains, faces,
+    find, format, jmap, languages, mail_file, navigation, off_screen, quarantine, recovery,
+    resolved, rich, sample, sheet, uploads,
 };
 
 use gpui::{

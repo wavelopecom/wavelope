@@ -13,6 +13,7 @@ mod forward;
 mod from_html;
 mod from_text;
 mod headers;
+mod hosts;
 mod parse;
 
 use std::collections::HashMap;

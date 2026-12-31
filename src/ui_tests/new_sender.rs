@@ -5,7 +5,8 @@
 //! button there, ⌘Z after each; the Spam button and `x` moving it to Spam without asking, the page
 //! going on to the message under it, its sender a spammer; `q` on the row of a
 //! thread replied to (my reply, once it's read) approving its new sender; and one left before its
-//! 3 seconds are up, still unread.
+//! 3 seconds are up, still unread. A domain that looks like another has its `xn--` form beside it,
+//! and a link that says another address its own after it, where ⌘F finds it.
 //! Selecting a word with a double-click (macOS counts the clicks) and copying it to the pasteboard
 //! are the VM's.
 
@@ -294,5 +295,38 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("its 3 seconds start over", started)?;
     ui.advance(ms(3000));
     ui.wait(ms(100));
-    ui.equals("and it's read", ui.seen_of(note).as_str(), "1")
+    ui.equals("and it's read", ui.seen_of(note).as_str(), "1")?;
+
+    ui.step(
+        "A domain with a Cyrillic letter has its xn-- form beside the address; a link that says another address has its own after it",
+    );
+    let html = r#"<p>Your parcel is waiting. Pay the fee at
+        <a href="https://elsewhere.example/fee">www.parcel-desk.example</a>, or read
+        <a href="https://help.parcel-desk.example/">parcel-desk.example</a>.</p>"#;
+    let from = "support@p\u{430}rcel-desk.example";
+    let (parcel, _) = ui.deliver_html(from, "Your parcel is waiting", html, &[]);
+    ui.key("escape");
+    let found = ui.select(parcel);
+    ui.check("the message, in the inbox", found)?;
+    ui.key_logs(
+        "enter",
+        "Return opens it",
+        &format!("opened email {parcel}"),
+    )?;
+    ui.wait(ms(500));
+    let form = ui.at(&format!("other form of the address of email {parcel}"));
+    ui.check(
+        "the domain's other form is beside the address",
+        form.is_some(),
+    )?;
+    ui.shot("lookalike-domain");
+    let other = format!("other form of the address of email {recruiter}");
+    ui.check("the recruiter's address had none", ui.at(&other).is_none())?;
+    ui.key("cmd-f");
+    ui.type_text("elsewhere.example");
+    ui.wait(ms(300));
+    let found = ui.log_since("found 1 in the thread for \"elsewhere.example\"");
+    ui.check("the link's host is in the text, once", found)?;
+    ui.shot("link-elsewhere");
+    Ok(())
 }
