@@ -164,7 +164,8 @@ impl Network for Real {
                         | ureq::Error::RequireHttpsOnly(_)
                         | ureq::Error::BadUri(_),
                     )
-                );
+                )
+                || images::is_local(&error);
             match gone {
                 true => Unfetched::Gone(format!("{error:#}")),
                 false => Unfetched::Failed(error),

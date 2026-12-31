@@ -11,6 +11,7 @@
 //! image's menu) are left out: a newsletter's social icons, the links around them with them
 //! (`rich::is_small_square`).
 
+mod public;
 mod svg;
 
 use std::borrow::Cow;
@@ -247,7 +248,8 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 const LARGEST: u64 = 25 * 1024 * 1024;
 
 /// Fetches nothing but the image: no cookies, no referrer, a browser's user agent (as Apple
-/// Mail's web view says it), its redirects followed. It waits for it, which is fine on
+/// Mail's web view says it), its redirects followed, and never from the local network
+/// (`images/public.rs`). It waits for it, which is fine on
 /// Grand Central Dispatch's threads (gpui's background ones: it makes more while some wait).
 fn fetch(url: &str) -> anyhow::Result<Vec<u8>> {
     anyhow::ensure!(
@@ -270,11 +272,18 @@ pub(crate) fn fetch_https(url: &str, largest: u64) -> anyhow::Result<Vec<u8>> {
 }
 
 fn agent(https_only: bool) -> ureq::Agent {
+    agent_with(https_only, public::Public::default())
+}
+
+fn agent_with(
+    https_only: bool,
+    resolver: impl ureq::unversioned::resolver::Resolver,
+) -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder()
         .provider(ureq::tls::TlsProvider::NativeTls)
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
         .build();
-    ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .tls_config(tls)
         .https_only(https_only)
         .timeout_global(Some(TIMEOUT))
@@ -282,8 +291,17 @@ fn agent(https_only: bool) -> ureq::Agent {
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 \
              (KHTML, like Gecko)",
         )
-        .build()
-        .into()
+        .build();
+    let connector = ureq::unversioned::transport::DefaultConnector::default();
+    ureq::Agent::with_parts(config, connector, resolver)
+}
+
+/// Whether `error` is that what was asked for is on the local network: it's never fetched.
+pub(crate) fn is_local(error: &anyhow::Error) -> bool {
+    match error.downcast_ref::<ureq::Error>() {
+        Some(ureq::Error::Other(error)) => error.is::<public::Local>(),
+        _ => false,
+    }
 }
 
 pub fn read_file(path: &Path) -> anyhow::Result<Vec<u8>> {
