@@ -2,7 +2,7 @@
 //! is read, the Trash and Spam emptied, and what the server is told of it (`pending_changes`,
 //! which the sync in Phase 6 sends, a message's at a time).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use anyhow::{Context as _, Result, bail};
 use chrono::{DateTime, Utc};
@@ -308,6 +308,26 @@ impl Store {
     /// How many messages `destroy_trash(purge)` deletes.
     pub fn to_destroy(&self, purge: Purge) -> Result<usize> {
         Ok(self.doomed(purge)?.len())
+    }
+
+    /// The messages in the Trash: what emptying it asks about (`destroy_trash_of`).
+    pub fn trashed(&self) -> Result<Vec<EmailId>> {
+        Ok((self.doomed(Purge::All)?.into_iter())
+            .map(|(id, _)| id)
+            .collect())
+    }
+
+    /// Empties the Trash: the messages `asked` about (`trashed`) deleted for good, as
+    /// `destroy_trash` deletes them. What went there since stays, and so does what was taken out
+    /// of it. Returns the message ids deleted.
+    pub fn destroy_trash_of(&self, asked: &[EmailId]) -> Result<Vec<EmailId>> {
+        let asked: HashSet<_> = asked.iter().collect();
+        let destroyed = self.in_transaction(|store| {
+            let mut doomed = store.doomed(Purge::All)?;
+            doomed.retain(|(id, _)| asked.contains(id));
+            store.destroy_rows(doomed)
+        })?;
+        Ok(self.remove_downloads(destroyed))
     }
 
     /// Deletes threads in the Trash for good: all of them (`Purge::All`: emptying it), those that

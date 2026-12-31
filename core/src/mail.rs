@@ -472,10 +472,10 @@ impl Actions {
         Ok(Some(redone))
     }
 
-    /// Empties the Trash: everything in it deleted for good, once that's been asked. Returns how
-    /// many messages went.
-    pub fn empty_trash(&mut self, store: &Store) -> Result<usize> {
-        let destroyed = self.destroy_trash(store, Purge::All)?;
+    /// Empties the Trash: the messages in it `asked` about (`Store::trashed`) deleted for good.
+    /// What went there since stays (`Store::destroy_trash_of`). Returns how many messages went.
+    pub fn empty_trash(&mut self, store: &Store, asked: &[EmailId]) -> Result<usize> {
+        let destroyed = self.forget(store, &store.destroy_trash_of(asked)?);
         log::info!("emptied the trash: {destroyed} emails");
         Ok(destroyed)
     }
@@ -1872,7 +1872,7 @@ fn log_name(mailbox: Mailbox) -> &'static str {
 mod tests {
     use super::*;
     use crate::sample;
-    use crate::store::{EmailSummary, Incoming};
+    use crate::store::{EmailSummary, Incoming, TrashEntry};
 
     fn store() -> Store {
         let store = Store::open_in_memory().unwrap();
@@ -3900,8 +3900,50 @@ mod tests {
             .unwrap();
         actions.undo(&store).unwrap();
         assert!(actions.can_redo());
-        actions.empty_trash(&store).unwrap();
+        let asked = store.trashed().unwrap();
+        actions.empty_trash(&store, &asked).unwrap();
         assert!(!actions.can_redo());
+    }
+
+    #[test]
+    fn emptying_the_trash_leaves_what_went_there_since_it_was_asked() {
+        let store = store();
+        let mut actions = Actions::default();
+        let [gone, out, after] = [JANA, IVAN, EVA].map(|from| come_in(&store, from, "Hello", 0));
+        for id in [gone, out] {
+            actions
+                .perform(&store, MailAction::Delete, id)
+                .unwrap()
+                .unwrap();
+        }
+        let asked = store.trashed().unwrap();
+        assert!(asked.contains(&gone) && asked.contains(&out));
+        // While the question's open: one goes there, long ago by its date, as another Mac's can,
+        // and one's taken out.
+        let trash = TrashEntry {
+            at: Utc::now() - chrono::Duration::days(1),
+            from: Some(Mailbox::Inbox),
+        };
+        let state = ThreadState {
+            trash: Some(trash),
+            ..ThreadState::at(Mailbox::Trash)
+        };
+        let thread = store.thread_of(after).unwrap().unwrap();
+        store.set_thread_state(thread, state).unwrap();
+        apply(&store, MailAction::SortThrough, out)
+            .unwrap()
+            .unwrap();
+        let destroyed = actions.empty_trash(&store, &asked).unwrap();
+        assert_eq!(destroyed, asked.len() - 1);
+        assert!(store.email(gone).unwrap().is_none());
+        assert_eq!(place(&store, out), Mailbox::Inbox);
+        assert_eq!(store.trashed().unwrap(), [after]);
+        // What's gone isn't to undo, and what's left is.
+        let Some(Undo::Mail(undone)) = actions.undo(&store).unwrap() else {
+            panic!("the one taken out was deleted");
+        };
+        assert_eq!(undone[0].email_id, out);
+        assert!(!actions.can_undo());
     }
 
     #[test]
@@ -3972,7 +4014,8 @@ mod tests {
             let state = ThreadState::at(Mailbox::Trash);
             store.set_thread_state(email.thread_id, state).unwrap();
         }
-        actions.empty_trash(&store).unwrap();
+        let asked = store.trashed().unwrap();
+        actions.empty_trash(&store, &asked).unwrap();
         assert_eq!(store.contact(gone).unwrap(), None);
         // The other one's is still there to undo; the one of them alone isn't.
         let Some(Undo::Contacts(undone)) = actions.undo(&store).unwrap() else {

@@ -109,7 +109,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 
 - The Trash and Spam keep a thread 30 days, then delete it for good, as the app starts and every hour. Each says so under its name. Spam counts from when the thread came there or last had a message come in. Undoing a move out of the Trash keeps the original date.
 - `s` takes a thread out of the Trash, and one of only mine goes back where it was. A reply sent into a thread there brings it back. Either way, a blocked sender's messages in someone else's thread stay there. `s` on one of theirs lets them in.
-- "Permanently delete all" empties it, and a thread open there has its own button. The server destroys the mail too, and `⌘Z` can't bring it back.
+- "Permanently delete all" empties it, but for what goes there while it asks, and a thread open there has its own button. The server destroys the mail too, and `⌘Z` can't bring it back.
 - Mail of mine not sent yet isn't sent from the Trash. Out of it, it's tried again.
 - A draft never goes to the Trash. `t` in Drafts, or discarding while writing, asks and deletes it, and `⌘Z` brings it back. With nothing written, it doesn't ask.
 - `t` in Spam deletes the thread for good, after asking, and doesn't move it to the Trash: `⌘Z` can't bring it back. That goes for a thread in Spam wherever it's open or listed, a search's results too. Mine in it stays in Sent. A thread a message comes in to while it asks stays. Marked with mail that isn't in Spam, the question covers both, and the rest goes to the Trash.

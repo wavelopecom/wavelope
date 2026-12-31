@@ -239,10 +239,10 @@ impl Mail {
         Ok(redone)
     }
 
-    /// Empties the Trash: everything in it deleted for good, after asking (`confirm.rs`).
-    /// Returns how many messages went.
-    pub fn empty_trash(&mut self, cx: &mut Context<Self>) -> Result<usize> {
-        let destroyed = self.actions.empty_trash(cx.store())?;
+    /// Empties the Trash, after asking (`confirm.rs`): the messages in it `asked` about deleted
+    /// for good (`Actions::empty_trash`). Returns how many messages went.
+    pub fn empty_trash(&mut self, asked: &[EmailId], cx: &mut Context<Self>) -> Result<usize> {
+        let destroyed = self.actions.empty_trash(cx.store(), asked)?;
         Ok(deleted(destroyed, cx))
     }
 

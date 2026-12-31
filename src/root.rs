@@ -53,7 +53,7 @@ use crate::navigation::{Drawer, Tab};
 use crate::sender_fade::SenderFade;
 use crate::settings_page::SettingsPage;
 use crate::store::{
-    ContactId, ContactStatus, EmailId, Mailbox, Purge, Role, SPAM_GRACE_SECONDS, SpamCount, Store,
+    ContactId, ContactStatus, EmailId, Mailbox, Role, SPAM_GRACE_SECONDS, SpamCount, Store,
     StoreContext as _,
 };
 use crate::switch::Switch;
@@ -853,21 +853,20 @@ impl Root {
         }
     }
 
-    /// The Trash's Empty: it asks first, over the page; yes deletes all of it for good
-    /// (`Store::destroy_trash`).
+    /// The Trash's Empty: it asks first, over the page; yes deletes what was in it then for good
+    /// (`Store::destroy_trash_of`).
     fn ask_empty_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let count = cx.store().to_destroy(Purge::All);
-        let Some(count) = count.log_err("count the trash") else {
+        let Some(asked) = cx.store().trashed().log_err("count the trash") else {
             return;
         };
-        if count == 0 {
+        if asked.is_empty() {
             return;
         }
-        let question = Words::empty_trash(count);
+        let question = Words::empty_trash(asked.len());
         let what = "emptying the trash".to_string();
         let about = vec![About::Button("empty-trash")];
-        confirm::ask(self, question, what, about, window, cx, |_, _, cx| {
-            let result = mail::mail(cx).update(cx, |mail, cx| mail.empty_trash(cx));
+        confirm::ask(self, question, what, about, window, cx, move |_, _, cx| {
+            let result = mail::mail(cx).update(cx, |mail, cx| mail.empty_trash(&asked, cx));
             result.log_err("empty the trash");
         });
     }
