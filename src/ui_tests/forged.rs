@@ -127,6 +127,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("tab tab");
     ui.type_text("Is this real?");
     ui.advance(ms(1000));
+    let drawn = ui.log_since(&format!("{photo} at "));
+    ui.check("chips while it's written", !drawn)?;
+    ui.shot("forwarding-unapproved");
     let mine = ui.id_of("Fwd: Look at these");
     ui.key_logs(
         "cmd-enter",
@@ -152,6 +155,31 @@ pub fn run(ui: &mut Ui) -> Checked {
     let drawn = ui.log_since(&format!("{photo} at "));
     ui.check("the photo's drawn in mine now", drawn)?;
     ui.shot("forwarded-approved");
+    // Another, still being written as theirs goes to Spam.
+    ui.key_logs("escape", "Escape: Sent", "showed list")?;
+    ui.key_logs("!", "⇧1: the inbox", "showed tab inbox")?;
+    open(ui, theirs)?;
+    ui.key_logs("f", "f forwards theirs again", "opened compose (Forward")?;
+    ui.wait(ms(500));
+    let drawn = ui.log_since(&format!("{photo} at "));
+    ui.check("the photo's drawn as it's written", drawn)?;
+    let file = |ui: &mut Ui, mailbox: &str| {
+        ui.execute(&format!(
+            "update threads set mailbox = '{mailbox}'
+             where id = (select thread_id from emails where id = {theirs})"
+        ));
+        ui.cx.update(crate::mail::changed_on_server);
+        ui.settle();
+        ui.wait(ms(400));
+    };
+    file(ui, "junk");
+    let chips = ui.log_since("compose: the forward's images don't load");
+    ui.check("theirs moved to Spam, they're chips", chips)?;
+    ui.shot("forwarding-spam");
+    file(ui, "inbox");
+    ui.key_logs("escape", "Escape closes it", "closed compose")?;
+    ui.key_logs("@", "⇧2: Sent", "showed tab sent")?;
+    open(ui, mine)?;
     // Theirs in Spam meanwhile, mine still on the page.
     ui.log_mark();
     ui.execute(&format!(

@@ -49,6 +49,7 @@ use gpui::{
 
 mod band;
 mod files;
+mod forward;
 
 use crate::LogErr;
 use crate::address::{self, Address};
@@ -82,6 +83,7 @@ use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui;
 
 use band::BandMenu;
+use forward::Forwarded;
 
 actions!(
     compose,
@@ -115,6 +117,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("tab", NextField, context),
         KeyBinding::new("shift-tab", PreviousField, context),
         KeyBinding::new("cmd-l", ToggleLanguage, context),
+        // From the files' box, say, with something selected in what's forwarded (`forward.rs`).
+        KeyBinding::new("cmd-c", text_field::Copy, context),
         KeyBinding::new("cmd-shift-backspace", DiscardDraft, context),
         KeyBinding::new("cmd-s", PreviousMisspelling, context),
         // A reply's quote, as ⌃Q shows and hides it while reading too.
@@ -537,9 +541,11 @@ pub struct ComposeView {
     /// (`Rich::split_reply_quote`), hidden as it starts; the draft has it after the text, and
     /// what's sent after the signature.
     quote: Option<Rich>,
-    /// What shows under the signature, as it's sent, in a field of its own to edit: a reply's
-    /// quote asked for (⌃Q, until it's hidden again), or the message a forward forwards.
+    /// A reply's quote asked for (⌃Q, until it's hidden again), under the signature, as it's sent,
+    /// in a field of its own to edit.
     under_signature: Option<(Entity<TextField>, Subscription)>,
+    /// The message a forward forwards, under the signature, not to be edited (`forward.rs`).
+    forwarded: Option<Forwarded>,
     /// When the quote was last shown or hidden: its button's chevrons turn (`quote_button`).
     quote_turned: Option<Instant>,
     language: Language,
@@ -719,11 +725,13 @@ impl ComposeView {
                 Some(quote)
             })
         });
-        // A forward's message shows under the signature from the start, as it's sent.
+        // A forward's message is under the signature from the start, as it's sent, in its box.
         let forwarded = (draft.in_reply_to.is_none())
             .then(|| {
                 body.update(cx, |field, cx| {
                     let (written, forwarded) = field.rich_text().split_forward()?;
+                    // One that doesn't read as a forward stays in the text.
+                    forwarded.as_forwards()?;
                     field.set_rich(&written, written.text.len(), cx);
                     Some(forwarded)
                 })
@@ -745,6 +753,9 @@ impl ComposeView {
                         }
                         if field == Field::To {
                             this.recipients_changed(window, cx);
+                        }
+                        if field == Field::Subject {
+                            this.read_forwarded_memos(cx);
                         }
                         this.edited(cx);
                     }
@@ -811,6 +822,7 @@ impl ComposeView {
             body,
             quote,
             under_signature: None,
+            forwarded: None,
             quote_turned: None,
             language,
             language_fixed: start.language_fixed,
@@ -851,7 +863,7 @@ impl ComposeView {
         this.show_placeholder(cx);
         this.watch_uploads(cx);
         if let Some(forwarded) = forwarded {
-            this.show_under_signature(&forwarded, window, cx);
+            this.forward(forwarded, cx);
         }
         // A reply starts above the quoted text.
         let at_end = start.focus != Field::Body || start.draft_id.is_some();
@@ -1543,7 +1555,8 @@ impl ComposeView {
     fn draft(&self, cx: &App) -> Draft {
         let written = self.body.read(cx).rich_text();
         let shown = (self.under_signature.as_ref()).map(|(field, _)| field.read(cx).rich_text());
-        let quote = (self.quote.clone().or(shown)).filter(|quote| !quote.is_blank());
+        let forwarded = (self.forwarded.as_ref()).map(|forwarded| forwarded.rich.clone());
+        let quote = (self.quote.clone().or(shown).or(forwarded)).filter(|quote| !quote.is_blank());
         let body = match quote {
             Some(quote) => written.with_quote(&quote),
             None => written,
@@ -1622,6 +1635,7 @@ impl ComposeView {
 
     fn edited(&mut self, cx: &mut Context<Self>) {
         self.touched = true;
+        self.unselect_forwarded(cx);
         self._save_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAVE_DELAY).await;
             this.update(cx, |this, cx| {
@@ -2129,6 +2143,13 @@ impl ComposeView {
             // Files dropped on it are attached; dragged over it, the box shows where they'll go.
             .on_drop(cx.listener(Self::drop_files))
             .on_drag_move(cx.listener(|this, event, _, cx| this.drag_files(event, cx)))
+            // Before the field that's clicked, or the forward: what was selected in that isn't
+            // any more (⇧ goes on with it).
+            .capture_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                if event.button == MouseButton::Left && !event.modifiers.shift {
+                    this.unselect_forwarded(cx);
+                }
+            }))
             // A click on the sheet away from the fields goes to the end of the text.
             .on_mouse_down(
                 MouseButton::Left,
@@ -2196,28 +2217,38 @@ impl ComposeView {
                         )
                     }),
             )
-            // A reply's button for its quote, under the signature; its quote under it once shown,
-            // or a forward's message, as it's sent.
+            // A reply's button for its quote, under the signature; its quote under it once shown.
             .children(self.render_quote_button(theme, cx))
             .children(self.under_signature.as_ref().map(|(field, _)| {
-                let above = match self.in_reply_to {
-                    Some(_) => quote_button::BELOW,
-                    None => BODY_LINE_HEIGHT,
-                };
                 div()
-                    .mt(px(above))
+                    .mt(px(quote_button::BELOW))
                     .text_size(px(BODY_SIZE))
                     .line_height(px(BODY_LINE_HEIGHT))
                     .child(field.clone())
             }))
-            .children(self.render_files(theme, window, cx))
+            // A forward's message in its box, the files in that; or the files on their own.
+            .children(self.render_under(theme, window, cx))
             .child(self.render_band(theme, window, cx))
             .into_any_element()
     }
 
+    /// What's under the text but a reply's quote: a forward's message in its boxes, the files in
+    /// the last, where they are as it's read; or the files' box alone.
+    fn render_under(
+        &mut self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let files = self.render_files(theme, window, cx);
+        match self.forwarded {
+            Some(_) => self.render_forwarded(files, theme, cx),
+            None => files.into_iter().collect(),
+        }
+    }
+
     /// ⌃Q: a reply's quote, hidden, shown under the signature in a field of its own (to edit),
     /// or hidden again, as it was left. The cursor stays where it is, or goes back to the text.
-    /// Not a forward's message, which always shows.
     fn toggle_quote(&mut self, _: &ToggleReplyQuote, window: &mut Window, cx: &mut Context<Self>) {
         if self.in_reply_to.is_none() {
             return;
@@ -2241,8 +2272,8 @@ impl ComposeView {
         cx.notify();
     }
 
-    /// `rich` under the signature, in a field of its own: someone else's words, not
-    /// spellchecked; the cursor kept above the band; ↑ from its first line back to the text.
+    /// `rich`, a reply's quote, under the signature, in a field of its own: someone else's words,
+    /// not spellchecked; the cursor kept above the band; ↑ from its first line back to the text.
     fn show_under_signature(&mut self, rich: &Rich, window: &mut Window, cx: &mut Context<Self>) {
         let scroll = self.scroll.clone();
         let field = cx.new(|cx| {
@@ -2265,7 +2296,7 @@ impl ComposeView {
         self.under_signature = Some((field, subscription));
     }
 
-    /// ↓ on the text's last line, with something under the signature: its start.
+    /// ↓ on the text's last line, with a reply's quote under the signature: its start.
     fn focus_under_signature(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((field, _)) = &self.under_signature else {
             return;
@@ -2277,8 +2308,7 @@ impl ComposeView {
         debug_log(format_args!("compose: cursor under the signature"));
     }
 
-    /// The text the cursor's in: what's written, or what's under the signature (a reply's quote
-    /// shown, a forward's message).
+    /// The text the cursor's in: what's written, or a reply's quote shown under the signature.
     fn text_in_use(&self, window: &Window, cx: &App) -> Option<Entity<TextField>> {
         let under = self.under_signature.as_ref().map(|(field, _)| field);
         [Some(&self.body), under]
@@ -2428,6 +2458,7 @@ impl Render for ComposeView {
             .on_action(cx.listener(Self::attach_files))
             // Before the field it's pasted in takes it, from ⌘V, the Edit menu or the field's.
             .capture_action(cx.listener(Self::paste_files))
+            .capture_action(cx.listener(Self::copy_forwarded))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close(window, cx)))
             // Escape closes the band's menu first.
             .on_action(

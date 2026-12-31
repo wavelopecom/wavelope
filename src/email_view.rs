@@ -105,7 +105,8 @@ use reading::{Fading, PILL_FADE, PILL_HEIGHT, Reading};
 use scrolling::{Destination, JustSent, ToReply};
 use sender_line::SenderLine;
 pub use subject::{Rising, tabs_gone};
-use texts::{ForwardText, Texts, images_load};
+use texts::Texts;
+pub(crate) use texts::{ForwardText, Images, images_load, read_memos, show_forwards};
 
 /// The space above the subject: its middle level with a list's name's, so going from a list to a
 /// thread and back the heading stays where it is (`references/heading-top.html`, Level and close).
@@ -157,7 +158,7 @@ pub(crate) const LABEL_HEIGHT: f32 = 20.;
 pub(crate) const LABEL_PADDING: f32 = 8.;
 /// A box in a forward's (its attachments'): its line this far in from the forward's, and from
 /// its bottom.
-const NESTED_INSET: f32 = 12.;
+pub(crate) const NESTED_INSET: f32 = 12.;
 /// An attachment's row: over and under its text; the download at its right, square, its glyph,
 /// and how far out it goes so the glyph's edge is the text's.
 pub(crate) const ROW_PADDING: f32 = 9.;
@@ -998,7 +999,7 @@ impl EmailView {
         // there. The original has no button: `⇧O` opens it.
         let button = (message.has_quote).then(|| render_quote_button(index, message, theme, cx));
         let body = (!only_forwards).then(|| render_body(message, button));
-        let image_notice = render_image_notice(message, theme);
+        let image_notice = image_notice(&message.texts.image_notice, theme);
         let forwards = &message.texts.forwards;
         let folded = !forwards.is_empty();
         let mut attachments = self.render_attachments(index, folded, theme, cx);
@@ -1123,46 +1124,8 @@ impl EmailView {
         theme: &Theme,
     ) -> AnyElement {
         let id = self.messages[index].email.id;
-        let memo = (text.memo.as_ref()).map(|memo| memo::render_forward(memo, id, number, theme));
-        // Over its first line: the memo is pulled up, as a message's is.
-        let top = BOX_LINE + BOX_TOP + if memo.is_some() { memo::PULL_UP } else { 0. };
-        let body = render_text(
-            text.body.clone(),
-            format!("forward {number} of email {id}"),
-            None,
-        );
-        // Its sides, the line's included: the text where the message's is.
-        let inside = SHEET_PADDING - BOX_INSET;
-        let line = box_line(theme);
-        let label = box_label("icons/forward.svg", "Forwarded", inside, theme);
-        div()
-            .relative()
+        forward_box(text, number, &format!("email {id}"), id, theme)
             .mx(px(BOX_INSET))
-            .mt(px(if number == 1 { BOX_ABOVE } else { BOX_BETWEEN }))
-            .px(px(inside))
-            .pt(px(top))
-            .pb(px(inside))
-            .child(
-                canvas(
-                    move |part, _, _| {
-                        // Under its label, for the tests to click.
-                        let under = point(part.center().x, part.top() + px(BOX_TOP / 2.));
-                        layout::log_position(
-                            format!("part of forward {number} of email {id}"),
-                            under,
-                        );
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
-            .child(line)
-            .child(label)
-            .children(memo)
-            .child(body)
             .children(attachments)
             .into_any_element()
     }
@@ -1296,6 +1259,51 @@ impl EmailView {
     }
 }
 
+/// A forward's box, on a message's sheet or on one being written (`compose/forward.rs`): the
+/// forward `number` (from 1) `of` it (`email 5`, `compose`), its `text`. "Forwarded" on its top
+/// line, over the text's edge; its memo (`email`: whose, for the log) and its text. Its sides are
+/// the caller's: `BOX_INSET` in from the sheet's, so its text is where the message's is.
+pub(crate) fn forward_box(
+    text: &ForwardText,
+    number: usize,
+    of: &str,
+    email: EmailId,
+    theme: &Theme,
+) -> gpui::Div {
+    let memo =
+        (text.memo.as_ref()).map(|memo| memo::render_forward(memo, email, of, number, theme));
+    // Over its first line: the memo is pulled up, as a message's is.
+    let top = BOX_LINE + BOX_TOP + if memo.is_some() { memo::PULL_UP } else { 0. };
+    let body = render_text(text.body.clone(), format!("forward {number} of {of}"), None);
+    // Its sides, the line's included: the text where the message's is.
+    let inside = SHEET_PADDING - BOX_INSET;
+    let part = format!("part of forward {number} of {of}");
+    div()
+        .relative()
+        .mt(px(if number == 1 { BOX_ABOVE } else { BOX_BETWEEN }))
+        .px(px(inside))
+        .pt(px(top))
+        .pb(px(inside))
+        .child(
+            canvas(
+                move |bounds, _, _| {
+                    // Under its label, for the tests to click.
+                    let under = point(bounds.center().x, bounds.top() + px(BOX_TOP / 2.));
+                    layout::log_position(part.clone(), under);
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+        .child(box_line(theme))
+        .child(box_label("icons/forward.svg", "Forwarded", inside, theme))
+        .children(memo)
+        .child(body)
+}
+
 /// A box's hairline, round what's in it (`references/forwarded-outline.html`, Bead): drawn
 /// before what's on it, as a div's own border is drawn over its children.
 pub(crate) fn box_line(theme: &Theme) -> gpui::Div {
@@ -1365,8 +1373,8 @@ fn has_original(message: &Message) -> bool {
 }
 
 /// What went wrong opening or saving one of a message's images, from its menu, under its text.
-fn render_image_notice(message: &Message, theme: &Theme) -> Option<AnyElement> {
-    let notice = message.texts.image_notice.borrow().clone()?;
+pub(crate) fn image_notice(notice: &image_menu::Notice, theme: &Theme) -> Option<AnyElement> {
+    let notice = notice.borrow().clone()?;
     Some(
         div()
             .mt(px(12.))

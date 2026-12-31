@@ -63,6 +63,15 @@ impl Rich {
         (own, forwards)
     }
 
+    /// This, the message a forward being written forwards (`Rich::split_forward`), as it's read
+    /// once it's sent (`split_forwards`): it, then what it forwards in turn. `None` when it doesn't
+    /// read as forwards alone (a draft from when it could be edited, its header changed): it's
+    /// text like the rest.
+    pub fn as_forwards(&self) -> Option<Vec<Forward>> {
+        let (own, forwards) = self.split_forwards("");
+        (own.is_blank() && !forwards.is_empty()).then_some(forwards)
+    }
+
     /// Whether there's someone else's mail in it, by how it looks: quoted, or forwarded (or
     /// `subject` says it is).
     pub fn has_others(&self, subject: &str) -> bool {
@@ -326,6 +335,50 @@ mod tests {
             .iter()
             .map(|paragraph| paragraph.quote)
             .collect()
+    }
+
+    #[test]
+    fn a_forward_being_written_reads_as_it_will_once_sent() {
+        let quote = "Hello,\n\n500 brochures.\n\n---------- Forwarded message ----------\n\
+                     From: Lukas <lukas@example.com>\nDate: Saturday, 12 December 2026 at 14:05\n\
+                     Subject: Quote\nTo: Tom <tom@example.com>\n\nAs promised.";
+        let started = |header: &str| {
+            text(&format!(
+                "\n\n---------- Forwarded message ----------\n{header}\n\n{quote}"
+            ))
+        };
+        let whole = "From: Tom <tom@example.com>\nDate: Sunday, 13 December 2026 at 09:40\n\
+                     Subject: Fwd: Quote\nTo: me@example.com";
+        let written = started(whole);
+        let (above, forwarded) = written.split_forward().unwrap();
+        assert!(above.is_blank());
+        let forwards = forwarded.as_forwards().unwrap();
+        let read = |forwards: &[Forward]| -> Vec<(String, String)> {
+            (forwards.iter())
+                .map(|forward| (forward.from.clone(), forward.body.text.clone()))
+                .collect()
+        };
+        assert_eq!(
+            read(&forwards),
+            [
+                (
+                    "Tom <tom@example.com>".into(),
+                    "Hello,\n\n500 brochures.".into()
+                ),
+                ("Lukas <lukas@example.com>".into(), "As promised.".into()),
+            ]
+        );
+        // The same as it's read, sent under a note and a signature.
+        let sent = text("Look.")
+            .with_quote(&text("\n"))
+            .with_quote(&forwarded)
+            .with_signature_above("-- \nMe", false);
+        assert_eq!(read(&sent.split_forwards("Fwd: Quote").1), read(&forwards));
+
+        // Its header taken out: the one forwarded in it isn't all of it, so none of it goes.
+        let (_, edited) = started("From Tom, on Sunday").split_forward().unwrap();
+        assert_eq!(edited.as_forwards(), None);
+        assert_eq!(text("Just text").as_forwards(), None);
     }
 
     #[test]

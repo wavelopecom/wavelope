@@ -294,6 +294,11 @@ impl TextField {
             cx.propagate();
             return;
         }
+        self.copy_selection(cx);
+    }
+
+    /// Copies what's selected, if anything is.
+    pub fn copy_selection(&self, cx: &mut App) {
         if !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),

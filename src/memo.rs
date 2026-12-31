@@ -305,12 +305,14 @@ fn frame(rows: Vec<AnyElement>, line: bool, theme: &Theme) -> AnyElement {
 }
 
 /// The memo at the top of the part of the sheet a forward is on (`ForwardMemo`), its `index`
-/// among the message's forwards counting from 1: From (a contact by name, their card on a hover
-/// and their page on a click; anyone else by name and address), Sent, To, Cc, and its subject
-/// where it isn't the thread's. The labels' column as wide as "Subject" in every one.
+/// among the forwards counting from 1 `of` a message (`email 5`, or `compose`: one being
+/// written), `email` whose it is, for the names' own log lines: From (a contact by name, their
+/// card on a hover and their page on a click; anyone else by name and address), Sent, To, Cc, and
+/// its subject where it isn't the thread's. The labels' column as wide as "Subject" in every one.
 pub fn render_forward(
     memo: &ForwardMemo,
     email: EmailId,
+    of: &str,
     index: usize,
     theme: &Theme,
 ) -> AnyElement {
@@ -321,7 +323,7 @@ pub fn render_forward(
         Label::Cc,
         Label::Subject,
     ];
-    let of = format!("forward {index} of email {email}");
+    let of = format!("forward {index} of {of}");
     let within = format!(" in forward {index}");
     let label = |label: Label| label.render(theme).into_any_element();
     let mut rows: Vec<AnyElement> = Vec::new();

@@ -152,6 +152,7 @@ Paths are under `src/`.
 | `compose.rs` | writing a message: fields, recipients, draft, sending |
 | `compose/band.rs` | the band under it: language, formatting, Discard, Send |
 | `compose/files.rs` | the files it carries |
+| `compose/forward.rs` | the message it forwards, in its box |
 | `pills.rs` | a recipient's pill |
 | `text_field.rs` | the text field, and its parts in `text_field/`: |
 | `text_field/{editing,input,movement,keys}.rs` | changes and undo, macOS's text input, the cursor and the selection, key bindings |

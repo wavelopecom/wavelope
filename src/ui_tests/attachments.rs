@@ -9,8 +9,9 @@
 //! pasted, as `Image.png`; the keys into the box from the text's last line, along it, ⌫
 //! removing one, back to the text; the server's limit known, the file over it red and Send
 //! refused; closed, the draft keeps its files. A forward of the photos carries the photo and the
-//! PDF in its box (and the images its text shows, unlisted); one removed with its × before it's
-//! first saved isn't kept.
+//! PDF in its box, in the forwarded message's (and the images its text shows, unlisted); one
+//! removed with its × before it's first saved isn't kept, and the photo removed goes from the
+//! message forwarded too.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -387,6 +388,27 @@ fn forwarding(ui: &mut Ui, (photos, photo, notes): (i64, i64, i64)) -> Checked {
     let listed = |ui: &Ui, id: i64| ui.at(&format!("compose attachment {id}")).is_some();
     ui.check("the photo in its box", listed(ui, photo))?;
     ui.check("the PDF too", listed(ui, notes))?;
+    let text = ui.at("text of forward 1 of compose").expect("her message");
+    let row = ui.at(&format!("compose attachment {photo}"));
+    ui.check(
+        "their box under her text",
+        row.is_some_and(|row| row.1 > text.1),
+    )?;
+    let drawn = ui.log_has("image cid:photo@hey.com at ");
+    ui.check("her photo drawn in it, as it's read", drawn)?;
+    // To, Subject, the text, its empty line, then the files.
+    ui.key("tab tab down");
+    ui.key_logs(
+        "down",
+        "↓ from the text's last line goes past her message, to the files",
+        "compose: keys on the attachments",
+    )?;
+    ui.key_logs(
+        "up",
+        "↑ goes back to the text",
+        "compose: keys back in the text",
+    )?;
+    ui.key("shift-tab shift-tab");
     // The box at the sheet's foot, on the page, over the band (which takes no scrolling).
     let band = ui.at("band").unwrap();
     ui.scroll((band.0, band.1 / 2), -2000, 1, 0);
@@ -419,6 +441,27 @@ fn forwarding(ui: &mut Ui, (photos, photo, notes): (i64, i64, i64)) -> Checked {
          and path is null"
     ));
     ui.equals("none copied: the server has them", blobs, "3".into())?;
+
+    ui.step("The photo removed: out of the message forwarded too");
+    let body = |ui: &Ui| ui.sql(&format!("select body from emails where id = {forward}"));
+    ui.check("in its text", body(ui).contains("IMG_4278.jpg"))?;
+    let photo = ui.sql(&format!(
+        "select id from attachments where email_id = {forward} and name = 'IMG_4278.jpg'"
+    ));
+    let remove = ui.at(&format!("remove attachment {photo}")).unwrap();
+    ui.log_mark();
+    ui.click(remove);
+    let removed = ui.log_since(&format!("compose: removed attachment {photo}"));
+    ui.check("its × removes it", removed)?;
+    ui.wait(ms(800));
+    ui.check("not in its text", !body(ui).contains("IMG_4278.jpg"))?;
+    ui.check("the rest is", body(ui).contains("And the plan:"))?;
+    ui.equals(
+        "nor in its files",
+        names(ui, &forward),
+        "plan.png, logo.png".into(),
+    )?;
+    ui.shot("forward-photo-removed");
     ui.key_logs("escape", "Escape closes it", "closed compose")?;
     Ok(())
 }

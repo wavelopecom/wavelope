@@ -6,6 +6,10 @@
 //! hers. A forward of a forward with nothing written over it: the message's memo alone, then one
 //! forward's box under the other's, each with its subject where it isn't the thread's. The
 //! message's attachments come with the last forward: their box is in its box, 12 in.
+//!
+//! Written (`compose/forward.rs`), a forward has the same boxes under the signature, and nothing
+//! in them can be edited: ↓ passes them by, and what's selected in them with the mouse is copied
+//! with ⌘C while typing goes on above. The draft reopened has them as they were.
 
 use std::time::Duration;
 
@@ -279,20 +283,112 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(ms(300));
     ui.check("j: neither forward a stop", !ui.log_since("showed"))?;
 
-    ui.step("f forwards it on: what's written, the signature, then the message under it");
+    ui.step("f forwards it on: Maria's message in a box under the signature, those in it under it");
+    ui.log_mark();
     ui.key_logs("f", "f forwards Maria's message", "opened compose (Forward")?;
     ui.wait(ms(500));
     ui.type_text("peter@horvath.sk");
     // Past the subject, to the text above the message forwarded.
     ui.key("tab tab");
-    ui.type_text("Pozri.");
-    ui.key_logs(
-        "down down",
-        "↓ from the text's last line goes into the message forwarded, under the signature",
-        "compose: cursor under the signature",
+    ui.type_text("Pozri");
+    ui.wait(ms(300));
+    for (what, memo) in [
+        (
+            "hers, about the message's own subject",
+            "forward 1 of compose: from Maria Chen; sent ",
+        ),
+        (
+            "Tom's under it, its own subject",
+            "forward 2 of compose: from Tom Baker; sent Sunday, 13 December 2026 at 09:40; to \
+             Maria Chen; subject Fwd: Quote: brochures A5",
+        ),
+        (
+            "the printer's under that",
+            "forward 3 of compose: from Lukas Horák; sent Saturday, 12 December 2026 at 14:05; to \
+             Tom Baker; subject Quote: brochures A5",
+        ),
+    ] {
+        let logged = ui.log_since(memo);
+        ui.check(what, logged)?;
+    }
+    let boxes = [1, 2, 3].map(|n| ui.at(&format!("part of forward {n} of compose")));
+    ui.check(
+        "one box under the other",
+        matches!(boxes, [Some(one), Some(two), Some(three)] if one.1 < two.1 && two.1 < three.1),
     )?;
-    ui.key("up");
     ui.shot("forwarding");
+
+    ui.step("Nothing in it can be edited: ↓ and a click leave the keyboard with the text");
+    let draft_body = |ui: &Ui| {
+        ui.sql("select body from emails where subject like 'Fwd: Brochures for the launch%'")
+    };
+    let toms = ui.at("text of forward 2 of compose").expect("Tom's text");
+    // The empty line a forward starts with is under what's written: ↓ goes there, and no further.
+    ui.key("down down");
+    ui.type_text("t");
+    ui.click(toms);
+    ui.type_text("o");
+    ui.wait(ms(800));
+    let body = draft_body(ui);
+    ui.check("both typed in mine", body.starts_with("Pozri\nto\n"))?;
+    let kept = body.contains("\n\nMaria,\n\nThe printer's quote, below.");
+    ui.check("Tom's as it was", kept)?;
+
+    ui.step("Selected in it with the mouse, it's copied, and typing goes on in mine");
+    ui.key("shift-left");
+    ui.double_click(toms);
+    ui.shot("selected");
+    ui.key("cmd-c");
+    ui.equals(
+        "⌘C copies the word there, not what was selected in mine",
+        ui.clipboard().unwrap_or_default(),
+        "Maria".into(),
+    )?;
+    ui.type_text(".");
+    ui.wait(ms(800));
+    let body = draft_body(ui);
+    ui.check(
+        "typed at the end of mine, replacing nothing",
+        body.starts_with("Pozri\nto.\n"),
+    )?;
+    ui.log_mark();
+    ui.key("cmd-c");
+    let copied = ui.log_since("compose: copied from the forward");
+    ui.check("nothing selected there once I've typed", !copied)?;
+
+    ui.step("Further down the page, a click in the last one leaves the page where it is");
+    let band = ui.at("band").expect("the band");
+    ui.scroll((band.0, band.1 / 2), -300, 2, 50);
+    ui.wait(ms(300));
+    let printers = |ui: &Ui| ui.at("part of forward 3 of compose");
+    let before = printers(ui).expect("the printer's box");
+    ui.log_mark();
+    ui.double_click(
+        ui.at("text of forward 3 of compose")
+            .expect("the printer's text"),
+    );
+    ui.wait(ms(300));
+    ui.check("the page where it was", printers(ui) == Some(before))?;
+    ui.shot("selected-further-down");
+
+    ui.step("Its subject changed, hers says what it was; closed and reopened, it's as it was");
+    ui.key("shift-tab");
+    ui.log_mark();
+    ui.type_text("!");
+    let hers = ui.log_since("; subject Brochures for the launch");
+    ui.check("her memo has a Subject", hers)?;
+    ui.key("backspace");
+    ui.wait(ms(800));
+    let before = draft_body(ui);
+    ui.key_logs("escape", "Escape closes it: Drafts", "closed compose")?;
+    ui.wait(ms(1300));
+    ui.log_mark();
+    ui.key("enter");
+    ui.wait(ms(500));
+    let reopened = ui.log_since("forward 3 of compose: from Lukas Horák");
+    ui.check("reopened, the boxes again", reopened)?;
+    ui.shot("reopened");
+    ui.equals("nothing changed", draft_body(ui), before)?;
     ui.log_mark();
     ui.key("cmd-enter");
     ui.wait(ms(300));
@@ -303,7 +399,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let marker = lines
         .iter()
         .position(|line| line.starts_with("---------- Forwarded"));
-    let signed = lines.starts_with(&["Pozri.", "", "-- "])
+    let signed = lines.starts_with(&["Pozri", "to.", "", "-- "])
         && marker.is_some_and(|at| at > 3 && lines[at - 1].is_empty())
         && marker.is_some_and(|at| lines[3..at - 1].iter().all(|line| !line.is_empty()));
     if !signed {

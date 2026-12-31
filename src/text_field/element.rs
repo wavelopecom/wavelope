@@ -245,11 +245,12 @@ impl Element for TextFieldElement {
         }
         layout.text_origin.x -= scroll_x;
 
-        // Like native text views, only the focused field shows its selection and cursor.
+        // Like native text views, only the focused field shows its selection and cursor (but one
+        // that leaves the keyboard where it is: `TextField::leave_keyboard`).
         let focused = field.focus_handle.is_focused(window);
         // The words a link popup links, while the keyboard's in its field.
         let selected = match &field.link_popup {
-            _ if focused => Some(field.selected_range.clone()),
+            _ if focused || field.leaves_keyboard => Some(field.selected_range.clone()),
             Some(popup) => Some(popup.range.clone()),
             None => None,
         };

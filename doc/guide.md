@@ -142,7 +142,8 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 - A reply's quote starts hidden and can be edited (`⌃Q`). Inline images in it become their file names, and a reply carries no attachments.
 - **Files** are attached with `⇧⌘A`, the paperclip, a drop or a paste (`⌘V`, Edit → Paste or the text's menu, in any field). A pasted image with no file becomes `Image.png`, and a file's path is never pasted. Folders are refused. Each file is copied beside the database at once, so the draft is whole offline. Removing one can't be undone.
 - Files over the server's limits are refused once those are known, and Send is refused until they're removed.
-- A forward carries the message's files and the inline images its text shows, without downloading them. They're saved with its draft or not at all.
+- **A forward's message** is under the signature as it's read once it's sent: in its box with its memo, a message forwarded in it in a box under that, and the files, mine too, in the last one. It can't be edited or taken off. The mouse selects in it, `⌘C` copies, and its links and names work as when reading, while typing goes on in my text and `↓` goes past it to the files. Its images show only if the original's would now.
+- A forward carries the message's files and the inline images its text shows, without downloading them. They're saved with its draft or not at all. A photo removed from the files goes from the message forwarded too.
 - A message not sent yet says "Waiting to be sent", or "Not sent" with why and when it's tried again.
 
 ### AI agents

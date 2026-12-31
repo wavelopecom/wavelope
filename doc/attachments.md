@@ -21,6 +21,7 @@ Built in December 2026. [guide.md](guide.md#attachments) says how attachments be
 
 ### Writing
 
+- **A forward's files**, and those I add to it, are in one box inside the last forward's, as they are when it's read. The forwarded message isn't edited, so its inline images are drawn where the original's load, and a photo removed from the box goes from its text.
 - **The box while writing** has a row for each file with a remove that's always there. Removing is for good: `⌘Z` doesn't bring a file back.
 - **A pasted or dropped image** is a file in the box (`Image.png`), not an image in the text.
 - **Limits.** While the server's aren't known, nothing is refused. Then a file over them is refused as it's attached, one attached before turns red, and Send is refused until it's removed. No link is offered instead.
@@ -44,7 +45,6 @@ multipart/mixed                     only with files
 
 ## Left
 
-- A forward's inline images are chips while it's written. An editable field would have to treat a drawn image as one character: the cursor stepping over it, `⌫` taking it whole, a click beside it.
 - Whether Apple Mail's and Gmail's photos have their file name as alt text wasn't checked.
 - A forward's own attachments aren't told apart from those of the message it came in.
 - Uploads hold the whole file in memory.

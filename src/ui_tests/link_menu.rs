@@ -7,11 +7,15 @@
 //! The mouse resting on a link shows its URL in a little popup under it (`LinkTip`), not at once;
 //! it goes as the mouse leaves the link, and with a key, a scroll or a right-click (the link's menu
 //! instead). On the chip, the link's URL.
+//!
+//! In a message forwarded, as the forward's written, its links open and have the same menu, and
+//! the keyboard stays with what's written.
 
 use std::time::Duration;
 
 use super::attachments::select;
 use super::{Checked, Ui};
+use crate::hover_card::SHOW_AFTER;
 use crate::text_field::LINK_TIP_AFTER;
 
 /// Maria's: a link in a sentence, and one to write to.
@@ -165,5 +169,48 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.log_mark();
     ui.right_click(address.unwrap());
     let opened = ui.log_since("opened the menu of");
-    ui.check("a right-click on it: no menu", !opened)
+    ui.check("a right-click on it: no menu", !opened)?;
+
+    ui.step("Forwarded, as it's written: its links open and have their menu, the keyboard staying with my text");
+    let (again, _) = ui.deliver_html("maria@acme-design.com", "Plans again", LINKS, &[]);
+    ui.key_logs("escape", "Escape: the list", "showed list")?;
+    let found = select(ui, again);
+    ui.check("Maria's message, in the inbox", found)?;
+    ui.key_logs("f", "f forwards it", "opened compose (Forward")?;
+    ui.wait(ms(300));
+    ui.key("tab tab");
+    ui.type_text("See");
+    ui.wait(ms(100));
+    let link = ui.at("link of forward 1 of compose").expect("its link");
+    ui.log_mark();
+    ui.click(link);
+    let opened = ui.log_since(&format!("opened link {url}"));
+    ui.check("a click opens it", opened)?;
+    ui.type_text(" the");
+    ui.log_mark();
+    ui.right_click(link);
+    let opened = ui.log_since(&format!("opened the menu of link {url}"));
+    ui.check("a right-click: its menu", opened)?;
+    ui.log_mark();
+    ui.key("escape");
+    let closed = ui.log_since("closed the link menu");
+    ui.check("Escape closes the menu", closed)?;
+    let left = ui.log_since("closed compose");
+    ui.check("and not the message", !left)?;
+    ui.type_text(" plans");
+    ui.wait(ms(800));
+    let body = ui.sql("select body from emails where subject = 'Fwd: Plans again'");
+    ui.check("all typed in my text", body.starts_with("See the plans\n"))?;
+    let maria =
+        ui.sql("select contact_id from contact_addresses where address = 'maria@acme-design.com'");
+    let name = ui
+        .at("memo's From names of forward 1 of compose")
+        .expect("her name");
+    ui.log_mark();
+    ui.mouse_to(name);
+    ui.wait(SHOW_AFTER + ms(100));
+    let card = ui.log_since(&format!("showed the card of contact {maria}"));
+    ui.check("the mouse resting on her name: her card", card)?;
+    ui.shot("forwarding-card");
+    Ok(())
 }

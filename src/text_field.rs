@@ -140,6 +140,8 @@ pub struct TextField {
     on_toolbar: bool,
     /// Text to select and copy, not to edit (see `read_only`).
     read_only: bool,
+    /// It never takes the keyboard (`leave_keyboard`).
+    leaves_keyboard: bool,
     /// Its links look like the text around them, only the pointing hand saying they're links (a
     /// sender's address).
     plain_links: bool,
@@ -299,6 +301,31 @@ impl TextField {
         this
     }
 
+    /// Read-only text the mouse selects in, opens links and menus in, without it ever taking the
+    /// keyboard; its selection shows all the same. What's forwarded, in a message being written:
+    /// the keyboard stays with what's written (`compose/forward.rs`).
+    pub fn leave_keyboard(&mut self) {
+        self.leaves_keyboard = true;
+    }
+
+    /// The keyboard to it, clicked; or left where it is (`leave_keyboard`).
+    fn take_keyboard(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.leaves_keyboard {
+            window.prevent_default();
+        } else {
+            window.focus(&self.focus_handle, cx);
+        }
+    }
+
+    /// Nothing selected, the cursor where the selection ended. The page stays where it is.
+    pub fn collapse_selection(&mut self, cx: &mut Context<Self>) {
+        if !self.selected_range.is_empty() {
+            self.selected_range = self.selected_range.end..self.selected_range.end;
+            self.selection_reversed = false;
+            cx.notify();
+        }
+    }
+
     /// How many rows its text takes, wrapped to `width`, in the interface's font at `font_size`:
     /// for what has to know how tall it'll be before it's laid out.
     pub fn rows_in(
@@ -454,6 +481,7 @@ impl TextField {
             spellcheck: false,
             on_toolbar: false,
             read_only: false,
+            leaves_keyboard: false,
             plain_links: false,
             centered: false,
             pictures: HashMap::new(),
@@ -741,7 +769,7 @@ impl TextField {
     ) {
         // The click is the field's: containers (the editor's margins, the draggable toolbar)
         // shouldn't act on it too.
-        window.focus(&self.focus_handle, cx);
+        self.take_keyboard(window, cx);
         cx.stop_propagation();
         self.hide_link_tip(cx);
         self.context_menu = None;

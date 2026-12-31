@@ -161,7 +161,7 @@ impl TextField {
             },
         };
         cx.stop_propagation();
-        window.focus(&self.focus_handle, cx);
+        self.take_keyboard(window, cx);
         match &on {
             MenuOn::Image { source, .. } => crate::debug_log(format_args!(
                 "opened the menu of image {}",

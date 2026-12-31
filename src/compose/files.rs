@@ -1,6 +1,7 @@
 //! The files a message carries while it's written (doc/attachments.md, Writing; the operator's
 //! pick in `references/compose-attachments.html`, Rows, a remove on each): the box a message
-//! shows when it's read, under the text and what it forwards, above the band. "N attachments"
+//! shows when it's read, under the text, above the band; in the box of what it forwards, as it's
+//! read too (`forward.rs`). "N attachments"
 //! on its line at the left, "Attach files…" at its right where reading has Save all (an
 //! interface link: no hover effect); a row a file, its kind's icon, its name over its size and
 //! state, a × at its right, always there.
@@ -19,7 +20,7 @@
 //! and why under the rows), and Send is refused till it's removed. Nothing's refused while
 //! they're not known.
 //!
-//! From the keyboard: ↓ from the text's last line (or the forwarded message's) goes into the
+//! From the keyboard: ↓ from the text's last line (past a forwarded message) goes into the
 //! box, the row it's on a selected pill's look; ↑ and ↓ move, ⌫ removes, Return opens, ↑ from
 //! the first row or Escape goes back to the text. A click on a row puts the keys there, a
 //! double-click opens it. A remove is for good: attaching the file again brings it back.
@@ -40,7 +41,7 @@ use crate::LogErr;
 use crate::attachments;
 use crate::debug_log;
 use crate::email_view::{
-    BOX_ABOVE, BOX_INSET, BOX_LINE, BOX_TOP, LABEL_HEIGHT, LABEL_PADDING, ROW_BUTTON,
+    BOX_ABOVE, BOX_INSET, BOX_LINE, BOX_TOP, LABEL_HEIGHT, LABEL_PADDING, NESTED_INSET, ROW_BUTTON,
     ROW_BUTTON_OUT, ROW_PADDING, SHEET_PADDING, box_line,
 };
 use crate::format;
@@ -216,17 +217,18 @@ fn pasted_name(format: gpui::ImageFormat) -> String {
 }
 
 impl ComposeView {
-    /// The inline images the text shows (and the forwarded message's, under the signature),
-    /// by content id, with their alt text.
+    /// The inline images the text shows (and a reply's quote, or the message forwarded), by
+    /// content id, with their alt text.
     fn text_inline_images(&self, cx: &App) -> HashMap<String, String> {
         if self.files.iter().all(|file| file.content_id.is_none()) {
             return HashMap::new();
         }
         let mut inline = self.body.read(cx).rich_text().inline_images();
-        if let Some((field, _)) = &self.under_signature {
-            for (id, alt) in field.read(cx).rich_text().inline_images() {
-                inline.entry(id).or_insert(alt);
-            }
+        let quote = (self.under_signature.as_ref())
+            .map(|(field, _)| field.read(cx).rich_text().inline_images());
+        let forwarded = (self.forwarded.as_ref()).map(|forwarded| forwarded.rich.inline_images());
+        for (id, alt) in quote.into_iter().chain(forwarded).flatten() {
+            inline.entry(id).or_insert(alt);
         }
         inline
     }
@@ -469,6 +471,12 @@ impl ComposeView {
                 }
             }
         }
+        // A photo in what's forwarded goes from its text too, but not if its file is still here.
+        if let Some(content_id) = &file.content_id
+            && self.files.iter().all(|kept| kept.id != file.id)
+        {
+            self.leave_out_image(content_id, cx);
+        }
         let left = self.listed_files(cx).len();
         if self.files_focus.is_focused(window) {
             match left {
@@ -498,8 +506,8 @@ impl ComposeView {
         });
     }
 
-    /// ↓ from the text's last line (or the forwarded message's), with files: the keys on the
-    /// first row. Whether there was one.
+    /// ↓ from the text's last line (or a reply's quote's), with files: the keys on the first
+    /// row. Whether there was one.
     pub(super) fn focus_files(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.listed_files(cx).is_empty() {
             return false;
@@ -512,8 +520,8 @@ impl ComposeView {
         true
     }
 
-    /// ↑ from the first row, Escape: the keys back at the end of the text (the forwarded
-    /// message's, with one).
+    /// ↑ from the first row, Escape: the keys back at the end of the text (a reply's quote's,
+    /// shown).
     fn leave_files(&mut self, _: &LeaveFiles, window: &mut Window, cx: &mut Context<Self>) {
         match &self.under_signature {
             Some((field, _)) => {
@@ -611,8 +619,8 @@ impl ComposeView {
         ))
     }
 
-    /// The box, under the text and what it forwards: none without files, but while files are
-    /// dragged over the sheet or something's said of them.
+    /// The box, under the text, or in the box of what it forwards: none without files, but while
+    /// files are dragged over the sheet or something's said of them.
     pub(super) fn render_files(
         &mut self,
         theme: &Theme,
@@ -652,7 +660,13 @@ impl ComposeView {
             }
             rows.push(self.render_file(at, file, over.contains(&file.id), selected, theme, cx));
         }
+        // Its sides, the line's included; in the box of what's forwarded, in from it.
         let inside = SHEET_PADDING - BOX_INSET;
+        let nested = self.forwarded.is_some();
+        let out = match nested {
+            true => inside - NESTED_INSET,
+            false => inside,
+        };
         let ink = match dropping {
             Some(_) => theme.accent,
             None => theme.forward_ink,
@@ -739,7 +753,8 @@ impl ComposeView {
                 .on_action(cx.listener(Self::leave_files))
                 .relative()
                 .mt(px(BOX_ABOVE))
-                .mx(px(-inside))
+                .mx(px(-out))
+                .when(nested, |this| this.mb(px(-out)))
                 .px(px(inside))
                 .pt(px(BOX_LINE + BOX_TOP))
                 .pb(px(inside))

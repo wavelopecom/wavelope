@@ -60,31 +60,51 @@ pub(super) struct Texts {
     pub(super) _contact: Subscription,
 }
 
-/// A message forwarded in another's text, on its part of the sheet.
-pub(super) struct ForwardText {
+/// The images of a message's texts, its own and its forwards': which message's they are (a click
+/// on an inline one opens its attachment), and what's become of them (`Texts::failed`, `coming`
+/// and `image_notice`). Its clones share them.
+#[derive(Clone)]
+pub(crate) struct Images {
+    pub(crate) email_id: Rc<Cell<EmailId>>,
+    failed: Rc<RefCell<HashSet<String>>>,
+    coming: Coming,
+    pub(crate) notice: image_menu::Notice,
+}
+
+impl Images {
+    /// Those of message `email_id`.
+    pub(crate) fn of(email_id: EmailId) -> Self {
+        Self {
+            email_id: Rc::new(Cell::new(email_id)),
+            failed: Rc::default(),
+            coming: Coming::default(),
+            notice: image_menu::Notice::default(),
+        }
+    }
+}
+
+/// A message forwarded in another's text, on its part of the sheet; or in one being written
+/// (`compose/forward.rs`).
+pub(crate) struct ForwardText {
     /// What its header says (its text is in `body`).
-    pub(super) forward: Forward,
+    forward: Forward,
     /// Its header, as a memo; logged as it shows first and as it changes.
     pub(super) memo: Option<ForwardMemo>,
     /// Its text, to select and copy.
-    pub(super) body: Entity<TextField>,
-    pub(super) _links: Subscription,
+    pub(crate) body: Entity<TextField>,
+    _links: Subscription,
 }
 
 impl ForwardText {
     /// A forward's text field, a link in it opening as the message's do.
-    pub(super) fn new(
-        email_id: Rc<Cell<EmailId>>,
-        failed: Rc<RefCell<HashSet<String>>>,
-        notice: image_menu::Notice,
-        cx: &mut App,
-    ) -> Self {
+    fn new(images: &Images, cx: &mut App) -> Self {
         let body = cx.new(|cx| TextField::read_only("", cx));
+        let images = images.clone();
         let _links = cx.subscribe(&body, move |field, event, cx| {
             body_event(
-                email_id.get(),
-                &failed,
-                &notice,
+                images.email_id.get(),
+                &images.failed,
+                &images.notice,
                 field.entity_id(),
                 event,
                 cx,
@@ -152,22 +172,20 @@ impl Texts {
         (self.address).update(cx, |address, _| address.set_plain_links(!doubted));
     }
 
-    /// The memos of the forwards in `email` (`ForwardMemo::read`), read again (a contact's name
-    /// edited, say), logged as they show first and as they change: `forward 1 of email N: from
-    /// Tom Baker; sent …`.
+    /// The memos of the forwards in `email`, read again (`read_memos`): `forward 1 of email N:
+    /// from Tom Baker; sent …`.
     pub(super) fn read_forward_memos(&mut self, email: &Email, cx: &App) {
-        let store = cx.store();
-        for (index, text) in self.forwards.iter_mut().enumerate() {
-            let memo = ForwardMemo::read(&text.forward, &email.subject, store);
-            if text.memo.as_ref() != Some(&memo) {
-                debug_log(format_args!(
-                    "forward {} of email {}: {}",
-                    index + 1,
-                    email.id,
-                    memo.describe()
-                ));
-                text.memo = Some(memo);
-            }
+        let of = format!("email {}", email.id);
+        read_memos(&mut self.forwards, &of, &email.subject, cx);
+    }
+
+    /// Its images, to share with its forwards' texts.
+    fn images(&self) -> Images {
+        Images {
+            email_id: self.email_id.clone(),
+            failed: self.failed.clone(),
+            coming: self.coming.clone(),
+            notice: self.image_notice.clone(),
         }
     }
 
@@ -276,44 +294,16 @@ impl Texts {
             field.set_pictures(drawn, cx);
             field.set_gap(gap, cx);
         });
-        // Each forward in a field of its own (kept, with what's selected in it, where there was
-        // one), its images as the message's.
-        if self.forwards.len() > forwards.len() {
-            self.forwards.truncate(forwards.len());
-        }
-        while self.forwards.len() < forwards.len() {
-            let text = ForwardText::new(
-                self.email_id.clone(),
-                self.failed.clone(),
-                self.image_notice.clone(),
-                cx,
-            );
-            self.forwards.push(text);
-        }
-        for (text, mut forward) in self.forwards.iter_mut().zip(forwards) {
-            let body = some_paragraph(std::mem::take(&mut forward.body));
-            let names = (address::parse_list(&forward.from).into_iter().next())
-                .map(|from| sender_names(&from, cx.store()))
-                .unwrap_or_default();
-            let faint = signature(&body, &names);
-            let drawn = match self.images_load {
-                true => {
-                    let field = text.body.downgrade();
-                    pictures(&body, email, field, &self.failed, &self.coming, cx)
-                }
-                false => HashMap::new(),
-            };
-            text.body.update(cx, |field, cx| {
-                field.set_rich_text(&body, Vec::new(), cx);
-                field.set_faint(faint, cx);
-                field.set_small_squares(small_squares, cx);
-                field.set_pictures(drawn, cx);
-            });
-            if text.forward != forward {
-                text.memo = None;
-            }
-            text.forward = forward;
-        }
+        let email_if_loads = self.images_load.then_some(email);
+        let images = self.images();
+        show_forwards(
+            &mut self.forwards,
+            forwards,
+            &images,
+            email_if_loads,
+            small_squares,
+            cx,
+        );
         self.read_forward_memos(email, cx);
         has_quote
     }
@@ -331,6 +321,65 @@ impl Texts {
     }
 }
 
+/// Shows `forwards` in `texts`, each in a field of its own (kept, with what's selected in it,
+/// where there was one). Their images are drawn as those of `email`, `None` where they don't load:
+/// chips. Their memos are read after it (`read_memos`).
+pub(crate) fn show_forwards(
+    texts: &mut Vec<ForwardText>,
+    forwards: Vec<Forward>,
+    images: &Images,
+    email: Option<&Email>,
+    small_squares: u32,
+    cx: &mut App,
+) {
+    texts.truncate(forwards.len());
+    while texts.len() < forwards.len() {
+        texts.push(ForwardText::new(images, cx));
+    }
+    for (text, mut forward) in texts.iter_mut().zip(forwards) {
+        let body = some_paragraph(std::mem::take(&mut forward.body));
+        let names = (address::parse_list(&forward.from).into_iter().next())
+            .map(|from| sender_names(&from, cx.store()))
+            .unwrap_or_default();
+        let faint = signature(&body, &names);
+        let drawn = match email {
+            Some(email) => {
+                let field = text.body.downgrade();
+                pictures(&body, email, field, &images.failed, &images.coming, cx)
+            }
+            None => HashMap::new(),
+        };
+        text.body.update(cx, |field, cx| {
+            field.set_rich_text(&body, Vec::new(), cx);
+            field.set_faint(faint, cx);
+            field.set_small_squares(small_squares, cx);
+            field.set_pictures(drawn, cx);
+        });
+        if text.forward != forward {
+            text.memo = None;
+        }
+        text.forward = forward;
+    }
+}
+
+/// The memos of `texts`, the forwards of a message about `subject` (`ForwardMemo::read`), read
+/// again (a contact's name edited, say), logged as they show first and as they change. `of` says
+/// whose they are: `forward 1 of email N: from Tom Baker; sent …`.
+pub(crate) fn read_memos(texts: &mut [ForwardText], of: &str, subject: &str, cx: &App) {
+    let store = cx.store();
+    for (index, text) in texts.iter_mut().enumerate() {
+        let memo = ForwardMemo::read(&text.forward, subject, store);
+        if text.memo.as_ref() != Some(&memo) {
+            debug_log(format_args!(
+                "forward {} of {of}: {}",
+                index + 1,
+                memo.describe()
+            ));
+            text.memo = Some(memo);
+        }
+    }
+}
+
 /// `rich`, or with no paragraph at all (all of a message forwarded, a forward with no text), an
 /// empty one: what a text field and the quote's search take.
 pub(super) fn some_paragraph(rich: Rich) -> Rich {
@@ -343,7 +392,7 @@ pub(super) fn some_paragraph(rich: Rich) -> Rich {
 /// Whether a message's images load: an approved sender's, or mine with nothing in it of anyone
 /// else's that wouldn't (`Store::remote_content`, as its original's do). Anyone else's never load
 /// anything.
-pub(super) fn images_load(store: &Store, email: &Email) -> bool {
+pub(crate) fn images_load(store: &Store, email: &Email) -> bool {
     store.remote_content(email) == RemoteContent::Allowed
 }
 
