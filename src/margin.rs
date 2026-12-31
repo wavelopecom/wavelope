@@ -90,7 +90,7 @@ pub fn to_contact(element: Div, link: Option<Link>, what: &str) -> AnyElement {
         .on_hover(move |hovered: &bool, window, cx| {
             hover_card::over(of.clone(), *hovered, window, cx)
         })
-        .child(layout::logged(what))
+        .children(layout::logged(what))
         .into_any_element()
 }
 
@@ -246,7 +246,7 @@ pub fn beside(sheet: AnyElement, width: f32, who: Who, layout: Layout, theme: &T
     let mark = move || email.map(|email| confirm::mark(About::Sender(email)));
     let (name, when) = name_and_when(name, when, current, link.is_some(), theme);
     let badge = agent.then(|| {
-        let what = email.map(|email| layout::logged(format!("AI badge of email {email}")));
+        let what = email.and_then(|email| layout::logged(format!("AI badge of email {email}")));
         agents::badge(theme).children(what)
     });
     let place = div().relative().w(px(width));

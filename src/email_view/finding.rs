@@ -414,7 +414,7 @@ impl EmailView {
                     (false, false) => tick.border_1().border_color(theme.found_tick),
                 })
                 // Where it is, for the tests: `find tick 0`.
-                .child(layout::logged(what));
+                .children(layout::logged(what));
             Some(tick)
         });
         Some(

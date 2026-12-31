@@ -659,14 +659,14 @@ fn menu_item(
 /// A menu row that logs where it's drawn, as `what`, for the tests to click.
 pub(super) fn placed(item: gpui::Stateful<gpui::Div>, what: String) -> AnyElement {
     (item.relative())
-        .child(crate::layout::logged(what))
+        .children(crate::layout::logged(what))
         .into_any_element()
 }
 
 /// `placed` for a box with no id.
 pub(super) fn placed_div(item: gpui::Div, what: &'static str) -> AnyElement {
     (item.relative())
-        .child(crate::layout::logged(what))
+        .children(crate::layout::logged(what))
         .into_any_element()
 }
 

@@ -190,7 +190,7 @@ pub fn render(
         .hover(move |style| style.opacity(1.).bg(x_color.opacity(0.16)))
         .child(icon("icons/x.svg", 14., x_color))
         .on_mouse_down(MouseButton::Left, remove)
-        .child(layout::logged(remove_what));
+        .children(layout::logged(remove_what));
     // Blocked, Blocked's icon at its left end; nothing's sent to them.
     let ban = (kind == Kind::Blocked).then(|| icon("icons/ban.svg", BAN, theme.danger));
     // Its left end, as round as the pill, the room around it all the same.
@@ -198,7 +198,7 @@ pub fn render(
         let what = format!("picture on pill {address} in {field}");
         margin::picture_of(PICTURE, Some(image), theme)
             .relative()
-            .child(layout::logged(what))
+            .children(layout::logged(what))
     });
     let what = format!("pill {address} in {field}");
     // Over its border, which is inside the pill.
@@ -248,7 +248,7 @@ pub fn render(
         .children(ban)
         .child(shown)
         .child(x)
-        .child(layout::logged(what))
+        .children(layout::logged(what))
         .into_any_element()
 }
 

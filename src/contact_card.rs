@@ -470,7 +470,7 @@ fn who(card: &ContactCard, theme: &Theme, cx: &App) -> AnyElement {
                 crate::root::show_contact_in_main_window(id, cx);
             })
             .child(picture)
-            .child(layout::logged("picture on the hover card"))
+            .children(layout::logged("picture on the hover card"))
             .into_any_element()
     } else {
         picture.into_any_element()
@@ -546,7 +546,7 @@ fn language_line(card: &ContactCard, theme: &Theme) -> Option<impl IntoElement> 
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(theme.text)
                     .child(language.label())
-                    .child(layout::logged(
+                    .children(layout::logged(
                         card.spot("language on the card", "language"),
                     )),
             )
@@ -589,7 +589,7 @@ fn source_line(card: &ContactCard, theme: &Theme, cx: &App) -> Option<impl IntoE
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(theme.text)
                     .child(word)
-                    .child(layout::logged(spot)),
+                    .children(layout::logged(spot)),
             )
             .child(ui::name_dot(theme))
             .child(
@@ -742,7 +742,7 @@ fn render_signatures(signatures: &[(Language, String)], theme: &Theme) -> AnyEle
                                     false => line.to_string(),
                                 }))
                         }))
-                        .child(layout::logged(format!(
+                        .children(layout::logged(format!(
                             "{} signature on the card",
                             language.code()
                         ))),
@@ -804,7 +804,7 @@ fn switch(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
             .child(name)
             // Where it is, for the tests to click: `news switch`, `inbox switch` (`… on
             // the hover card`).
-            .child(layout::logged(
+            .children(layout::logged(
                 card.spot(&format!("{code} switch"), &format!("{code} switch")),
             ))
     };
@@ -849,7 +849,7 @@ fn hover_edit(card: &ContactCard, theme: &Theme) -> AnyElement {
             crate::hover_card::hide_all(cx);
             crate::root::edit_contact_in_main_window(id, cx);
         })
-        .child(layout::logged(
+        .children(layout::logged(
             card.spot("edit contact button", "edit button"),
         ))
         .into_any_element()
@@ -864,7 +864,7 @@ fn buttons(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
     let edit = ui::key_button("edit contact", "Edit", "I", ButtonKind::Plain, theme)
         .relative()
         .on_click(|_: &ClickEvent, window, cx| window.dispatch_action(Box::new(EditContact), cx))
-        .child(layout::logged("edit contact button"));
+        .children(layout::logged("edit contact button"));
     let row = div().flex().gap(px(8.));
     if !contact.editable() {
         return row.into_any_element();
@@ -883,7 +883,7 @@ fn buttons(card: &ContactCard, cx: &mut Context<ContactCard>) -> AnyElement {
                     window.dispatch_action(Box::new(ApproveSender), cx);
                 }
             })
-            .child(layout::logged(format!("{id} button")))
+            .children(layout::logged(format!("{id} button")))
     };
     let approve = button("approve contact", "Approve", "Q", ButtonKind::Plain, false);
     // Blocked, Approve lets them in, approved (`q` on their mail only stops blocking them).

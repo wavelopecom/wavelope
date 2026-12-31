@@ -1316,7 +1316,7 @@ impl ComposeView {
                         .relative()
                         .flex_none()
                         .child(margin::picture_of(SUGGESTION_PICTURE, picture, &theme))
-                        .child(layout::logged(format!("suggestion {index} picture"))),
+                        .children(layout::logged(format!("suggestion {index} picture"))),
                 )
                 .when(named, |row| {
                     row.child(
@@ -1342,7 +1342,7 @@ impl ComposeView {
                         this.pick_suggestion(index, window, cx);
                     }),
                 )
-                .child(layout::logged(format!("suggestion {index}")))
+                .children(layout::logged(format!("suggestion {index}")))
         });
         theme::menu_panel(cx)
             .min_w(px(380.))
@@ -1963,7 +1963,7 @@ impl ComposeView {
                         }),
                     )
                     .child(label)
-                    .child(layout::logged(what))
+                    .children(layout::logged(what))
                     .into_any_element()
             })
             .collect();
@@ -2260,7 +2260,7 @@ impl ComposeView {
                 this.toggle_quote(&ToggleReplyQuote, window, cx)
             }))
             // Where it is, for the tests to click.
-            .child(layout::logged("compose quote button"));
+            .children(layout::logged("compose quote button"));
         Some(
             div()
                 .mt(px(quote_button::ABOVE))

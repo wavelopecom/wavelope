@@ -535,7 +535,7 @@ impl Root {
             })
             .child(self.record_anchor(Anchor::Tab(tab)))
             // Where it is, for the e2e test.
-            .child(layout::logged(format!("tab {}", tab.code())))
+            .children(layout::logged(format!("tab {}", tab.code())))
             .child(pill)
             .into_any_element()
     }
@@ -602,7 +602,7 @@ impl Root {
                         }),
                     )
                     // Where it is, for the e2e test to click.
-                    .child(layout::logged("clear search button"))
+                    .children(layout::logged("clear search button"))
             }))
             .into_any_element()
     }

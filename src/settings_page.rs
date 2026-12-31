@@ -261,7 +261,7 @@ impl SettingsPage {
                     .child(
                         ui::text_button("copy rule", "Copy the rule", ButtonKind::Plain, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_rule(cx)))
-                            .child(layout::logged("copy rule button")),
+                            .children(layout::logged("copy rule button")),
                     )
                     .children(self.rule_copied.then(|| {
                         div()
@@ -421,7 +421,7 @@ impl SettingsPage {
                     ui::field_box(self.small_squares.clone(), FieldBox::Panel, theme)
                         .flex_none()
                         .w(px(64.))
-                        .child(layout::logged("small squares field")),
+                        .children(layout::logged("small squares field")),
                 )
                 .child(
                     div()
@@ -671,7 +671,7 @@ fn switch(name: &'static str, on: bool, theme: &Theme) -> impl IntoElement {
                 .bg(knob)
                 .shadow_sm(),
         )
-        .child(layout::logged(name))
+        .children(layout::logged(name))
 }
 
 /// Shows a language; a click switches to the next one.

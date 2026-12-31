@@ -589,7 +589,7 @@ impl Render for PictureCrop {
         let button = |id: &'static str, label: &'static str, key: &'static str, kind| {
             ui::key_button(id, label, key, kind, &theme)
                 .relative()
-                .child(layout::logged(format!("{id} button")))
+                .children(layout::logged(format!("{id} button")))
         };
         div()
             .id("picture crop")

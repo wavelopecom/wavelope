@@ -328,7 +328,7 @@ impl SettingsPage {
         let connect = can_connect.then(|| {
             ui::key_button("connect", "Connect", "↩", ButtonKind::Primary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.connect(cx)))
-                .child(layout::logged("connect button"))
+                .children(layout::logged("connect button"))
                 .child(crate::confirm::mark(crate::confirm::About::Button(
                     "connect",
                 )))
@@ -343,17 +343,17 @@ impl SettingsPage {
             .on_action(cx.listener(|this, _: &text_field::Newline, _, cx| this.connect(cx)))
             .child(row(
                 "Server",
-                server.child(layout::logged("server field")),
+                server.children(layout::logged("server field")),
                 theme,
             ))
             .child(row(
                 "Username",
-                user.child(layout::logged("user field")),
+                user.children(layout::logged("user field")),
                 theme,
             ))
             .child(row(
                 "API token",
-                token.child(layout::logged("token field")),
+                token.children(layout::logged("token field")),
                 theme,
             ))
             .child(

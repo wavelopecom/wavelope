@@ -194,7 +194,7 @@ pub fn drawing(drawn: Drawn, theme: &Theme) -> AnyElement {
                 .text_color(ink.color(drawn, theme))
         }))
         // Where it is, for the e2e test to see it's there.
-        .child(layout::logged(format!("drawing of empty {}", drawn.code())))
+        .children(layout::logged(format!("drawing of empty {}", drawn.code())))
         .into_any_element()
 }
 

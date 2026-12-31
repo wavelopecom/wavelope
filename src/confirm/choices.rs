@@ -273,6 +273,6 @@ impl Question {
                 })
                 .child(div().min_w_0().truncate().child(says)),
         };
-        option_at.child(layout::logged(what))
+        option_at.children(layout::logged(what))
     }
 }

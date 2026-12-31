@@ -226,7 +226,7 @@ impl Render for Question {
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.answer(Answer::Yes, cx)
                             }))
-                            .child(crate::layout::logged("question yes button")),
+                            .children(crate::layout::logged("question yes button")),
                     )
             }
         };

@@ -287,7 +287,7 @@ impl EmailView {
                 }
             }))
             .child("Save all to Downloads")
-            .child(layout::logged(format!(
+            .children(layout::logged(format!(
                 "save all attachments of email {id}"
             )));
         let notice = message.notice.clone().map(|notice| {
@@ -362,7 +362,7 @@ fn render_attachment_row(
             }
         }))
         .child(icon("icons/download.svg", ROW_GLYPH, theme.accent))
-        .child(
+        .children(
             // Never "… attachment {id} at": the tests find a row by that, in any line.
             layout::logged(format!("attachment {id}'s download")),
         );
@@ -380,7 +380,7 @@ fn render_attachment_row(
             }
         }))
         // Where it is, for the tests to double-click (logged once per position).
-        .child(layout::logged(format!("attachment {id}")))
+        .children(layout::logged(format!("attachment {id}")))
         .child(icon(attachments::kind_icon(attachment), 20., theme.icon))
         .child(
             div()

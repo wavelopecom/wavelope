@@ -1345,7 +1345,7 @@ impl MailList {
                 .text_color(theme.placeholder)
                 .child(note)
                 // For the tests: it's there.
-                .child(layout::logged(format!("note of {}", mailbox.code())))
+                .children(layout::logged(format!("note of {}", mailbox.code())))
         });
         let name = title(
             mailbox.drawer_name().into(),
@@ -1393,7 +1393,7 @@ impl MailList {
                 })
             }))
             // Where it is, for the e2e test to click.
-            .child(layout::logged(place))
+            .children(layout::logged(place))
             .child(confirm::mark(About::Button(id)));
         div()
             .pt(px(DELETE_ALL_ABOVE))
@@ -1484,7 +1484,7 @@ impl MailList {
             })
             // Where the dotted one is, for the e2e test (its middle, as it's drawn).
             .when(dotted, |this| {
-                this.child(layout::logged(format!("email {id} in the list")))
+                this.children(layout::logged(format!("email {id} in the list")))
             });
         div().mb(px(SHEET_GAP)).child(sheet).into_any_element()
     }
@@ -1841,7 +1841,7 @@ fn render_who(
     }
     .relative()
     .when(card == Some(true), |this| {
-        this.child(layout::logged(format!("picture of email {id} in the list")))
+        this.children(layout::logged(format!("picture of email {id} in the list")))
     });
     let what = if by_recipient { "recipient" } else { "sender" };
     let name = div()
@@ -1851,7 +1851,7 @@ fn render_who(
         .truncate()
         .child(label)
         .when(card == Some(true), |this| {
-            this.child(layout::logged(format!("{what} of email {id} in the list")))
+            this.children(layout::logged(format!("{what} of email {id} in the list")))
         });
     let who = div()
         .flex_none()
@@ -1871,7 +1871,7 @@ fn render_who(
                 fixed("To".into())
                     .relative()
                     .when(card == Some(true), |this| {
-                        this.child(layout::logged(format!("To of email {id} in the list")))
+                        this.children(layout::logged(format!("To of email {id} in the list")))
                     }),
             )
         })

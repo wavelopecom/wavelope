@@ -633,7 +633,7 @@ impl ContactEditor {
                     .or_else(|| avatars::stand_in(self.contact.as_ref()?.id, cx)),
                 theme,
             ))
-            .child(layout::logged("contact picture"));
+            .children(layout::logged("contact picture"));
         let choose = small_button("choose picture".into(), "Choose…", theme).on_click(
             cx.listener(|this, _: &ClickEvent, window, cx| this.choose_picture(window, cx)),
         );
@@ -716,7 +716,7 @@ impl ContactEditor {
                         this.remove(index, window, cx)
                     }))
                     .child(icon("icons/x.svg", 14., theme.icon))
-                    .child(layout::logged(format!("remove address {index}")))
+                    .children(layout::logged(format!("remove address {index}")))
             });
             let width = self.field_width.clone();
             let field = div()
@@ -821,7 +821,7 @@ impl ContactEditor {
             .tooltip(ui::tooltip_text("Drag to reorder, or ⌥↑ and ⌥↓"))
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
             .child(icon("icons/grip-vertical.svg", 16., theme.placeholder))
-            .child(layout::logged(format!("address handle {index}")))
+            .children(layout::logged(format!("address handle {index}")))
             .into_any_element()
     }
 
@@ -846,7 +846,7 @@ impl ContactEditor {
                     .child(icon("icons/languages.svg", 15., theme.icon))
                     .child(language.label())
                     .child(icon("icons/chevron-down.svg", 13., theme.icon))
-                    .child(layout::logged("contact language")),
+                    .children(layout::logged("contact language")),
             )
             .child(
                 div()
@@ -880,7 +880,7 @@ impl ContactEditor {
                             .flex()
                             .relative()
                             .child(ui::field_box(field.clone(), FieldBox::Sheet, theme))
-                            .child(layout::logged(format!("{} signature", language.code()))),
+                            .children(layout::logged(format!("{} signature", language.code()))),
                     )
             }))
             .into_any_element()
@@ -898,7 +898,7 @@ impl ContactEditor {
                 ui::key_button("cancel contact", "Cancel", "Esc", ButtonKind::Plain, theme)
                     .relative()
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.cancel(cx)))
-                    .child(layout::logged("cancel contact button")),
+                    .children(layout::logged("cancel contact button")),
             )
             .child(
                 ui::key_button("save contact", "Save", "⌘S", ButtonKind::Primary, theme)
@@ -908,7 +908,7 @@ impl ContactEditor {
                             this.save(&Save, window, cx)
                         }),
                     )
-                    .child(layout::logged("save contact button")),
+                    .children(layout::logged("save contact button")),
             )
             .into_any_element()
     }
@@ -986,7 +986,7 @@ fn small_button(id: String, text: &'static str, theme: &Theme) -> gpui::Stateful
         ButtonKind::Plain,
         theme,
     )
-    .child(layout::logged(id))
+    .children(layout::logged(id))
 }
 
 impl Focusable for ContactEditor {

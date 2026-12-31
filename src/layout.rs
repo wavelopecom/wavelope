@@ -63,13 +63,18 @@ thread_local! {
     static LOGGED_POSITIONS: RefCell<HashMap<String, (i32, i32)>> = RefCell::default();
 }
 
+/// Whether anything reads where things are drawn: the off-screen tests, or a debug log.
+pub fn logs_positions() -> bool {
+    cfg!(feature = "ui-tests") || crate::debugging()
+}
+
 /// `WHAT at X,Y`, in the window's points, for the e2e test to click: `attachment N` (the
 /// middle of its row), `text of email N` (in the first word of the body), `date of email N`
 /// (the date beside the sheet), `email N in its thread` (the top margin of a sheet in a thread),
-/// and more. See the callers for the labels. Logged once per position, and only where the log's
-/// read (`debugging`, the off-screen tests).
+/// and more. See the callers for the labels. Logged once per position, and only where they're read
+/// (`logs_positions`).
 pub fn log_position(what: String, at: gpui::Point<Pixels>) {
-    if !cfg!(feature = "ui-tests") && !crate::debugging() {
+    if !logs_positions() {
         return;
     }
     let position = (at.x.as_f32() as i32, at.y.as_f32() as i32);
@@ -94,10 +99,13 @@ pub fn on_drawn(
 }
 
 /// Laid over what it's a child of, it logs where that's drawn, its middle, as `what`
-/// (`log_position`): for the tests to click.
-pub fn logged(what: impl Into<String>) -> impl IntoElement {
-    let what = what.into();
-    on_drawn(move |bounds, _, _| log_position(what, bounds.center()))
+/// (`log_position`): for the tests to click. Nothing where they aren't read, which is most of
+/// the time, and for most of what a page has, in every frame.
+pub fn logged(what: impl Into<String>) -> Option<impl IntoElement> {
+    logs_positions().then(|| {
+        let what = what.into();
+        on_drawn(move |bounds, _, _| log_position(what, bounds.center()))
+    })
 }
 
 #[cfg(test)]

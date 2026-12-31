@@ -124,7 +124,7 @@ impl EmailView {
             .child(div().pt(px(BUTTONS_ABOVE)).child(buttons))
             // Where it is, for the e2e test.
             .when(live, |this| {
-                this.child(layout::logged(format!("band of email {id}")))
+                this.children(layout::logged(format!("band of email {id}")))
             });
         if *out >= 1. {
             return Some(whole.into_any_element());
@@ -166,7 +166,7 @@ impl EmailView {
                     }))
                     // Where it is, for the e2e test to click: `approve button`, `block button`,
                     // `spam button`, `stop blocking button`, `not spam button`.
-                    .child(layout::logged(format!("{id} button")))
+                    .children(layout::logged(format!("{id} button")))
                 })
                 .into_any_element()
         };

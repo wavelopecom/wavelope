@@ -159,7 +159,7 @@ impl ComposeView {
             .on_click(
                 cx.listener(|this, _: &ClickEvent, window, cx| this.send(&super::Send, window, cx)),
             )
-            .child(layout::logged("band send"));
+            .children(layout::logged("band send"));
         let band = div()
             .id("compose band")
             .relative()
@@ -189,7 +189,7 @@ impl ComposeView {
             .child(div().flex_1())
             .child(self.render_bin(theme, cx))
             .child(send)
-            .child(layout::logged("band"));
+            .children(layout::logged("band"));
         Sticky {
             child: band.into_any_element(),
             scroll: self.scroll.clone(),
@@ -227,7 +227,7 @@ impl ComposeView {
             .child(icon("icons/languages.svg", 15., theme.icon))
             .child(div().min_w(px(21.)).child(self.language.short()))
             .child(icon("icons/chevron-down.svg", 13., theme.icon))
-            .child(layout::logged("band language"));
+            .children(layout::logged("band language"));
         div()
             .relative()
             .flex_none()
@@ -298,7 +298,7 @@ impl ComposeView {
                                 }))
                         })
                         .when(matches!(button.code, "bold" | "quote"), |this| {
-                            this.child(layout::logged(format!("band {}", button.code)))
+                            this.children(layout::logged(format!("band {}", button.code)))
                         })
                         .into_any_element()
                 })
@@ -357,7 +357,7 @@ impl ComposeView {
                     this.click_menu_button(BandMenu::Heading, event, cx)
                 }))
             })
-            .child(layout::logged("band heading"));
+            .children(layout::logged("band heading"));
         div()
             .relative()
             .flex_none()
@@ -411,7 +411,7 @@ impl ComposeView {
                 this.attach_files(&super::files::AttachFiles, window, cx)
             }))
             .child(format_icon("attach", "icons/paperclip.svg", false, theme))
-            .child(layout::logged("band attach"))
+            .children(layout::logged("band attach"))
             .into_any_element()
     }
 
@@ -431,7 +431,7 @@ impl ComposeView {
                     .text_color(theme.icon)
                     .group_hover("band discard", move |style| style.text_color(text)),
             )
-            .child(layout::logged("band discard"))
+            .children(layout::logged("band discard"))
             .child(confirm::mark(About::Button("discard")))
             .into_any_element()
     }
@@ -549,7 +549,7 @@ fn menu_row(id: String, theme: &Theme) -> Stateful<gpui::Div> {
     ui::menu_row(id.clone(), false, theme)
         .min_h(ui_px(30.))
         .hover(move |style| style.bg(lit))
-        .child(layout::logged(id))
+        .children(layout::logged(id))
 }
 
 /// How far up the band is drawn from where it lies at the sheet's foot (`band`) to stay on the

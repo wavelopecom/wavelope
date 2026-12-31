@@ -994,7 +994,7 @@ impl EmailView {
             .tooltip(move |_, cx| cx.new(|_| DateTooltip(received)).into())
             .child(shown)
             // Where it is, for the e2e test to click.
-            .child(layout::logged(format!("date of email {id}")))
+            .children(layout::logged(format!("date of email {id}")))
             .into_any_element()
     }
 
@@ -1063,7 +1063,7 @@ impl EmailView {
                 .absolute()
                 .left(px((SHEET_PADDING - ui::SELECTION_DOT) / 2.))
                 .top(px(first_line.0 + (first_line.1 - ui::SELECTION_DOT) / 2.))
-                .child(layout::logged(format!(
+                .children(layout::logged(format!(
                     "gold dot on the sheet of email {id}"
                 )))
         });
@@ -1361,7 +1361,7 @@ fn render_quote_button(
             }
         }))
         // Where it is, for the e2e test to click.
-        .child(layout::logged(format!("quote of email {id}")));
+        .children(layout::logged(format!("quote of email {id}")));
     quote_button::in_gap(message.texts.body.read(cx).gap_at(), button).into_any_element()
 }
 
@@ -1607,7 +1607,7 @@ fn render_delete_thread(id: EmailId, theme: &Theme) -> AnyElement {
                 .on_click(|_, window, cx| window.dispatch_action(DeleteThread.boxed_clone(), cx))
                 .child(confirm::mark(About::Button("delete-thread")))
                 // Where it is, for the e2e test to click.
-                .child(layout::logged(format!(
+                .children(layout::logged(format!(
                     "delete thread button of email {id}"
                 ))),
         )

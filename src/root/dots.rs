@@ -297,7 +297,7 @@ pub(super) fn render(dots: &[Dot], scale: f32, theme: &Theme) -> Vec<impl IntoEl
                     .size_full()
                 }))
                 // Where it is, for the tests.
-                .child(layout::logged(format!("dot {}", mailbox.code())))
+                .children(layout::logged(format!("dot {}", mailbox.code())))
         })
         .collect()
 }

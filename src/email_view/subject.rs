@@ -205,7 +205,7 @@ impl RenderOnce for Rising {
                                 .child(subject),
                         )
                         .child(confirm::mark(About::Subject))
-                        .child(layout::logged(match up {
+                        .children(layout::logged(match up {
                             true => "subject in the toolbar",
                             false => "subject on its way",
                         }))

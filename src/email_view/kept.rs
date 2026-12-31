@@ -74,7 +74,7 @@ impl EmailView {
                         .child(kept.text.clone()),
                 )
             })
-            .child(layout::logged(format!(
+            .children(layout::logged(format!(
                 "draft {draft} under email {id} it answers"
             )))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {

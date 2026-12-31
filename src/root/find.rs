@@ -267,5 +267,5 @@ fn find_button(
                 .text_color(color)
                 .with_transformation(Transformation::rotate(radians(turn))),
         )
-        .child(layout::logged(format!("{what} button")))
+        .children(layout::logged(format!("{what} button")))
 }

@@ -626,7 +626,7 @@ impl ComposeView {
                 this.attach_files(&AttachFiles, window, cx)
             }))
             .child("Attach files…")
-            .child(layout::logged("compose attach files"));
+            .children(layout::logged("compose attach files"));
         let slot = dropping.map(|count| {
             let words = match count {
                 1 => "Drop to attach 1 file".to_string(),
@@ -684,7 +684,7 @@ impl ComposeView {
                 .child(div().flex().flex_col().children(rows))
                 .children(slot)
                 .children(notice)
-                .child(layout::logged("compose attachments"))
+                .children(layout::logged("compose attachments"))
                 .into_any_element(),
         )
     }
@@ -751,7 +751,7 @@ impl ComposeView {
                 }
             }))
             .child(icon("icons/x.svg", 16., glyph))
-            .child(layout::logged(format!("remove attachment {id}")));
+            .children(layout::logged(format!("remove attachment {id}")));
         let size = format::size(file.size);
         let line = match &state {
             Some(_) => format!("{size} · "),
@@ -788,7 +788,7 @@ impl ComposeView {
                     this.open_file(opened.clone(), cx);
                 }
             }))
-            .child(layout::logged(format!("compose attachment {id}")))
+            .children(layout::logged(format!("compose attachment {id}")))
             .child(icon(attachments::kind_icon(file), 20., theme.icon))
             .child(
                 div()

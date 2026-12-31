@@ -52,7 +52,7 @@ impl EmailView {
                         mail::message_changed(cx);
                     }
                 }))
-                .child(layout::logged("load images button"))
+                .children(layout::logged("load images button"))
         });
         let address = self.render_address(index);
         // Its border takes its width from the padding.
@@ -106,7 +106,7 @@ impl EmailView {
                     ),
             )
             .children(button)
-            .child(layout::logged(format!("doubt about email {id}")));
+            .children(layout::logged(format!("doubt about email {id}")));
         Some(band.into_any_element())
     }
 
@@ -152,7 +152,7 @@ impl EmailView {
             })
             .child(subject)
             // Where it is, for the e2e test to click: `written in link of email N`.
-            .child(layout::logged(format!("written in link of email {id}")));
+            .children(layout::logged(format!("written in link of email {id}")));
         Some(
             div()
                 .flex()

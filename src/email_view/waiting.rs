@@ -138,7 +138,7 @@ impl EmailView {
             return line
                 .child(words)
                 .child(div().text_color(theme.placeholder).child(waited))
-                .child(layout::logged(what))
+                .children(layout::logged(what))
                 .into_any_element();
         };
         let again = ui::text_button(
@@ -153,12 +153,12 @@ impl EmailView {
             // It has the view read its questions again, which is being updated here.
             cx.defer(move |cx| agents::try_again(id, kind, cx));
         }))
-        .child(layout::logged(format!(
+        .children(layout::logged(format!(
             "ask {code} again button of email {id}"
         )));
         line.child(div().min_w_0().text_color(theme.danger).child(why.clone()))
             .child(div().flex_none().child(again))
-            .child(layout::logged(format!(
+            .children(layout::logged(format!(
                 "no answer from {code} under email {id}"
             )))
             .into_any_element()
