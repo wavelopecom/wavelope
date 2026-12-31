@@ -750,7 +750,7 @@ mod tests {
     fn an_app_that_writes_without_end_is_stopped() {
         let said = Command::new("/bin/sh")
             .args(["-c", "exec yes"])
-            .output_within(None, Duration::from_secs(60));
+            .output_within(None, Duration::from_mins(1));
         assert_eq!(format!("{:#}", said.err().unwrap()), "it wrote too much");
     }
 

@@ -158,7 +158,7 @@ fn a_failure_is_tried_again_sooner_than_an_answer_is_asked_for_again() {
     let failed = Found::Failed(anyhow::anyhow!("no answer"));
     let waits: Vec<f32> = (1..9).map(|n| days(&failed, n) * 24.).collect();
     assert!((1. ..=1.2).contains(&waits[0]), "{waits:?}");
-    assert!(waits.windows(2).all(|pair| pair[0] <= pair[1]), "{waits:?}");
+    assert!(waits.is_sorted(), "{waits:?}");
     assert!(waits[7] <= 28., "{waits:?}");
 }
 

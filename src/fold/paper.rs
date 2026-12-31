@@ -918,8 +918,8 @@ mod tests {
             .iter()
             .filter(|p| p.x > 10. && p.y > 10.)
             .collect::<Vec<_>>();
-        for pair in corner.windows(2) {
-            let middle = (*pair[0] + *pair[1]) * 0.5;
+        for [from, to] in corner.array_windows() {
+            let middle = (**from + **to) * 0.5;
             assert!(distance(middle) > 4. - TOLERANCE - 1e-3);
         }
     }

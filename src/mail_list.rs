@@ -2638,11 +2638,7 @@ mod tests {
         assert!(emails.iter().any(|email| email.seen));
         assert!(emails.iter().any(|email| !email.seen));
         assert!(emails.iter().any(|email| !email.sender_approved));
-        assert!(
-            emails
-                .windows(2)
-                .all(|pair| pair[0].received_at >= pair[1].received_at)
-        );
+        assert!(emails.is_sorted_by_key(|email| std::cmp::Reverse(email.received_at)));
         // Read, a message stays where it is.
         store.set_seen(emails[0].id, true).unwrap();
         assert_eq!(whole_list(&store, Mailbox::Inbox).0[0].id, emails[0].id);
@@ -2660,11 +2656,7 @@ mod tests {
         let (later_emails, later_rows) = whole_list(&store, Mailbox::Later);
         assert_eq!(later_rows[0], Row::Title(Mailbox::Later));
         assert_eq!(later_emails.len(), emails.len() + 1);
-        assert!(
-            later_emails
-                .windows(2)
-                .all(|pair| pair[0].received_at >= pair[1].received_at)
-        );
+        assert!(later_emails.is_sorted_by_key(|email| std::cmp::Reverse(email.received_at)));
     }
 
     #[test]

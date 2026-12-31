@@ -57,9 +57,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check(
         "three pills along To, in the order they came",
         pills.iter().all(Option::is_some)
-            && pills.windows(2).all(|two| match (two[0], two[1]) {
-                (Some((left, y)), Some((right, y2))) => left < right && y == y2,
-                _ => false,
+            && pills.array_windows().all(|two| {
+                matches!(two, [Some((left, y)), Some((right, y2))] if left < right && y == y2)
             }),
     )?;
     ui.shot("pills");

@@ -301,7 +301,7 @@ fn writers_go_on_while_it_takes_a_base_and_checkpoints() {
         seen.push(k);
     }
     assert_eq!(seen.last(), Some(&300), "all of it archived");
-    assert!(seen.windows(2).all(|pair| pair[0] <= pair[1]), "{seen:?}");
+    assert!(seen.is_sorted(), "{seen:?}");
 }
 
 #[test]

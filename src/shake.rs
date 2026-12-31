@@ -101,8 +101,14 @@ mod tests {
             .map(|third| third.iter().copied().fold(0., f32::min))
             .collect();
         assert!(right[0] > 7. && right[0] <= AMPLITUDE, "{right:?}");
-        assert!(right.windows(2).all(|pair| pair[1] < pair[0]), "{right:?}");
+        assert!(
+            right.array_windows().all(|[before, after]| after < before),
+            "{right:?}"
+        );
         assert!(left[0] < -5. && left[2] < 0., "{left:?}");
-        assert!(left.windows(2).all(|pair| pair[1] > pair[0]), "{left:?}");
+        assert!(
+            left.array_windows().all(|[before, after]| after > before),
+            "{left:?}"
+        );
     }
 }

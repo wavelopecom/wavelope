@@ -282,6 +282,6 @@ mod tests {
         // Most of the way by half the time, and never back.
         assert!(drawn_in(DRAW_IN / 2) > 0.8);
         let steps: Vec<f32> = (0..=20).map(|i| drawn_in(DRAW_IN * i / 20)).collect();
-        assert!(steps.windows(2).all(|pair| pair[1] >= pair[0]));
+        assert!(steps.is_sorted());
     }
 }

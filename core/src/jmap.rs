@@ -32,7 +32,7 @@ const ALWAYS: [&str; 2] = [CORE, MAIL];
 /// How long a request's answer may take to begin before it's given up (and tried again later: the
 /// sync goes offline). It may go on for longer, as a download or an upload may, as long as its
 /// bytes keep coming: a batch of messages on a slow network would never come in otherwise.
-const TIMEOUT: Duration = Duration::from_secs(60);
+const TIMEOUT: Duration = Duration::from_mins(1);
 /// The most a download may be: a message's attachments together, at most, on Fastmail.
 const LARGEST_DOWNLOAD: u64 = 100 * 1024 * 1024;
 /// The most a request's answer may be: a batch of messages (`sync::BATCH`), their text and HTML

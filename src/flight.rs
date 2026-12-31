@@ -878,7 +878,7 @@ mod tests {
         let rooms: Vec<f32> = (0..=70)
             .map(|step| room(sheet, gap, step as f32 * 10.))
             .collect();
-        assert!(rooms.windows(2).all(|pair| pair[1] <= pair[0]));
+        assert!(rooms.is_sorted_by(|before, after| after <= before));
         // Closing up as soon as it starts shrinking, not after.
         assert!(room(sheet, gap, SHRINK_END / 4.) < sheet + gap - 2.);
         assert_eq!(room(sheet, gap, CLOSE_END), 0.);

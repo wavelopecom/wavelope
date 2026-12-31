@@ -137,7 +137,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("there 29 days, it stays", mailbox.as_str(), "junk")?;
     days_ago(ui, 31);
     ui.log_mark();
-    ui.advance(Duration::from_secs(60 * 60));
+    ui.advance(Duration::from_hours(1));
     let purged = ui.log_since("deleted 1 emails after 30 days in spam");
     ui.check("31 days, it's deleted for good within the hour", purged)?;
     let count = ui.sql(in_spam);
