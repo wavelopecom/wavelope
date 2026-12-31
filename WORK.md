@@ -83,7 +83,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - Its text never takes the keyboard. Taking it and giving it back after a click left it there after a right-click on a link, and typing went nowhere.
 - A draft whose forwarded header was edited in an older version, so it no longer reads as a forward, keeps it all as text to edit. What's sent and how a draft is kept are as before.
 - [x] Checks: 704 Rust tests; 2,988 off screen; VM full 669, 0 failed.
-- Merged. Not released yet: the operator confirms it.
+- [x] Merged and released as [v1.3.0](https://github.com/wavelopecom/wavelope/releases/tag/v1.3.0), once CI passed on it.
 
 ### 2026-12-31 — The sync connects again as the Mac wakes, and every 30 seconds offline
 
@@ -91,7 +91,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [x] macOS's wake notification ends the wait, starts the backoff again from 2 seconds and drops the connections from before the sleep (00dbe79).
 - [x] Decided by the operator: the wait doubles to 5 minutes only for a server that answers, busy or refusing the token. Not reached at all, it's tried after 2, 4, 8 and 16 seconds, then every 30 (2807383). That covers a network that comes back while the Mac is awake too. The same failure again isn't logged.
 - [x] Checks: 703 Rust tests; 22 live; 2,947 off screen. The VM wasn't run: another VM had the memory, and nothing on screen changed. Not tried with a real sleep: a test posts the notification to the app's own observer, and another wakes an offline sync.
-- Fixes, so they wait for the next feature's release.
+- [x] Released with the next feature, in [v1.3.0](https://github.com/wavelopecom/wavelope/releases/tag/v1.3.0).
 
 ### 2026-12-30 — Phase 8.3: company logos for approved contacts
 
