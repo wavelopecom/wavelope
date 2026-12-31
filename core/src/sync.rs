@@ -8,10 +8,11 @@
 //! can't skip mail), then what changed here (`pending_changes`: moves, read state, drafts,
 //! sending, deletions), each acknowledged once the server has it, and one that fails tried again
 //! later without holding up the rest. A second thread listens to the server's push stream
-//! (EventSource) and wakes it; the front end wakes it after anything it does (`Running::poke`);
-//! without either, it looks every few minutes. The mail itself, all the server has, comes in
-//! between cycles, a batch at a time, newest first (`backfill.rs`), until it's all here. What's
-//! sent is in `outgoing.rs`, the push stream in `push.rs`.
+//! (EventSource) and wakes it; the front end wakes it after anything it does (`Running::poke`)
+//! and when the computer wakes from sleep (`Running::woke`); without any of them, it looks every
+//! few minutes. The mail itself, all the server has, comes in between cycles, a batch at a time,
+//! newest first (`backfill.rs`), until it's all here. What's sent is in `outgoing.rs`, the push
+//! stream in `push.rs`.
 //!
 //! The front end hears of it through a channel it drains on its main thread (`start`): one
 //! `Event::Changed` for each batch, and the sync's status for Settings. The account is the
@@ -22,7 +23,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -120,6 +121,8 @@ enum Wake {
     Local,
     /// The server pushed a change.
     Server,
+    /// The computer woke from sleep.
+    Awake,
     /// It's to stop (`stop`).
     Stop,
 }
@@ -177,6 +180,11 @@ impl Running {
     /// Wakes the sync: something was done here.
     pub fn poke(&self) {
         self.wake.send(Wake::Local).ok();
+    }
+
+    /// Tells the sync the computer woke from sleep: it connects afresh and looks at once.
+    pub fn woke(&self) {
+        self.wake.send(Wake::Awake).ok();
     }
 
     /// The connected session, for a download (`None` before it has connected).
@@ -627,20 +635,43 @@ impl Engine {
                     wait
                 }
             };
-            wake = match self.woken.recv_timeout(timeout) {
-                Ok(wake) => Some(wake),
-                Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => return,
-            };
-            // Several at once are one: the server's goes first.
-            while let Ok(more) = self.woken.try_recv() {
-                if matches!(more, Wake::Server) || wake.is_none() {
-                    wake = Some(more);
-                }
-            }
+            wake = self.wait(timeout, &mut backoff);
             if self.events.is_closed() {
                 return;
             }
+        }
+    }
+
+    /// Waits up to `timeout` for what wakes it: none if nothing did. The time asleep doesn't
+    /// count towards it, so a wait begun offline in the evening is still going in the morning:
+    /// once the computer's awake (`Wake::Awake`) it's over, and `backoff` starts again, as the
+    /// network may take a few seconds more to be back.
+    fn wait(&mut self, timeout: Duration, backoff: &mut Duration) -> Option<Wake> {
+        // It never disconnects: the engine has a sender of its own.
+        let mut wake = self.woken.recv_timeout(timeout).ok()?;
+        // Several at once are one: waking from sleep goes first, then the server's.
+        while let Ok(more) = self.woken.try_recv() {
+            if matches!(more, Wake::Awake)
+                || (matches!(more, Wake::Server) && !matches!(wake, Wake::Awake))
+            {
+                wake = more;
+            }
+        }
+        if matches!(wake, Wake::Awake) {
+            log::info!("sync: the computer woke from sleep: connecting again");
+            *backoff = BACKOFF.0;
+            self.disconnect();
+        }
+        Some(wake)
+    }
+
+    /// Lets go of the connections, which the server or the network may have dropped while the
+    /// computer slept: a request on one would wait out its timeout, and the push stream tell of
+    /// nothing. The next pass makes new ones.
+    fn disconnect(&mut self) {
+        self.client = None;
+        if let Some(push) = self.push.take() {
+            push.retired.store(true, Ordering::Relaxed);
         }
     }
 

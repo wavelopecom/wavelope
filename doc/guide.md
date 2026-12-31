@@ -329,7 +329,7 @@ A token can go in the Keychain from the command line too:
 security add-generic-password -s "Wavelope: https://api.fastmail.com" -a you@fastmail.com -w
 ```
 
-**Mail coming in.** The first sync brings in all the account's mail, 50 messages at a time, newest first, the front drawers' before the rest, and goes on after a quit. After that the server pushes changes, or is asked every 30 seconds where it can't. It's asked every 5 minutes anyway, and a push stream that misses a change sent from here within a minute is started again. The sync state is saved only after its batch is. If the server can't say what changed, the records are read again and each stored message is checked before any is removed. An answer over 256 MiB is asked for again by halves.
+**Mail coming in.** The first sync brings in all the account's mail, 50 messages at a time, newest first, the front drawers' before the rest, and goes on after a quit. After that the server pushes changes, or is asked every 30 seconds where it can't. When the Mac wakes from sleep, it connects again and asks at once. It's asked every 5 minutes anyway, and a push stream that misses a change sent from here within a minute is started again. The sync state is saved only after its batch is. If the server can't say what changed, the records are read again and each stored message is checked before any is removed. An answer over 256 MiB is asked for again by halves.
 
 **Changes going out.** Each change is queued in the transaction that made it and sent as soon as possible. A change that's refused or fails by itself is tried again after 30 seconds, doubling up to an hour, without holding up the others. Only losing the connection stops them all. A change not sent yet wins over the server's.
 

@@ -1,11 +1,15 @@
 //! The sync (`wavelope_core::sync`) in the app: started with the database's account, what it says
 //! drained on the main thread (a `MailEvent::Changed` for each batch, its status for Settings), and
-//! woken after anything done here.
+//! woken after anything done here, and when the Mac wakes from sleep.
 
 use std::path::PathBuf;
+use std::ptr::NonNull;
 use std::sync::Arc;
 
+use block2::RcBlock;
 use gpui::{App, AppContext as _, Global, Subscription, Task};
+use objc2_app_kit::{NSWorkspace, NSWorkspaceDidWakeNotification};
+use objc2_foundation::NSNotification;
 
 use crate::jmap::Client;
 use crate::store::SyncAccount;
@@ -70,6 +74,46 @@ pub fn start(path: PathBuf, cx: &mut App) {
     });
 }
 
+/// Tells the sync, whichever runs then, each time the Mac wakes from sleep, for as long as the app
+/// runs. Off screen nothing syncs.
+pub fn watch_sleep(cx: &mut App) {
+    if crate::off_screen() {
+        return;
+    }
+    // Through a channel: the notification may come while gpui has the app borrowed.
+    let (woke, wakes) = async_channel::unbounded();
+    on_wake(move || {
+        woke.try_send(()).ok();
+    });
+    cx.spawn(async move |cx| {
+        while wakes.recv().await.is_ok() {
+            cx.update(|cx| {
+                if let Some(sync) = cx.try_global::<Sync>() {
+                    sync.running.woke();
+                }
+            });
+        }
+    })
+    .detach();
+}
+
+/// Has macOS call `woke` each time the Mac wakes from sleep (not for the moments it's up on its
+/// own overnight, its display off).
+fn on_wake(woke: impl Fn() + Send + 'static) {
+    let block = RcBlock::new(move |_: NonNull<NSNotification>| woke());
+    let center = NSWorkspace::sharedWorkspace().notificationCenter();
+    // SAFETY: the block takes the notification as it's sent and what it holds is `Send`. The
+    // center keeps the observer, which is never removed.
+    unsafe {
+        center.addObserverForName_object_queue_usingBlock(
+            Some(NSWorkspaceDidWakeNotification),
+            None,
+            None,
+            &block,
+        );
+    }
+}
+
 /// Where the sync says it is now, for Settings to show (the off-screen tests say it for it:
 /// there, nothing reaches a server).
 pub(crate) fn set_status(status: Status, cx: &mut App) {
@@ -115,4 +159,24 @@ pub fn poke(cx: &App) {
 /// account).
 pub fn client(cx: &App) -> Option<Arc<Client>> {
     cx.try_global::<Sync>()?.running.client()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::channel;
+
+    use super::*;
+
+    #[test]
+    fn macos_tells_of_the_mac_waking() {
+        let (woke, wakes) = channel();
+        on_wake(move || {
+            woke.send(()).ok();
+        });
+        assert!(wakes.try_recv().is_err());
+        let center = NSWorkspace::sharedWorkspace().notificationCenter();
+        // SAFETY: the notification's name is AppKit's own, posted in this process alone.
+        unsafe { center.postNotificationName_object(NSWorkspaceDidWakeNotification, None) };
+        assert!(wakes.try_recv().is_ok());
+    }
 }

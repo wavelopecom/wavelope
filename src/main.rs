@@ -648,7 +648,8 @@ fn launch(vacuum: Option<recovery::Due>, options: WindowOptions, cx: &mut App) -
 
 /// What runs on once the database is the app's: the account my file names taken up (or the
 /// database's written there, `config::on_start`), what's left in `Attachments/` that no message
-/// names cleared, the sync, company logos, the Trash's purge, and the AI agents looked for.
+/// names cleared, the sync (told when the Mac wakes from sleep), company logos, the Trash's
+/// purge, and the AI agents looked for.
 pub fn started(cx: &mut App) {
     if let Some(file) = config::file(cx) {
         let done = config::on_start(file, cx.store());
@@ -666,6 +667,7 @@ pub fn started(cx: &mut App) {
         sync::start(path.clone(), cx);
         logos::start(path, cx);
     }
+    sync::watch_sleep(cx);
     mail::purge_hourly(cx);
     agents::start(cx);
 }

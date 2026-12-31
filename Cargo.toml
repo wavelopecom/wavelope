@@ -34,12 +34,12 @@ anyhow = "1"
 # The keyboard follows the message's language (input_source.rs): the window's
 # NSTextInputContext and the list of enabled input sources; the Dock's badge (dock.rs); About
 # Wavelope's panel (about.rs); the default browser, for an image in a message's text, and the
-# Downloads stack bouncing for one saved there (email_view/image_menu.rs). The same versions gpui
-# builds.
+# Downloads stack bouncing for one saved there (email_view/image_menu.rs); the Mac waking from
+# sleep (sync.rs). The same versions gpui builds.
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSTextInputContext", "NSPasteboard", "NSEvent", "NSGraphicsContext", "NSImage", "NSImageRep", "NSApplication", "NSDockTile", "NSWindow", "NSWorkspace", "block2", "objc2-core-foundation", "objc2-core-graphics"] }
 # With `WAVELOPE_DEBUG`, the tag the e2e test's driver puts on each event it posts (input_log.rs).
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEvent", "CGEventTypes"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSData", "NSError", "NSURL", "NSURLRequest", "NSGeometry", "NSNotification", "NSDistributedNotificationCenter", "NSDictionary"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSString", "NSData", "NSError", "NSURL", "NSURLRequest", "NSGeometry", "NSNotification", "NSOperation", "NSDistributedNotificationCenter", "NSDictionary"] }
 # A message's original (its HTML as it came) in a web view (original.rs): no JavaScript, links to
 # the browser through a navigation delegate (an Objective-C class of our own: `objc2`, `block2`).
 objc2 = "0.6"

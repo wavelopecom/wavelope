@@ -3197,3 +3197,64 @@ fn a_sender_whose_address_hides_something_is_no_ones() {
     // One we wouldn't write to, but as it's seen, stays who it's from.
     assert_eq!(read("", "root@localhost").from.email, "root@localhost");
 }
+
+#[test]
+fn waking_from_sleep_ends_the_wait_and_connects_afresh() {
+    let (_dir, _store, mut engine, _heard) = offline(jmap::test_session(&[jmap::MAIL], false));
+    let retired = Arc::new(AtomicBool::new(false));
+    let push = |retired: &Arc<AtomicBool>| super::Push {
+        running: Arc::new(AtomicBool::new(true)),
+        heard: Arc::new(AtomicI64::new(Utc::now().timestamp())),
+        changed: Arc::new(AtomicI64::new(0)),
+        retired: retired.clone(),
+    };
+    engine.push = Some(push(&retired));
+    let mut backoff = super::BACKOFF.1;
+
+    // Any other wake leaves the connections and the backoff as they are.
+    engine.wake.send(Wake::Local).unwrap();
+    engine.wake.send(Wake::Server).unwrap();
+    let wake = engine.wait(Duration::from_secs(60), &mut backoff);
+    assert!(matches!(wake, Some(Wake::Server)));
+    assert!(engine.client.is_some() && engine.push.is_some());
+    assert_eq!(backoff, super::BACKOFF.1);
+
+    // Awake again, whatever else woke it with that.
+    engine.wake.send(Wake::Local).unwrap();
+    engine.wake.send(Wake::Awake).unwrap();
+    engine.wake.send(Wake::Server).unwrap();
+    let wake = engine.wait(Duration::from_secs(60), &mut backoff);
+    assert!(matches!(wake, Some(Wake::Awake)));
+    assert!(engine.client.is_none() && engine.push.is_none());
+    assert!(retired.load(Ordering::Relaxed), "its thread lets it go");
+    assert_eq!(backoff, super::BACKOFF.0, "it tries often again");
+
+    // Nothing woke it.
+    assert!(engine.wait(Duration::ZERO, &mut backoff).is_none());
+}
+
+/// The sync's thread, offline with a wait before it tries again, tries at once when woken.
+#[allow(clippy::disallowed_methods)] // Instant::now: the thread's own wait is by the real clock.
+#[test]
+fn an_offline_sync_tries_at_once_when_the_computer_wakes() {
+    let (_dir, _store, mut engine, heard) = offline(jmap::test_session(&[jmap::MAIL], false));
+    engine.client = None;
+    let (wake, stop) = (engine.wake.clone(), engine.stop.clone());
+    let thread = std::thread::spawn(move || engine.run());
+    let offline = || {
+        while !matches!(
+            heard.recv_blocking().unwrap(),
+            Event::Status(Status::Offline(_))
+        ) {}
+    };
+    // Two failures: it would wait four seconds now.
+    offline();
+    offline();
+    let since = std::time::Instant::now();
+    wake.send(Wake::Awake).unwrap();
+    offline();
+    assert!(since.elapsed() < Duration::from_secs(3), "at once");
+    stop.store(true, Ordering::Relaxed);
+    wake.send(Wake::Stop).unwrap();
+    thread.join().unwrap();
+}
