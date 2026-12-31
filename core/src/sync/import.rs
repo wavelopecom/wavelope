@@ -14,7 +14,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
-use super::{Client, Engine, call, ends_the_pass};
+use super::{Client, Engine, call, ends_the_pass, list_all};
 use crate::import::{self, Kind, Known, Mbox, Plan};
 use crate::jmap;
 use crate::store::{Mailbox, Store, SyncAccount};
@@ -459,28 +459,9 @@ impl Engine {
 
 /// Every message the account has, by its Message-ID as written (`header:Message-ID`, raw:
 /// `import::key` unfolds it): its id there.
-fn message_ids(client: &Client) -> Result<HashMap<String, String>> {
-    let mut ids: Vec<String> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
-    loop {
-        let responses = client.request(vec![call(
-            "Email/query",
-            json!({"accountId": client.account, "position": ids.len(), "limit": LISTING,
-                   "calculateTotal": true}),
-            "0",
-        )])?;
-        let queried: jmap::Queried = responses.get("0")?;
-        let before = ids.len();
-        for id in queried.ids {
-            if seen.insert(id.clone()) {
-                ids.push(id);
-            }
-        }
-        // Nothing new: the end, or a server that doesn't page.
-        if ids.len() == before || queried.total.is_some_and(|total| ids.len() >= total) {
-            break;
-        }
-    }
+pub(super) fn message_ids(client: &Client) -> Result<HashMap<String, String>> {
+    let every = json!({"accountId": client.account});
+    let ids = list_all(client, "Email/query", &every, LISTING, || Ok(()))?;
     let mut found = HashMap::new();
     for chunk in ids.chunks(client.max_get().max(1)) {
         let responses = client.request(vec![call(

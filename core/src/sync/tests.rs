@@ -2733,6 +2733,30 @@ fn a_list_is_gone_through_to_its_end_however_few_the_server_gives_at_once() {
 }
 
 #[test]
+fn an_import_misses_no_mail_there_though_some_goes_as_its_listed() {
+    let listed = AtomicBool::new(false);
+    let (_dir, _store, engine, _fake) = with_fake(move |method, arguments| {
+        if method == "Email/get" {
+            let email = |id: &str| json!({"id": id, "header:Message-ID": format!("<{id}@x>")});
+            return Ok(got(arguments, email));
+        }
+        // The newest is deleted after the first page, and the rest move up.
+        let mail = ["M4", "M3", "M2", "M1"];
+        let (state, mail) = match listed.swap(true, Ordering::Relaxed) {
+            false => ("q1", &mail[..]),
+            true => ("q2", &mail[1..]),
+        };
+        let position = arguments["position"].as_u64().unwrap() as usize;
+        let ids: Vec<&&str> = mail.iter().skip(position).take(2).collect();
+        Ok(json!({"ids": ids, "queryState": state}))
+    });
+    let found = super::import::message_ids(&engine.client.clone().unwrap()).unwrap();
+    let mut ids: Vec<&String> = found.values().collect();
+    ids.sort();
+    assert_eq!(ids, ["M1", "M2", "M3"]);
+}
+
+#[test]
 fn records_are_written_in_batches_the_server_takes() {
     let (dir, store, mut engine, fake) = with_fake(|method, arguments| match method {
         "upload" => Ok(json!({"blobId": "B1"})),

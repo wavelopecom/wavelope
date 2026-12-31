@@ -500,6 +500,42 @@ fn or_left_out<T>(id: &str, result: Result<T>) -> Result<Option<T>> {
     }
 }
 
+/// Every id `method` (a `Foo/query`) finds with `arguments`, `limit` to a page, a page at a time
+/// (`go_on` before each) till one with nothing new: a server may give fewer than it's asked for
+/// before the last. Should what it finds change between two pages, it's gone through again.
+fn list_all(
+    client: &Client,
+    method: &str,
+    arguments: &Value,
+    limit: usize,
+    go_on: impl Fn() -> Result<()>,
+) -> Result<Vec<String>> {
+    'again: for _ in 0..LISTING_TRIES {
+        let mut ids: Vec<String> = Vec::new();
+        let mut listed: HashSet<String> = HashSet::new();
+        let mut position = 0;
+        let mut state = None;
+        loop {
+            go_on()?;
+            let mut arguments = arguments.clone();
+            arguments["position"] = json!(position);
+            arguments["limit"] = json!(limit);
+            let responses = client.request(vec![call(method, arguments, "q")])?;
+            let queried: jmap::Queried = responses.get("q")?;
+            position += queried.ids.len();
+            if *state.get_or_insert_with(|| queried.query_state.clone()) != queried.query_state {
+                continue 'again;
+            }
+            let before = ids.len();
+            ids.extend((queried.ids.into_iter()).filter(|id| listed.insert(id.clone())));
+            if ids.len() == before {
+                return Ok(ids);
+            }
+        }
+    }
+    bail!("{method} found something else each time it was gone through")
+}
+
 /// How long the sync waits for a wake once there's nothing more to bring in: till it's time to
 /// ask the server what changed (`poll` after it last did, at `cycled`), a change waiting to be
 /// tried again is due (`retry`), or a change sent from here at `echo` has had `ECHO` seconds to
@@ -891,35 +927,9 @@ impl Engine {
         self.refresh_mailboxes(client)
     }
 
-    /// Every id `method` (a `Foo/query`) finds with `arguments`, a page at a time till one with
-    /// nothing new: a server may give fewer than it's asked for before the last. Should what it
-    /// finds change between two pages, it's gone through again.
+    /// Every id `method` finds with `arguments` (`list_all`), unless it's to stop.
     fn list_all(&self, client: &Client, method: &str, arguments: &Value) -> Result<Vec<String>> {
-        'again: for _ in 0..LISTING_TRIES {
-            let mut ids: Vec<String> = Vec::new();
-            let mut listed: HashSet<String> = HashSet::new();
-            let mut position = 0;
-            let mut state = None;
-            loop {
-                self.go_on()?;
-                let mut arguments = arguments.clone();
-                arguments["position"] = json!(position);
-                arguments["limit"] = json!(self.listing);
-                let responses = client.request(vec![call(method, arguments, "q")])?;
-                let queried: jmap::Queried = responses.get("q")?;
-                position += queried.ids.len();
-                if *state.get_or_insert_with(|| queried.query_state.clone()) != queried.query_state
-                {
-                    continue 'again;
-                }
-                let before = ids.len();
-                ids.extend((queried.ids.into_iter()).filter(|id| listed.insert(id.clone())));
-                if ids.len() == before {
-                    return Ok(ids);
-                }
-            }
-        }
-        bail!("{method} found something else each time it was gone through")
+        list_all(client, method, arguments, self.listing, || self.go_on())
     }
 
     /// The first sync: who I am there, the state the server's mail is in and how much of it
