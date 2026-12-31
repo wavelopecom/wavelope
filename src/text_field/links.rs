@@ -1,5 +1,5 @@
-//! Links: what's a URL, ⌘K's popup while writing (`LinkPopup`), and the URL that shows as the
-//! mouse rests on one while reading (`LinkTip`).
+//! Links: ⌘K's popup while writing (`LinkPopup`), and the URL that shows as the mouse rests on
+//! one while reading (`LinkTip`).
 
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -16,7 +16,6 @@ use super::{
     DismissMenu, Indent, Newline, Outdent, TextField, ToggleBold, ToggleCode, ToggleItalic,
     ToggleLink, ToggleStrikethrough,
 };
-use crate::address;
 use crate::rich;
 use crate::theme::{self, theme};
 
@@ -94,7 +93,7 @@ impl TextField {
             ]
             .into_iter()
             .flatten()
-            .find_map(link_url)
+            .find_map(rich::link_url)
             .unwrap_or_default()
         });
         self.close_link_popup(window, cx);
@@ -131,14 +130,14 @@ impl TextField {
         cx.notify();
     }
 
-    /// Return in the link popup: its words linked to what's typed (`typed_url`), or with nothing
+    /// Return in the link popup: its words linked to what's typed (`rich::typed_url`), or with nothing
     /// typed the link taken off, and the cursor after them. Not a URL: it shakes, and stays.
     fn apply_link_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(popup) = &mut self.link_popup else {
             return;
         };
         let typed = popup.input.read(cx).text().trim().to_string();
-        let url = match typed_url(&typed) {
+        let url = match rich::typed_url(&typed) {
             _ if typed.is_empty() => None,
             Some(url) => Some(url),
             None => {
@@ -185,9 +184,7 @@ impl TextField {
     /// Links `range` to `url`, or with none takes the links there off (`Rich::set_link`): ⌘Z
     /// undoes it. Logged `linked N..M to URL` or `took the link off N..M`.
     fn set_link(&mut self, range: Range<usize>, url: Option<String>, cx: &mut Context<Self>) {
-        let valid = |offset| {
-            offset <= self.content.text.len() && self.content.text.is_char_boundary(offset)
-        };
+        let valid = |offset| self.content.text.is_char_boundary(offset);
         if range.is_empty() || !valid(range.start) || !valid(range.end) {
             return;
         }
@@ -470,59 +467,6 @@ impl TextField {
     }
 }
 
-/// A link's URL, from what's on the clipboard or selected: a web address, or an e-mail
-/// address (`mailto:`).
-fn link_url(text: &str) -> Option<String> {
-    let text = text.trim();
-    if text.is_empty() || text.contains(char::is_whitespace) {
-        return None;
-    }
-    // Without its scheme, whatever case that's in. A scheme alone goes nowhere.
-    let after = |start: &str| {
-        let head = text.get(..start.len())?;
-        (head.eq_ignore_ascii_case(start) && text.len() > start.len()).then(|| &text[start.len()..])
-    };
-    let schemes = ["https://", "http://", "mailto:"];
-    if let Some((scheme, rest)) = (schemes.iter()).find_map(|scheme| Some((scheme, after(scheme)?)))
-    {
-        Some(format!("{scheme}{rest}"))
-    } else if after("www.").is_some() {
-        Some(format!("https://{text}"))
-    } else if address::is_valid(text) {
-        Some(format!("mailto:{text}"))
-    } else {
-        None
-    }
-}
-
-/// A link's URL, from what's typed in ⌘K's popup: what `link_url` takes, and a web address
-/// without `https://` or `www.` (`example.com/plans`). Not words, nor `localhost`.
-fn typed_url(text: &str) -> Option<String> {
-    let text = text.trim();
-    if let Some(url) = link_url(text) {
-        return Some(url);
-    }
-    if text.contains(char::is_whitespace) {
-        return None;
-    }
-    // A colon is the path's to have (`en.wikipedia.org/wiki/Help:Contents`), not the host's: a
-    // scheme not taken, or a port.
-    let host = text.split(['/', '?', '#']).next().unwrap_or_default();
-    let labels: Vec<&str> = host.split('.').collect();
-    let tld = labels.last().copied().unwrap_or_default();
-    let label = |label: &&str| {
-        !label.is_empty()
-            && !label.starts_with('-')
-            && !label.ends_with('-')
-            && label.chars().all(|c| c.is_alphanumeric() || c == '-')
-    };
-    let domain = labels.len() > 1
-        && labels.iter().all(label)
-        && tld.chars().count() >= 2
-        && tld.chars().all(char::is_alphabetic);
-    domain.then(|| format!("https://{text}"))
-}
-
 /// How long the mouse rests on a link in read-only text before its URL shows.
 pub const LINK_TIP_AFTER: Duration = Duration::from_millis(300);
 
@@ -557,7 +501,7 @@ pub(super) struct LinkTip {
 /// in a field (`open_link_popup`). ⌘K opens it with the keyboard in the field, for the selection
 /// or the link the cursor's in; a click on a link opens it with the keyboard staying in the
 /// text, following the cursor while it's in a link. Return links the words to what's typed
-/// (`typed_url`; nothing typed takes the link off); Escape, a click elsewhere or the cursor
+/// (`rich::typed_url`; nothing typed takes the link off); Escape, a click elsewhere or the cursor
 /// leaving the link leaves them as they were; its X takes the link off, leaving the words.
 pub(super) struct LinkPopup {
     /// The words it links: the selection ⌘K was pressed on, with any link it's in or over, or
@@ -574,54 +518,3 @@ pub(super) struct LinkPopup {
 
 /// How wide the link popup's field is.
 const LINK_FIELD_WIDTH: f32 = 320.;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_url_typed_in_the_link_popup_gets_its_scheme() {
-        let url = |text| typed_url(text);
-        assert_eq!(
-            url("https://a.example/x"),
-            Some("https://a.example/x".into())
-        );
-        assert_eq!(
-            url("  example.com/plans?rev=3 "),
-            Some("https://example.com/plans?rev=3".into())
-        );
-        assert_eq!(url("www.example.sk"), Some("https://www.example.sk".into()));
-        assert_eq!(
-            url("studio.acme-design.com"),
-            Some("https://studio.acme-design.com".into())
-        );
-        assert_eq!(url("me@example.com"), Some("mailto:me@example.com".into()));
-        assert_eq!(
-            url("mailto:me@example.com"),
-            Some("mailto:me@example.com".into())
-        );
-        assert_eq!(url("kód.sk"), Some("https://kód.sk".into()));
-        // A scheme in capitals is one, and a path may have a colon.
-        assert_eq!(url("HTTPS://A.example"), Some("https://A.example".into()));
-        assert_eq!(
-            url("en.wikipedia.org/wiki/Help:Contents"),
-            Some("https://en.wikipedia.org/wiki/Help:Contents".into())
-        );
-        for words in [
-            "our site",
-            "hello",
-            "localhost",
-            "a.b1",
-            "-a.com",
-            "a..com",
-            "x:y.com",
-            "example.com:8080",
-            "https://",
-            "MAILTO:",
-            "www.",
-            "",
-        ] {
-            assert_eq!(url(words), None, "{words}");
-        }
-    }
-}

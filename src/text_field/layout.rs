@@ -12,7 +12,7 @@ use gpui::{
 };
 
 use super::TextField;
-use super::movement::{paragraph_at, paragraph_start};
+use super::movement::paragraph_start;
 use super::pictures::{self, Shown};
 use crate::rich::{self, Kind, Paragraph};
 use crate::theme::{self, theme};
@@ -517,7 +517,7 @@ fn shaped_text(
             Shown::Chip => continue,
             Shown::Hidden => pictures::nothing(range.len()),
             Shown::Drawn { size, .. } => {
-                let line = paragraph_at(&field.content.text, range.start);
+                let line = field.content.line_at(range.start);
                 let paragraph = field.content.paragraphs.get(line).unwrap_or(&plain);
                 let base = match is_faint_line(&field.faint, range) {
                     true => &faint,

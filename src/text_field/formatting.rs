@@ -5,7 +5,6 @@ use std::ops::Range;
 
 use gpui::{Context, Window};
 
-use super::movement::paragraph_at;
 use super::{
     Indent, Outdent, TextField, TextFieldEvent, ToggleBold, ToggleCode, ToggleItalic,
     ToggleStrikethrough,
@@ -22,57 +21,37 @@ impl TextField {
         cx.notify();
     }
 
-    /// The paragraph at `offset` a little less formatted: an item or a heading made text, or a
-    /// quote one level less deep. Returns whether there was something to take off.
+    /// The paragraph at `offset` a little less formatted (`Rich::unformat`). Returns whether
+    /// there was something to take off.
     pub(super) fn unformat_paragraph(
         &mut self,
         offset: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let line = paragraph_at(&self.content.text, offset);
-        let Some(paragraph) = self.content.paragraphs.get(line).cloned() else {
-            return false;
-        };
-        if paragraph.kind.is_text() && paragraph.quote == 0 {
+        let line = self.content.line_at(offset);
+        if self.content.paragraphs[line] == Paragraph::default() {
             return false;
         }
-        self.change_paragraphs(line..line + 1, window, cx, |paragraph| {
-            if paragraph.kind.is_text() {
-                paragraph.quote -= 1;
-            } else {
-                paragraph.kind = Kind::Text;
-            }
-        });
+        self.change_paragraphs(window, cx, |rich| rich.unformat(line));
         true
     }
 
-    /// Changes the paragraphs `lines` (an edit ⌘Z undoes).
+    /// Changes paragraphs' kinds or quotes (an edit ⌘Z undoes), which moves the text.
     fn change_paragraphs(
         &mut self,
-        lines: Range<usize>,
         window: &mut Window,
         cx: &mut Context<Self>,
-        change: impl FnMut(&mut Paragraph),
+        change: impl FnOnce(&mut Rich),
     ) {
-        self.start_undo_step();
-        self.content.paragraphs[lines].iter_mut().for_each(change);
-        self.revision += 1;
+        self.restyle(cx, change);
         window.notify_text_input_changed(&self.focus_handle);
-        cx.emit(TextFieldEvent::Changed);
-        cx.notify();
     }
 
     /// The paragraphs the selection is in.
     fn selected_lines(&self) -> Range<usize> {
         let selected = &self.selected_range;
-        paragraph_at(&self.content.text, selected.start)
-            ..paragraph_at(&self.content.text, selected.end) + 1
-    }
-
-    /// Whether all the paragraphs `lines` are as `matches` says.
-    fn all_paragraphs(&self, lines: &Range<usize>, matches: impl Fn(&Paragraph) -> bool) -> bool {
-        self.content.paragraphs[lines.clone()].iter().all(matches)
+        self.content.line_at(selected.start)..self.content.line_at(selected.end) + 1
     }
 
     /// ⌘B, ⌘I, ⌘⇧X, ⌘E: the selection (or what's typed next) bold, italic, struck through or
@@ -134,14 +113,27 @@ impl TextField {
             return;
         }
         crate::debug_log(format_args!("format: {format:?}"));
+        let lines = self.selected_lines();
         match format {
             Format::Bold => self.toggle_style(rich::Style::Bold, cx),
             Format::Italic => self.toggle_style(rich::Style::Italic, cx),
             Format::Strike => self.toggle_style(rich::Style::Strike, cx),
             Format::Mono => self.toggle_style(rich::Style::Mono, cx),
             Format::Link => self.open_link_popup(true, window, cx),
-            Format::Heading(_) | Format::List { .. } => self.format(format, window, cx),
-            Format::Quote => self.toggle_quote(window, cx),
+            Format::Heading(level) => {
+                let kind = match level {
+                    0 => Kind::Text,
+                    level => Kind::Heading(level),
+                };
+                self.change_paragraphs(window, cx, |rich| rich.toggle_kind(lines, &kind));
+            }
+            Format::List { numbered } => {
+                let kind = Kind::item(numbered);
+                self.change_paragraphs(window, cx, |rich| rich.toggle_kind(lines, &kind));
+            }
+            Format::Quote => {
+                self.change_paragraphs(window, cx, |rich| rich.toggle_quote(lines));
+            }
             Format::Plain => self.plain(cx),
         }
     }
@@ -200,20 +192,6 @@ impl TextField {
         }
     }
 
-    /// ⌘⇧9: the paragraphs the selection is in a quote; all of them in one already, out of it
-    /// (a level, for a quote in a quote).
-    fn toggle_quote(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let lines = self.selected_lines();
-        let all = self.all_paragraphs(&lines, |paragraph| paragraph.quote > 0);
-        self.change_paragraphs(lines, window, cx, |paragraph| {
-            paragraph.quote = if all {
-                paragraph.quote - 1
-            } else {
-                paragraph.quote.max(1)
-            };
-        });
-    }
-
     /// ⌘\: the selection's bold, italic, struck through, monospaced and links taken off; with
     /// nothing selected, what's typed next is plain.
     pub(super) fn plain(&mut self, cx: &mut Context<Self>) {
@@ -231,39 +209,6 @@ impl TextField {
         self.restyle(cx, |rich| rich.unstyle(range));
     }
 
-    /// ⌘⌥1–3 a heading (again: text), ⌘⌥0 text, ⌘⇧7 and ⌘⇧8 a numbered or bulleted list (again:
-    /// text), over the paragraphs the selection is in.
-    pub(super) fn format(&mut self, format: Format, window: &mut Window, cx: &mut Context<Self>) {
-        let lines = self.selected_lines();
-        let target = match format {
-            Format::Heading(0) => Kind::Text,
-            Format::Heading(level) => Kind::Heading(level),
-            Format::List { numbered } => Kind::Item {
-                depth: 0,
-                numbered,
-                continued: false,
-            },
-            _ => return,
-        };
-        let same = |kind: &Kind| match (kind, &target) {
-            (Kind::Item { numbered: a, .. }, Kind::Item { numbered: b, .. }) => a == b,
-            (kind, target) => kind == target,
-        };
-        let all = self.all_paragraphs(&lines, |paragraph| same(&paragraph.kind));
-        self.change_paragraphs(lines, window, cx, |paragraph| {
-            paragraph.kind = match (&paragraph.kind, &target) {
-                _ if all => Kind::Text,
-                // An item keeps its level as its list changes.
-                (Kind::Item { depth, .. }, Kind::Item { numbered, .. }) => Kind::Item {
-                    depth: *depth,
-                    numbered: *numbered,
-                    continued: false,
-                },
-                _ => target.clone(),
-            };
-        });
-    }
-
     /// Tab and ⇧Tab in a list's items: a level deeper or shallower. Anywhere else, the key goes
     /// on (to the next field).
     pub(super) fn indent(&mut self, _: &Indent, window: &mut Window, cx: &mut Context<Self>) {
@@ -279,33 +224,15 @@ impl TextField {
         let in_list = self.rich
             && !self.read_only
             && self.spelling_menu_word().is_none()
-            && lines.clone().all(|line| {
-                matches!(
-                    self.content
-                        .paragraphs
-                        .get(line)
-                        .map(|paragraph| &paragraph.kind),
-                    Some(Kind::Item { .. })
-                )
-            });
+            && (self.content.paragraphs[lines.clone()].iter())
+                .all(|paragraph| matches!(paragraph.kind, Kind::Item { .. }));
         if !in_list {
             cx.propagate();
             return;
         }
-        self.change_paragraphs(lines, window, cx, |paragraph| {
-            if let Kind::Item { depth, .. } = &mut paragraph.kind {
-                *depth = if deeper {
-                    depth.saturating_add(1).min(MAX_DEPTH)
-                } else {
-                    depth.saturating_sub(1)
-                };
-            }
-        });
+        self.change_paragraphs(window, cx, |rich| rich.indent(lines, deeper));
     }
 }
-
-/// How deep a list goes: Tab no further.
-const MAX_DEPTH: u8 = 4;
 
 /// What a rich text field's formatting does, from its keys or from a toolbar's buttons
 /// (`TextField::apply`).

@@ -7,7 +7,7 @@ use gpui::{App, Context, Window};
 use super::TextField;
 use super::editing::EditKind;
 use crate::rich;
-use crate::spelling::{self, Language, Spelling, words_to_check};
+use crate::spelling::{self, Language, Spelling, word_finished_at, words_to_check};
 
 impl TextField {
     /// The word that a space, a punctuation mark or Return typed at `end` finishes, and where it
@@ -161,71 +161,4 @@ pub(super) struct SpellKey {
     pub(super) language: Language,
     spelling_generation: usize,
     pub(super) typing_offset: Option<usize>,
-}
-
-/// The word a space or punctuation mark typed at `end` of `text` finishes: the last one since
-/// the whitespace before, with nothing but punctuation after it (`napriklad)`).
-pub(super) fn word_finished_at(text: &str, end: usize) -> Option<Range<usize>> {
-    let before = text.get(..end)?;
-    let start = before
-        .char_indices()
-        .rev()
-        .find(|(_, letter)| letter.is_whitespace())
-        .map_or(0, |(index, space)| index + space.len_utf8());
-    let run = &before[start..];
-    let word = words_to_check(run).pop()?;
-    if run[word.end..].chars().any(char::is_alphanumeric) {
-        return None;
-    }
-    Some(start + word.start..start + word.end)
-}
-
-/// What finishes the word before it when it's typed on its own: a space (a no-break space,
-/// ⌥Space, too), or a mark that comes at the end of a word: `. , : ; ! ? …`, closing brackets
-/// and quotes, and a dash. Not `-`, `'` and `’`, which come inside words too
-/// (`slovensko-anglický`), nor `/`, as in paths and links.
-pub(super) fn ends_word(text: &str) -> bool {
-    const WORD_ENDS: &str = ".,:;!?…)]}\"“”«»–—";
-    let mut chars = text.chars();
-    matches!(
-        (chars.next(), chars.next()),
-        (Some(end), None) if end.is_whitespace() || WORD_ENDS.contains(end)
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_space_finishes_the_word_before_it() {
-        fn finished(text: &str) -> Option<&str> {
-            word_finished_at(text, text.len()).map(|word| &text[word])
-        }
-        assert_eq!(finished("Bol to napriklad"), Some("napriklad"));
-        assert_eq!(finished("napriklad,"), Some("napriklad"));
-        assert_eq!(finished("(napriklad"), Some("napriklad"));
-        assert_eq!(finished("slovensko-anglicky"), Some("anglicky"));
-        assert_eq!(finished("napriklad "), None); // a second space
-        assert_eq!(finished("napriklad, "), None);
-        assert_eq!(finished("dalsi2"), None);
-        assert_eq!(finished("www.napriklad.sk"), None);
-        assert_eq!(finished("ja@napriklad.sk"), None);
-        assert_eq!(finished(""), None);
-        // Only up to where the space (or the comma, …) goes in.
-        assert_eq!(word_finished_at("dalsi kusok", 5), Some(0..5));
-        assert_eq!(word_finished_at("dalsi", 9), None);
-    }
-
-    #[test]
-    fn spaces_and_punctuation_end_words() {
-        for end in [
-            " ", "\u{a0}", "\n", ".", ",", ":", ";", "!", "?", "…", ")", "”", "“", "»", "–",
-        ] {
-            assert!(ends_word(end), "{end:?}");
-        }
-        for not in ["-", "'", "’", "/", "(", "„", "*", "a", "1", "", "  ", ", "] {
-            assert!(!ends_word(not), "{not:?}");
-        }
-    }
 }

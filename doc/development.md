@@ -87,7 +87,7 @@ Paths are under `core/src/`.
 | `memo.rs` | who a message went to, and a forward's header |
 | `rich.rs` | rich text, and our subset of HTML and plain text written from it |
 | `rich/from_html.rs`, `rich/from_text.rs` | an HTML part, a text part, read as rich text |
-| `rich/edit.rs` | rich text kept in step with edits |
+| `rich/edit.rs` | rich text kept in step with edits, its styles, lists and quotes, what's typed as a URL |
 | `rich/forward.rs` | forwards found in a message's text |
 | `rich/headers.rs` | header names, forward markers and subject prefixes, by language |
 | `format.rs` | dates, sizes, quoting and forwarding |

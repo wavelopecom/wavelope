@@ -4,13 +4,13 @@ use std::ops::Range;
 
 use gpui::{App, ClipboardEntry, ClipboardItem, Context, Window};
 
-use super::movement::{paragraph_at, paragraph_end, paragraph_start};
+use super::movement::{paragraph_end, paragraph_start};
 use super::{
     Backspace, Copy, Cut, Delete, DeleteToLineStart, DeleteToParagraphEnd, DeleteToParagraphStart,
     DeleteWordLeft, Newline, Paste, Redo, TextField, Undo,
 };
 use crate::pasteboard;
-use crate::rich::{self, Kind, Paragraph, Rich};
+use crate::rich::{self, Paragraph, Rich};
 
 impl TextField {
     /// Every edit goes through here: undo bookkeeping, spelling state, notifications.
@@ -57,39 +57,15 @@ impl TextField {
         self.follow_link_popup(window, cx);
     }
 
-    /// `- ` (or `* `) at the start of a paragraph of text makes it a bulleted list's item, `1. `
-    /// a numbered one's, `> ` a quote, as Notes and Pages do. ⌘Z puts the characters back.
+    /// A marker typed at the start of a paragraph makes it a list's item or a quote
+    /// (`Rich::marked`). ⌘Z puts the characters back.
     fn autoformat(&mut self, cursor: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let start = paragraph_start(&self.content.text, cursor);
-        let line = paragraph_at(&self.content.text, cursor);
-        let Some(paragraph) = self.content.paragraphs.get(line).cloned() else {
+        let Some((marker, paragraph)) = self.content.marked(cursor) else {
             return;
         };
-        let kind = match &self.content.text[start..cursor] {
-            "- " | "* " | "• " => Some(Kind::Item {
-                depth: 0,
-                numbered: false,
-                continued: false,
-            }),
-            "> " => None,
-            // Not another number: `24. ` starts a date as often as a list, which would be 1.
-            "1. " => Some(Kind::Item {
-                depth: 0,
-                numbered: true,
-                continued: false,
-            }),
-            _ => return,
-        };
-        if kind.is_some() && !paragraph.kind.is_text() {
-            return;
-        }
-        self.edit(start..cursor, "", EditKind::Other, window, cx);
-        if let Some(paragraph) = self.content.paragraphs.get_mut(line) {
-            match kind {
-                Some(kind) => paragraph.kind = kind,
-                None => paragraph.quote = paragraph.quote.saturating_add(1),
-            }
-        }
+        let line = self.content.line_at(cursor);
+        self.edit(marker, "", EditKind::Other, window, cx);
+        self.content.paragraphs[line] = paragraph;
         self.last_edit = None;
         cx.notify();
     }

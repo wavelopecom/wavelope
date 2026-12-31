@@ -3,7 +3,9 @@
 
 use gpui::{App, BorrowAppContext, Global, Task};
 use wavelope_core::spelling as core;
-pub use wavelope_core::spelling::{Language, WordList, words_to_check};
+pub use wavelope_core::spelling::{
+    Language, WordList, ends_word, word_finished_at, words_to_check,
+};
 
 use crate::LogErr as _;
 use crate::store::StoreContext as _;

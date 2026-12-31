@@ -397,11 +397,6 @@ pub(super) fn paragraph_end(text: &str, offset: usize) -> usize {
         .map_or(text.len(), |index| offset + index)
 }
 
-/// Which paragraph `offset` is in, counted from 0.
-pub(super) fn paragraph_at(text: &str, offset: usize) -> usize {
-    text[..offset].matches('\n').count()
-}
-
 /// Where the letter before `offset` starts, whatever it's made of (`é` in two, a flag).
 fn previous_boundary(text: &str, offset: usize) -> usize {
     let before = GraphemeCursor::new(offset, text.len(), true).prev_boundary(text, 0);

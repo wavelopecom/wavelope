@@ -1,14 +1,29 @@
 //! Writing rich text: what the text field does to it as it's edited. Plain functions over the
 //! model, so they're tested without gpui.
 //!
-//! The text field keeps the text as a string (its editing, IME, selection and spelling work on
-//! that), and the paragraphs and spans beside it: each edit of the string goes through
-//! `Rich::replace` (or `replace_with`, for rich text pasted), which keeps them in step.
+//! The text field's editing, IME, selection and spelling work on the text, a string: each edit
+//! of it goes through `Rich::replace` (or `replace_with`, for rich text pasted), which keeps the
+//! paragraphs and spans in step.
 
 use std::collections::HashMap;
 use std::ops::Range;
 
 use super::{IMAGE, Kind, Paragraph, Rich, Span, Style, strip_start};
+use crate::address;
+
+/// How deep a list goes: Tab no further.
+const MAX_DEPTH: u8 = 4;
+
+impl Kind {
+    /// An item at the top of a list.
+    pub fn item(numbered: bool) -> Self {
+        Self::Item {
+            depth: 0,
+            numbered,
+            continued: false,
+        }
+    }
+}
 
 impl Rich {
     /// Replaces `range` with `text`, its line breaks starting paragraphs. What's inserted gets
@@ -263,6 +278,80 @@ impl Rich {
         self.normalize();
     }
 
+    /// What the marker typed up to `cursor` at the start of its paragraph makes it, as in Notes and
+    /// Pages: `- ` (or `* `) a bulleted list's item and `1. ` a numbered one's, of text, `> ` a
+    /// quote. Where the marker is, to be taken out, and the paragraph then.
+    pub fn marked(&self, cursor: usize) -> Option<(Range<usize>, Paragraph)> {
+        let Paragraph { kind, quote } = self.paragraphs.get(self.line_at(cursor))?.clone();
+        let start = self.text[..cursor].rfind('\n').map_or(0, |at| at + 1);
+        let (kind, quote) = match &self.text[start..cursor] {
+            "> " => (kind, quote.saturating_add(1)),
+            _ if !kind.is_text() => return None,
+            "- " | "* " | "• " => (Kind::item(false), quote),
+            // Not another number: `24. ` starts a date as often as a list, which would be 1.
+            "1. " => (Kind::item(true), quote),
+            _ => return None,
+        };
+        Some((start..cursor, Paragraph { kind, quote }))
+    }
+
+    /// The paragraphs `lines` headings, a list's items or text (`kind`); all of them that
+    /// already, text. An item keeps its level as its list changes.
+    pub fn toggle_kind(&mut self, lines: Range<usize>, kind: &Kind) {
+        let paragraphs = &mut self.paragraphs[lines];
+        let same = |paragraph: &Paragraph| match (&paragraph.kind, kind) {
+            (Kind::Item { numbered: a, .. }, Kind::Item { numbered: b, .. }) => a == b,
+            (is, kind) => is == kind,
+        };
+        let all = paragraphs.iter().all(same);
+        for paragraph in paragraphs {
+            paragraph.kind = match (&paragraph.kind, kind) {
+                _ if all => Kind::Text,
+                (Kind::Item { depth, .. }, Kind::Item { numbered, .. }) => Kind::Item {
+                    depth: *depth,
+                    numbered: *numbered,
+                    continued: false,
+                },
+                _ => kind.clone(),
+            };
+        }
+    }
+
+    /// The paragraphs `lines` in a quote; all of them in one already, out of it (a level, for a
+    /// quote in a quote).
+    pub fn toggle_quote(&mut self, lines: Range<usize>) {
+        let paragraphs = &mut self.paragraphs[lines];
+        let all = paragraphs.iter().all(|paragraph| paragraph.quote > 0);
+        for paragraph in paragraphs {
+            paragraph.quote = match all {
+                true => paragraph.quote - 1,
+                false => paragraph.quote.max(1),
+            };
+        }
+    }
+
+    /// The list's items among the paragraphs `lines` a level deeper, or shallower (Tab, ⇧Tab).
+    pub fn indent(&mut self, lines: Range<usize>, deeper: bool) {
+        for paragraph in &mut self.paragraphs[lines] {
+            if let Kind::Item { depth, .. } = &mut paragraph.kind {
+                *depth = match deeper {
+                    true => depth.saturating_add(1).min(MAX_DEPTH),
+                    false => depth.saturating_sub(1),
+                };
+            }
+        }
+    }
+
+    /// The paragraph `line` a little less formatted (⌫ at its start, Return in an empty one): an
+    /// item or a heading text, or a quote a level less deep.
+    pub fn unformat(&mut self, line: usize) {
+        let paragraph = &mut self.paragraphs[line];
+        match paragraph.kind.is_text() {
+            true => paragraph.quote = paragraph.quote.saturating_sub(1),
+            false => paragraph.kind = Kind::Text,
+        }
+    }
+
     /// A URL just typed, before `offset` (`https://…`, `http://…`, `www.…`), made a link, if it
     /// isn't one yet. Returns whether it made one.
     pub fn link_url_before(&mut self, offset: usize) -> bool {
@@ -409,6 +498,56 @@ fn without_punctuation(mut word: &str) -> &str {
     word
 }
 
+/// A link's URL, from what's on the clipboard or selected: a web address, or an e-mail
+/// address (`mailto:`).
+pub fn link_url(text: &str) -> Option<String> {
+    let text = text.trim();
+    if text.is_empty() || text.contains(char::is_whitespace) {
+        return None;
+    }
+    // Without its scheme, whatever case that's in. A scheme alone goes nowhere.
+    let after = |start| strip_start(text, start).filter(|rest| !rest.is_empty());
+    let schemes = ["https://", "http://", "mailto:"];
+    if let Some((scheme, rest)) = (schemes.iter()).find_map(|scheme| Some((scheme, after(scheme)?)))
+    {
+        Some(format!("{scheme}{rest}"))
+    } else if after("www.").is_some() {
+        Some(format!("https://{text}"))
+    } else if address::is_valid(text) {
+        Some(format!("mailto:{text}"))
+    } else {
+        None
+    }
+}
+
+/// A link's URL, from what's typed in ⌘K's popup: what `link_url` takes, and a web address
+/// without `https://` or `www.` (`example.com/plans`). Not words, nor `localhost`.
+pub fn typed_url(text: &str) -> Option<String> {
+    let text = text.trim();
+    if let Some(url) = link_url(text) {
+        return Some(url);
+    }
+    if text.contains(char::is_whitespace) {
+        return None;
+    }
+    // A colon is the path's to have (`en.wikipedia.org/wiki/Help:Contents`), not the host's: a
+    // scheme not taken, or a port.
+    let host = text.split(['/', '?', '#']).next().unwrap_or_default();
+    let labels: Vec<&str> = host.split('.').collect();
+    let tld = labels.last().copied().unwrap_or_default();
+    let label = |label: &&str| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.chars().all(|c| c.is_alphanumeric() || c == '-')
+    };
+    let domain = labels.len() > 1
+        && labels.iter().all(label)
+        && tld.chars().count() >= 2
+        && tld.chars().all(char::is_alphabetic);
+    domain.then(|| format!("https://{text}"))
+}
+
 /// The kind of a paragraph that goes on from one of `kind`, split: a list's next item, or a
 /// heading's rest. `at_end`: the split was at the end (nothing of it goes on): after a heading,
 /// text.
@@ -430,14 +569,6 @@ fn next_kind(kind: &Kind, at_end: bool) -> Kind {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn item(numbered: bool) -> Kind {
-        Kind::Item {
-            depth: 0,
-            numbered,
-            continued: false,
-        }
-    }
 
     fn styled(rich: &Rich, style: &Style) -> Vec<String> {
         rich.spans
@@ -492,9 +623,9 @@ mod tests {
     fn return_goes_on_in_a_list_and_leaves_a_heading() {
         let mut rich = Rich::plain("Title\nfirst");
         rich.paragraphs[0].kind = Kind::Heading(1);
-        rich.paragraphs[1].kind = item(false);
+        rich.paragraphs[1].kind = Kind::item(false);
         rich.replace(11..11, "\n", &[]);
-        assert_eq!(rich.paragraphs[2].kind, item(false));
+        assert_eq!(rich.paragraphs[2].kind, Kind::item(false));
         // At a heading's end: text after it.
         rich.replace(5..5, "\n", &[]);
         assert_eq!(rich.paragraphs[0].kind, Kind::Heading(1));
@@ -506,7 +637,7 @@ mod tests {
         // Joined: the first's kind.
         let mut rich = Rich::plain("a\nb");
         rich.paragraphs[0].quote = 1;
-        rich.paragraphs[1].kind = item(true);
+        rich.paragraphs[1].kind = Kind::item(true);
         rich.replace(1..2, "", &[]);
         assert_eq!(
             rich.paragraphs,
@@ -521,7 +652,7 @@ mod tests {
     fn rich_text_pasted_keeps_its_kinds() {
         let mut pasted = Rich::plain("Heading\nitem");
         pasted.paragraphs[0].kind = Kind::Heading(2);
-        pasted.paragraphs[1].kind = item(true);
+        pasted.paragraphs[1].kind = Kind::item(true);
         pasted.toggle_style(8..12, Style::Bold);
         // Into an empty paragraph: its kinds, quoted as deep as where it goes.
         let mut rich = Rich::plain("Before\n\nAfter");
@@ -530,21 +661,21 @@ mod tests {
         assert_eq!(rich.text, "Before\nHeading\nitem\nAfter");
         assert_eq!(rich.paragraphs[1].kind, Kind::Heading(2));
         assert_eq!(rich.paragraphs[1].quote, 1);
-        assert_eq!(rich.paragraphs[2].kind, item(true));
+        assert_eq!(rich.paragraphs[2].kind, Kind::item(true));
         assert_eq!(styled(&rich, &Style::Bold), ["item"]);
         // In the middle of a paragraph: its first line takes that one's kind.
         let mut rich = Rich::plain("ab");
         rich.replace_with(1..1, &pasted, true);
         assert_eq!(rich.paragraphs[0].kind, Kind::Text);
-        assert_eq!(rich.paragraphs[1].kind, item(true));
+        assert_eq!(rich.paragraphs[1].kind, Kind::item(true));
     }
 
     #[test]
     fn plain_text_pasted_into_a_list_stays_in_it() {
         let mut rich = Rich::plain("");
-        rich.paragraphs[0].kind = item(false);
+        rich.paragraphs[0].kind = Kind::item(false);
         rich.replace_with(0..0, &Rich::plain("one\ntwo"), true);
-        assert_eq!(rich.paragraphs[0].kind, item(false));
+        assert_eq!(rich.paragraphs[0].kind, Kind::item(false));
         // A copy, and its links.
         let mut rich = Rich::plain("go to https://a.example now");
         rich.link_urls(0..rich.text.len());
@@ -612,6 +743,136 @@ mod tests {
             assert!(!rich.link_url_before(rich.text.len()));
             let mut rich = Rich::plain(&format!("100{space}www.x.sk"));
             assert!(rich.link_url_before(rich.text.len()));
+        }
+    }
+
+    #[test]
+    fn a_marker_typed_makes_a_list_or_a_quote() {
+        let marked = |text: &str, kind: Kind| {
+            let mut rich = Rich::plain(&format!("Hi\n{text}"));
+            rich.paragraphs[1].kind = kind;
+            rich.marked(rich.text.len())
+                .map(|(range, paragraph)| (range, paragraph.kind, paragraph.quote))
+        };
+        assert_eq!(marked("- ", Kind::Text), Some((3..5, Kind::item(false), 0)));
+        assert_eq!(marked("* ", Kind::Text), Some((3..5, Kind::item(false), 0)));
+        assert_eq!(marked("1. ", Kind::Text), Some((3..6, Kind::item(true), 0)));
+        assert_eq!(marked("> ", Kind::Text), Some((3..5, Kind::Text, 1)));
+        // A quote in a list, or a heading; not a list in one.
+        assert_eq!(
+            marked("> ", Kind::item(true)),
+            Some((3..5, Kind::item(true), 1))
+        );
+        assert_eq!(marked("- ", Kind::item(true)), None);
+        assert_eq!(marked("- ", Kind::Heading(1)), None);
+        for text in ["24. ", "a - ", "-", ""] {
+            assert_eq!(marked(text, Kind::Text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn paragraphs_change_together_and_back() {
+        let mut rich = Rich::plain("a\nb\nc");
+        let kinds = |rich: &Rich| -> Vec<Kind> {
+            (rich
+                .paragraphs
+                .iter()
+                .map(|paragraph| paragraph.kind.clone()))
+            .collect()
+        };
+        rich.toggle_kind(1..3, &Kind::item(false));
+        assert_eq!(
+            kinds(&rich),
+            [Kind::Text, Kind::item(false), Kind::item(false)]
+        );
+        rich.indent(2..3, true);
+        let deeper = |depth, numbered| Kind::Item {
+            depth,
+            numbered,
+            continued: false,
+        };
+        // Numbered, each at its level; not all of them were, so not text.
+        rich.toggle_kind(0..3, &Kind::item(true));
+        assert_eq!(
+            kinds(&rich),
+            [Kind::item(true), Kind::item(true), deeper(1, true)]
+        );
+        // No deeper than a list goes, nor up out of it.
+        for _ in 0..9 {
+            rich.indent(0..3, true);
+        }
+        assert_eq!(kinds(&rich), vec![deeper(MAX_DEPTH, true); 3]);
+        for _ in 0..9 {
+            rich.indent(0..3, false);
+        }
+        assert_eq!(kinds(&rich), vec![Kind::item(true); 3]);
+        rich.toggle_kind(0..3, &Kind::item(true));
+        assert_eq!(kinds(&rich), vec![Kind::Text; 3]);
+        // Text isn't an item: Tab leaves it.
+        rich.indent(0..3, true);
+        assert_eq!(kinds(&rich), vec![Kind::Text; 3]);
+
+        let quotes = |rich: &Rich| -> Vec<u8> {
+            (rich.paragraphs.iter().map(|paragraph| paragraph.quote)).collect()
+        };
+        rich.paragraphs[1].quote = 2;
+        rich.toggle_quote(0..3);
+        assert_eq!(quotes(&rich), [1, 2, 1]);
+        rich.toggle_quote(0..3);
+        assert_eq!(quotes(&rich), [0, 1, 0]);
+
+        // Less formatted: the item first, then the quote it's in.
+        rich.toggle_kind(1..2, &Kind::Heading(2));
+        rich.unformat(1);
+        assert_eq!((kinds(&rich)[1].clone(), quotes(&rich)[1]), (Kind::Text, 1));
+        rich.unformat(1);
+        rich.unformat(1);
+        assert_eq!(rich, Rich::plain("a\nb\nc"));
+    }
+
+    #[test]
+    fn a_url_typed_in_the_link_popup_gets_its_scheme() {
+        let url = |text| typed_url(text);
+        assert_eq!(
+            url("https://a.example/x"),
+            Some("https://a.example/x".into())
+        );
+        assert_eq!(
+            url("  example.com/plans?rev=3 "),
+            Some("https://example.com/plans?rev=3".into())
+        );
+        assert_eq!(url("www.example.sk"), Some("https://www.example.sk".into()));
+        assert_eq!(
+            url("studio.acme-design.com"),
+            Some("https://studio.acme-design.com".into())
+        );
+        assert_eq!(url("me@example.com"), Some("mailto:me@example.com".into()));
+        assert_eq!(
+            url("mailto:me@example.com"),
+            Some("mailto:me@example.com".into())
+        );
+        assert_eq!(url("kód.sk"), Some("https://kód.sk".into()));
+        // A scheme in capitals is one, and a path may have a colon.
+        assert_eq!(url("HTTPS://A.example"), Some("https://A.example".into()));
+        assert_eq!(
+            url("en.wikipedia.org/wiki/Help:Contents"),
+            Some("https://en.wikipedia.org/wiki/Help:Contents".into())
+        );
+        for words in [
+            "our site",
+            "hello",
+            "localhost",
+            "a.b1",
+            "-a.com",
+            "a..com",
+            "x:y.com",
+            "example.com:8080",
+            "https://",
+            "MAILTO:",
+            "www.",
+            "",
+        ] {
+            assert_eq!(url(words), None, "{words}");
         }
     }
 

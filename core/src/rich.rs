@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::store::Email;
 
+pub use edit::{link_url, typed_url};
 pub use forward::Forward;
 pub use from_html::from_html;
 pub use from_text::{TextFormat, from_text};

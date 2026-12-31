@@ -6,7 +6,7 @@ use gpui::{Bounds, Context, EntityInputHandler, Pixels, Point, UTF16Selection, W
 
 use super::TextField;
 use super::editing::EditKind;
-use super::words::ends_word;
+use crate::spelling::ends_word;
 
 /// Off screen, text being composed (a dead key's `´`), as macOS's text system gives it.
 #[cfg(feature = "ui-tests")]
