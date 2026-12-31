@@ -10,13 +10,14 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::AtomicU64;
 
 use anyhow::Result;
+use chrono::Utc;
 use serde_json::{Map, Value, json};
 
 use super::{Engine, Event, call, or_passed_over};
 use crate::address;
 use crate::jmap::{self, Client};
 use crate::store::cards::{
-    CARD_STATE, CardFields, CardPlan, CardWrite, NEWS_GROUP, NEWS_GROUP_NAME, ServerCard,
+    CARD_STATE, CardFields, CardWrite, GroupWrite, NEWS_GROUP, NEWS_GROUP_NAME, ServerCard,
 };
 use crate::store::records::digest;
 
@@ -278,6 +279,78 @@ pub(super) struct Cards {
     state: String,
 }
 
+/// What goes in one `ContactCard/set`.
+#[derive(Default)]
+struct Batch<'a> {
+    create: Map<String, Value>,
+    update: Map<String, Value>,
+    /// The contacts' cards in it, how each goes, and its photo's blob.
+    cards: Vec<(&'a CardWrite, Goes, Option<String>)>,
+    group: Option<(GroupWrite, Goes)>,
+    destroy: Vec<String>,
+}
+
+impl Batch<'_> {
+    /// The News group goes too, in address book `book` if it's made.
+    fn add_group(&mut self, group: GroupWrite, book: &str) {
+        let members = members(&group.members);
+        let goes = match &group.card {
+            Some(id) => {
+                (self.update).insert(id.clone(), json!({"members": members}));
+                Goes::Updated(id.clone())
+            }
+            None => {
+                let made = json!({"@type": "Card", "version": "1.0", "kind": "group",
+                                  "uid": NEWS_GROUP, "addressBookIds": {book: true},
+                                  "name": {"@type": "Name", "full": NEWS_GROUP_NAME},
+                                  "members": members});
+                self.create.insert("g".into(), made);
+                Goes::Made("g".into())
+            }
+        };
+        self.group = Some((group, goes));
+    }
+}
+
+/// How a card goes in a `ContactCard/set`.
+enum Goes {
+    /// Made, under this key.
+    Made(String),
+    /// Changed: the card with this id.
+    Updated(String),
+    /// It doesn't: nothing differs on the card with this id.
+    Written(String),
+}
+
+impl Goes {
+    /// The id on the server of the card that went so, `set` the server's answer, or why it was
+    /// refused.
+    fn went<'a>(
+        &'a self,
+        set: &'a jmap::Set,
+    ) -> std::result::Result<&'a str, Option<&'a jmap::SetError>> {
+        match self {
+            Goes::Written(id) => Ok(id),
+            Goes::Updated(id) if set.updated.contains_key(id) => Ok(id),
+            Goes::Updated(id) => Err(set.not_updated.get(id)),
+            Goes::Made(key) => set.created_id(key).ok_or(set.not_created.get(key)),
+        }
+    }
+}
+
+/// What a card to destroy is in `Engine::refused`.
+const DESTROYED: &str = "destroyed";
+
+/// What contact card `write` is in `Engine::refused`: what it says, on which card.
+fn what_goes(write: &CardWrite) -> String {
+    format!("{:?} {:?}", write.card, write.fields)
+}
+
+/// The same of the News group.
+fn group_goes(group: &GroupWrite) -> String {
+    format!("{:?} {:?}", group.card, group.members)
+}
+
 impl Engine {
     /// Asks for the cards that changed on the server since they were last read (all of them the
     /// first time, or when it can't say what changed), for `take_cards`. None without an address
@@ -499,7 +572,7 @@ impl Engine {
     }
 
     /// Writes what's to write to the address book (`Store::cards_to_write`), a batch at a time.
-    /// What the server refuses is said in the log, and tried again with the next.
+    /// What the server refuses is said in the log, and tried again later (`Engine::refused`).
     pub(super) fn write_cards(&mut self, client: &Client) -> Result<()> {
         if client.read_only() {
             return Ok(());
@@ -513,185 +586,175 @@ impl Engine {
         }
         let mut plan = self.store().cards_to_write()?;
         self.store().hold_cards(&mut plan)?;
+        let now = Utc::now();
+        let refused = &self.refused;
+        (plan.write).retain(|write| !refused.waits(&write.uid, &what_goes(write), now));
+        plan.destroy.retain(|id| !refused.waits(id, DESTROYED, now));
+        (plan.group).take_if(|group| refused.waits(NEWS_GROUP, &group_goes(group), now));
         if plan.is_empty() {
             return Ok(());
         }
         let book = self.address_book(client, &account)?;
-        let CardPlan {
-            write,
-            destroy: mut to_destroy,
-            mut group,
-        } = plan;
         let most = client.max_set();
-        let mut batches = write.chunks(WRITES.min(most).min(client.max_get()));
+        let mut batches = (plan.write).chunks(WRITES.min(most).min(client.max_get()));
         loop {
             self.go_on()?;
             // The group and the cards to destroy go where there's room for them.
-            let batch: &[CardWrite] = batches.next().unwrap_or_default();
-            let room = most - batch.len();
-            let group_write = if room > 0 { group.take() } else { None };
-            let room = room - usize::from(group_write.is_some());
-            let destroy = to_destroy.split_off(to_destroy.len().saturating_sub(room));
-            if batch.is_empty() && group_write.is_none() && destroy.is_empty() {
+            let write = batches.next().unwrap_or_default();
+            let room = most - write.len();
+            let group = if room > 0 { plan.group.take() } else { None };
+            let room = room - usize::from(group.is_some());
+            let destroy = (plan.destroy).split_off(plan.destroy.len().saturating_sub(room));
+            if write.is_empty() && group.is_none() && destroy.is_empty() {
                 return Ok(());
             }
-            // Those made elsewhere, as they are now: written around what's on them.
-            let elsewhere: Vec<&String> = (batch.iter())
-                .filter(|write| !write.ours)
-                .filter_map(|write| write.card.as_ref())
-                .collect();
-            let mut current: HashMap<String, Value> = HashMap::new();
-            if !elsewhere.is_empty() {
-                let responses = client.request(vec![call(
-                    "ContactCard/get",
-                    json!({"accountId": account, "ids": elsewhere,
-                           "properties": ["id", "uid", "kind", "name", "organizations", "emails",
-                                          "preferredLanguages", "media"]}),
-                    "g",
-                )])?;
-                let got: jmap::Got<Value> = responses.get("g")?;
-                for card in got.list {
-                    if let Some(id) = card["id"].as_str() {
-                        current.insert(id.to_string(), card.clone());
-                    }
-                }
+            let mut batch = self.batch_of(client, &account, &book, write)?;
+            batch.destroy = destroy;
+            if let Some(group) = group {
+                batch.add_group(group, &book);
             }
-            let mut create = Map::new();
-            let mut update = Map::new();
-            let mut blobs: Vec<Option<String>> = Vec::new();
-            // Written already (nothing differs on the card), or gone from the server.
-            let mut settled = BTreeSet::new();
-            let mut gone = BTreeSet::new();
-            // Its picture couldn't be uploaded: the next pass tries it again.
-            let mut left = BTreeSet::new();
-            for (index, write) in batch.iter().enumerate() {
-                let blob = match &write.picture {
-                    Some(bytes) => {
-                        let uploaded = client.upload_to(&account, bytes, PHOTO_TYPE);
-                        let what = format_args!("contact {}'s card not written", write.contact);
-                        let blob = or_passed_over(uploaded, what)?;
-                        if blob.is_none() {
-                            left.insert(index);
-                            blobs.push(None);
-                            continue;
-                        }
-                        blob
-                    }
-                    None => write.blob.clone().filter(|_| write.fields.photo.is_some()),
-                };
-                match &write.card {
-                    Some(id) if !write.ours => match current.get(id) {
-                        Some(card) => {
-                            let patch = in_step(write, card, blob.as_deref());
-                            if patch.is_empty() {
-                                settled.insert(index);
-                            } else {
-                                update.insert(id.clone(), Value::Object(patch));
-                            }
-                        }
-                        None => {
-                            gone.insert(index);
-                        }
-                    },
-                    Some(id) => {
-                        let owned = owned(&write.fields, blob.as_deref());
-                        update.insert(id.clone(), Value::Object(owned));
-                    }
-                    None => {
-                        let mut card = owned(&write.fields, blob.as_deref());
-                        card.insert("@type".into(), json!("Card"));
-                        card.insert("version".into(), json!("1.0"));
-                        card.insert("kind".into(), json!("individual"));
-                        card.insert("uid".into(), json!(write.uid));
-                        card.insert("addressBookIds".into(), json!({&book: true}));
-                        create.insert(format!("c{index}"), made(card));
-                    }
-                }
-                blobs.push(blob);
-            }
-            if let Some(group) = &group_write {
-                match &group.card {
-                    Some(id) => {
-                        update.insert(id.clone(), json!({"members": members(&group.members)}));
-                    }
-                    None => {
-                        create.insert(
-                            "g".into(),
-                            json!({"@type": "Card", "version": "1.0", "kind": "group",
-                                   "uid": NEWS_GROUP, "addressBookIds": {&book: true},
-                                   "name": {"@type": "Name", "full": NEWS_GROUP_NAME},
-                                   "members": members(&group.members)}),
-                        );
-                    }
-                }
-            }
+            self.send_cards(client, &account, &batch)?;
+        }
+    }
+
+    /// The cards `write` as they go in one `ContactCard/set`, their photos uploaded.
+    fn batch_of<'a>(
+        &mut self,
+        client: &Client,
+        account: &str,
+        book: &str,
+        write: &'a [CardWrite],
+    ) -> Result<Batch<'a>> {
+        // Those made elsewhere, as they are now: written around what's on them.
+        let elsewhere: Vec<&String> = (write.iter())
+            .filter(|write| !write.ours)
+            .filter_map(|write| write.card.as_ref())
+            .collect();
+        let mut current: HashMap<String, Value> = HashMap::new();
+        if !elsewhere.is_empty() {
             let responses = client.request(vec![call(
+                "ContactCard/get",
+                json!({"accountId": account, "ids": elsewhere,
+                       "properties": ["id", "uid", "kind", "name", "organizations", "emails",
+                                      "preferredLanguages", "media"]}),
+                "g",
+            )])?;
+            let got: jmap::Got<Value> = responses.get("g")?;
+            for card in got.list {
+                if let Some(id) = card["id"].as_str() {
+                    current.insert(id.to_string(), card.clone());
+                }
+            }
+        }
+        let mut batch = Batch::default();
+        for (index, write) in write.iter().enumerate() {
+            let blob = match &write.picture {
+                Some(bytes) => {
+                    let uploaded = client.upload_to(account, bytes, PHOTO_TYPE);
+                    let what = format_args!("contact {}'s card not written", write.contact);
+                    let Some(blob) = or_passed_over(uploaded, what)? else {
+                        (self.refused).add(&write.uid, &what_goes(write), Utc::now());
+                        continue;
+                    };
+                    Some(blob)
+                }
+                None => write.blob.clone().filter(|_| write.fields.photo.is_some()),
+            };
+            let goes = match &write.card {
+                Some(id) if !write.ours => {
+                    let Some(card) = current.get(id) else {
+                        let contact = write.contact;
+                        log::info!("cards: contact {contact}'s card is gone; read next");
+                        continue;
+                    };
+                    let patch = in_step(write, card, blob.as_deref());
+                    if patch.is_empty() {
+                        Goes::Written(id.clone())
+                    } else {
+                        (batch.update).insert(id.clone(), Value::Object(patch));
+                        Goes::Updated(id.clone())
+                    }
+                }
+                Some(id) => {
+                    let owned = owned(&write.fields, blob.as_deref());
+                    (batch.update).insert(id.clone(), Value::Object(owned));
+                    Goes::Updated(id.clone())
+                }
+                None => {
+                    let mut card = owned(&write.fields, blob.as_deref());
+                    card.insert("@type".into(), json!("Card"));
+                    card.insert("version".into(), json!("1.0"));
+                    card.insert("kind".into(), json!("individual"));
+                    card.insert("uid".into(), json!(write.uid));
+                    card.insert("addressBookIds".into(), json!({book: true}));
+                    let key = format!("c{index}");
+                    batch.create.insert(key.clone(), made(card));
+                    Goes::Made(key)
+                }
+            };
+            batch.cards.push((write, goes, blob));
+        }
+        Ok(batch)
+    }
+
+    /// Sends `batch`, and keeps what came of each card in it.
+    fn send_cards(&mut self, client: &Client, account: &str, batch: &Batch) -> Result<()> {
+        let Batch {
+            create,
+            update,
+            destroy,
+            ..
+        } = batch;
+        let mut set = jmap::Set::default();
+        if !(create.is_empty() && update.is_empty() && destroy.is_empty()) {
+            let answer = client.request(vec![call(
                 "ContactCard/set",
                 json!({"accountId": account, "create": create, "update": update,
                        "destroy": destroy}),
                 "0",
-            )])?;
-            let set: jmap::Set = responses.get("0")?;
-            let store = self.store();
-            store.in_transaction(|store| {
-                for (index, write) in batch.iter().enumerate() {
-                    let blob = blobs[index].as_deref();
-                    if left.contains(&index) {
-                        continue;
-                    }
-                    if gone.contains(&index) {
-                        log::info!(
-                            "cards: contact {}'s card is gone from the server; read next",
-                            write.contact
-                        );
-                        continue;
-                    }
-                    let done = match &write.card {
-                        Some(id) if settled.contains(&index) => Some(id.clone()),
-                        Some(id) => set.updated.contains_key(id).then(|| id.clone()),
-                        None => set.created_id(&format!("c{index}")).map(str::to_string),
-                    };
-                    match done {
-                        Some(id) => {
-                            store.card_written(write, &id, blob)?;
-                            log::info!("cards: wrote contact {}'s card {id}", write.contact);
-                        }
-                        None => {
-                            let error = (write.card.as_ref())
-                                .and_then(|id| set.not_updated.get(id))
-                                .or_else(|| set.not_created.get(&format!("c{index}")));
-                            let error = jmap::why_not(error);
-                            log::warn!(
-                                "cards: the server refused contact {}'s card: {error}",
-                                write.contact
-                            );
-                        }
-                    }
-                }
-                if let Some(group) = &group_write {
-                    let id = match &group.card {
-                        Some(id) => set.updated.contains_key(id).then(|| id.clone()),
-                        None => set.created_id("g").map(str::to_string),
-                    };
-                    match id {
-                        Some(id) => {
-                            store.group_written(&id, &group.members)?;
-                            log::info!("cards: the News group has {} members", group.members.len());
-                        }
-                        None => log::warn!("cards: the server refused the News group"),
-                    }
-                }
-                for id in &destroy {
-                    if set.gone(id) {
-                        store.card_destroyed(id)?;
-                        log::info!("cards: deleted card {id}, its contact no longer approved");
-                    } else {
-                        log::warn!("cards: the server didn't delete card {id}");
-                    }
-                }
-                Ok(())
-            })?;
+            )]);
+            let answer = answer.and_then(|responses| responses.get("0"));
+            // Refused all at once, each of them is.
+            set = or_passed_over(answer, format_args!("cards not written"))?.unwrap_or_default();
         }
+        for (write, goes, blob) in &batch.cards {
+            match goes.went(&set) {
+                Ok(id) => {
+                    self.refused.remove(&write.uid);
+                    self.store().card_written(write, id, blob.as_deref())?;
+                    log::info!("cards: wrote contact {}'s card {id}", write.contact);
+                }
+                Err(error) => self.card_refused(&write.uid, &what_goes(write), error),
+            }
+        }
+        if let Some((group, goes)) = &batch.group {
+            match goes.went(&set) {
+                Ok(id) => {
+                    self.refused.remove(NEWS_GROUP);
+                    self.store().group_written(id, &group.members)?;
+                    log::info!("cards: the News group has {} members", group.members.len());
+                }
+                Err(error) => self.card_refused(NEWS_GROUP, &group_goes(group), error),
+            }
+        }
+        for id in destroy {
+            if set.gone(id) {
+                self.refused.remove(id);
+                self.store().card_destroyed(id)?;
+                log::info!("cards: deleted card {id}, its contact no longer approved");
+            } else {
+                self.refused.add(id, DESTROYED, Utc::now());
+                log::warn!("cards: the server didn't delete card {id}");
+            }
+        }
+        Ok(())
+    }
+
+    /// The server refused card `uid`, saying `what`: it's tried again later.
+    fn card_refused(&mut self, uid: &str, what: &str, error: Option<&jmap::SetError>) {
+        let why = jmap::why_not(error);
+        log::warn!("cards: the server refused card {uid}: {why}");
+        self.refused.add(uid, what, Utc::now());
     }
 }
 

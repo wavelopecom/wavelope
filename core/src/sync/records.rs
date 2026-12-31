@@ -26,8 +26,9 @@ use crate::store::records::{
 
 pub(super) use crate::store::records::MAILBOX;
 
-/// What the records that couldn't be read are in `Engine::refused`.
+/// What the records that couldn't be read are in `Engine::refused`, and one to destroy.
 const UNREAD: &str = "unread records";
+const DESTROYED: &str = "destroyed";
 
 /// Set in `sync_state` once all of the account's records have been read (`read_records`): the
 /// format they were read in (`FORMAT`), as those in a later one are passed over.
@@ -85,6 +86,11 @@ fn upload_record(client: &Client, write: &ToWrite) -> Result<(String, Option<Str
         (Some(bytes), _) => Some(client.upload(bytes, PICTURE_TYPE)?),
     };
     Ok((file, picture))
+}
+
+/// What record `write` is in `Engine::refused`: what it says.
+fn what_goes(write: &ToWrite) -> String {
+    write.file.fields.to_string()
 }
 
 /// The message record `write` is on the server, in `mailbox`, from and to `me`: its JSON is the
@@ -424,16 +430,18 @@ impl Engine {
 
     /// Writes the records changed here (`Store::records_to_write`), a batch at a time, each the
     /// next revision, and then destroys what's stale: the ones they replaced, once the server has
-    /// the next, and the tombstones kept long enough. One the server refuses is tried again with
-    /// the next.
+    /// the next, and the tombstones kept long enough. One the server refuses is tried again later
+    /// (`Engine::refused`).
     pub(super) fn write_records(&mut self, client: &Client) -> Result<()> {
         if client.read_only() {
             return Ok(());
         }
+        let now = Utc::now();
         let database = self.store().database_id()?;
         let (expired, writes): (Vec<ToWrite>, Vec<ToWrite>) = (self.store())
-            .records_to_write(&database, Utc::now())?
+            .records_to_write(&database, now)?
             .into_iter()
+            .filter(|write| !(self.refused).waits(&write.row.uid, &what_goes(write), now))
             .partition(|write| write.expired);
         for batch in writes.chunks(WRITES.min(client.max_set())) {
             self.go_on()?;
@@ -444,24 +452,30 @@ impl Engine {
             log::info!("sync: tombstone {uid} kept long enough");
             self.store().record_expired(uid)?;
         }
-        let stale = self.store().stale_records()?;
+        let mut stale = self.store().stale_records()?;
+        stale.retain(|id| !self.refused.waits(id, DESTROYED, now));
         for ids in stale.chunks(client.max_set()) {
             self.go_on()?;
-            let responses = client.request(vec![call(
-                "Email/set",
-                json!({"accountId": client.account, "destroy": ids}),
-                "0",
-            )])?;
-            let set: jmap::Set = responses.get("0")?;
-            self.store().in_transaction(|store| {
-                // One it didn't destroy is tried again with the next records written.
-                for id in ids.iter().filter(|id| set.gone(id)) {
-                    store.stale_destroyed(id)?;
+            let set = self.set_records(client, json!({"destroy": ids}))?;
+            for id in ids {
+                if set.gone(id) {
+                    self.refused.remove(id);
+                    self.store().stale_destroyed(id)?;
+                } else {
+                    self.refused.add(id, DESTROYED, now);
                 }
-                Ok(())
-            })?;
+            }
         }
         Ok(())
+    }
+
+    /// The server's answer to an `Email/set` of records with these `arguments`. Refused all at
+    /// once, which is said in the log, it did none of it.
+    fn set_records(&self, client: &Client, mut arguments: Value) -> Result<jmap::Set> {
+        arguments["accountId"] = json!(client.account);
+        let answer = client.request(vec![call("Email/set", arguments, "0")]);
+        let answer = answer.and_then(|responses| responses.get("0"));
+        Ok(or_passed_over(answer, format_args!("records not written"))?.unwrap_or_default())
     }
 
     /// Writes the records of `batch`, in one `Email/set`.
@@ -470,42 +484,38 @@ impl Engine {
         let me = self.store().identity()?;
         let me = json!([{"name": me.name.trim(), "email": me.email.trim()}]);
         let mut create = Map::new();
-        // Each that's in it, with its picture's blob. One that couldn't be uploaded isn't: the
-        // next pass tries it again.
+        // Each that's in it, with its picture's blob: all but those that couldn't be uploaded.
         let mut sent = Vec::new();
         for write in batch {
             let uploaded = upload_record(client, write);
             let what = format_args!("record {} not uploaded", write.row.uid);
-            if let Some((file, picture)) = or_passed_over(uploaded, what)? {
-                let message = record_message(write, &mailbox, &me, &file, picture.as_deref())?;
-                let key = format!("r{}", sent.len());
-                create.insert(key.clone(), message);
-                sent.push((key, write, picture));
-            }
+            let Some((file, picture)) = or_passed_over(uploaded, what)? else {
+                (self.refused).add(&write.row.uid, &what_goes(write), Utc::now());
+                continue;
+            };
+            let message = record_message(write, &mailbox, &me, &file, picture.as_deref())?;
+            let key = format!("r{}", sent.len());
+            create.insert(key.clone(), message);
+            sent.push((key, write, picture));
         }
         if sent.is_empty() {
             return Ok(());
         }
-        let responses = client.request(vec![call(
-            "Email/set",
-            json!({"accountId": client.account, "create": create}),
-            "0",
-        )])?;
-        let set: jmap::Set = responses.get("0")?;
-        self.store().in_transaction(|store| {
-            for (key, write, picture) in &sent {
-                let uid = &write.row.uid;
-                let Some(id) = set.created_id(key) else {
-                    let error = jmap::why_not(set.not_created.get(key));
-                    log::warn!("sync: the server refused record {uid}: {error}");
-                    continue;
-                };
-                store.record_written(write, id, picture.as_deref())?;
-                let (revision, kind) = (write.file.revision, &write.file.kind);
-                log::info!("sync: wrote record {uid} rev {revision} ({kind})");
-            }
-            Ok(())
-        })
+        let set = self.set_records(client, json!({"create": create}))?;
+        for (key, write, picture) in &sent {
+            let uid = &write.row.uid;
+            let Some(id) = set.created_id(key) else {
+                self.refused.add(uid, &what_goes(write), Utc::now());
+                let error = jmap::why_not(set.not_created.get(key));
+                log::warn!("sync: the server refused record {uid}: {error}");
+                continue;
+            };
+            self.refused.remove(uid);
+            (self.store()).record_written(write, id, picture.as_deref())?;
+            let (revision, kind) = (write.file.revision, &write.file.kind);
+            log::info!("sync: wrote record {uid} rev {revision} ({kind})");
+        }
+        Ok(())
     }
 }
 

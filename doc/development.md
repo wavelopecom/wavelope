@@ -71,7 +71,7 @@ Paths are under `core/src/`.
 | `sync.rs`, `sync/push.rs` | the sync: changes followed, status; the server's push stream |
 | `sync/outgoing.rs` | the queue sent: moves, drafts, mail |
 | `sync/backfill.rs` | all of the server's mail brought in |
-| `sync/records.rs`, `sync/cards.rs` | the records and the address book, read and written |
+| `sync/records.rs`, `sync/cards.rs`, `sync/refused.rs` | the records and the address book, read and written; those the server refuses, left alone for a while |
 | `sync/import.rs`, `import.rs` | an mbox imported into the account; read and planned |
 | `recovery.rs` | point-in-time recovery: the hook, the archiving thread, the command line |
 | `recovery/wal.rs`, `recovery/archive.rs`, `recovery/archiver.rs` | SQLite's log read, the archive's files, commits copied into it |

@@ -2454,6 +2454,39 @@ fn a_record_gone_while_the_server_couldnt_say_what_changed_is_written_again() {
     assert!(fake.asked("Email/set").iter().any(writes_her));
 }
 
+/// Database `store`'s contact Nina renamed.
+fn rename_nina(store: &Store, name: &str) {
+    let nina = nina(store);
+    store
+        .save_contact(&crate::store::ContactEdit {
+            id: Some(nina.id),
+            name: name.into(),
+            addresses: nina.addresses,
+            ..Default::default()
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_card_the_server_refuses_is_left_alone_for_a_while() {
+    let card = Some(ninas_card("Nina"));
+    let (_dir, store, mut engine, fake) =
+        changed_elsewhere(ninas(1, json!({})), card, |method, _| match method {
+            "Email/changes" => Some(Ok(json!({"newState": "e1"}))),
+            "ContactCard/set" => Some(Err("serverFail")),
+            _ => None,
+        });
+    rename_nina(&store, "Nina Novak");
+    for _ in 0..3 {
+        engine.send_changes().unwrap();
+    }
+    assert_eq!(fake.asked("ContactCard/set").len(), 1);
+    // Changed since, it may go.
+    rename_nina(&store, "N. Novak");
+    engine.send_changes().unwrap();
+    assert_eq!(fake.asked("ContactCard/set").len(), 2);
+}
+
 #[test]
 fn a_record_refused_keeps_the_one_before_and_its_contacts_card_waits() {
     let refuses = Arc::new(AtomicBool::new(true));
@@ -2476,7 +2509,11 @@ fn a_record_refused_keeps_the_one_before_and_its_contacts_card_waits() {
     assert_eq!(fake.asked("Email/set").len(), 1, "her record, refused");
     assert_eq!(store.stale_records().unwrap(), Vec::<String>::new());
     assert_eq!(fake.asked("ContactCard/set"), Vec::<Value>::new());
+    // Nor is it tried with whatever is done next, but after a while.
+    engine.send_changes().unwrap();
+    assert_eq!(fake.asked("upload").len(), 1);
     refuses.store(false, Ordering::Relaxed);
+    engine.refused = Refused::default();
     engine.pass(&client).unwrap();
     // The one before goes once the server has the next.
     let sets = fake.asked("Email/set");

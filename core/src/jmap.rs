@@ -1055,7 +1055,7 @@ where
 }
 
 /// `Foo/set`'s answer.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Set {
     #[serde(default, deserialize_with = "null_default")]
