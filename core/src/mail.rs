@@ -935,31 +935,15 @@ fn sort_through(store: &Store, email: &Email) -> Result<Option<Done>> {
     if let Some(sender) = store.blocked_sender_in(email.thread_id)? {
         return let_in(store, email, &sender);
     }
-    if email.held_out_of.is_some()
-        && let Some((back, moved)) = store.put_back(email.thread_id)?
-    {
-        log_moves(&moved);
-        log_put_back(&back);
-        let mut revert = Vec::new();
-        undo_refiled(Refiled::PutBack(back.clone()), &mut revert);
-        return Ok(Some(Done {
-            email_id: email.id,
-            thread_id: back.into,
-            label: "Put back in its thread".into(),
-            to: back.to,
-            held_out: false,
-            followed: false,
-            revert,
-        }));
+    if let Some(back) = put_back_in_thread(store, email, "Put back in its thread")? {
+        return Ok(Some(back));
     }
     if email.thread_mailbox == Some(Mailbox::Trash) {
         let thread = store.thread(email.id)?;
         if thread.iter().all(|other| other.is_outgoing()) {
             let back = ThreadState {
                 mailbox: email.trashed_from,
-                trash: None,
-                blocked_from: None,
-                spam_from: None,
+                ..ThreadState::default()
             };
             // Where its envelope flies: the drawer it was in, or its list (Sent, Drafts).
             let to = back.mailbox.unwrap_or(email.role.mailbox_in(None));
@@ -973,19 +957,52 @@ fn sort_through(store: &Store, email: &Email) -> Result<Option<Done>> {
     file_thread(store, email, Mailbox::Inbox, "Moved to Sort through")
 }
 
+/// `email`, held out of a thread, back in it with what's held out with it (`Store::put_back`).
+/// `None` if it isn't held out of one, or can't be put back.
+fn put_back_in_thread(
+    store: &Store,
+    email: &Email,
+    label: impl Into<Cow<'static, str>>,
+) -> Result<Option<Done>> {
+    if email.held_out_of.is_none() {
+        return Ok(None);
+    }
+    let Some((back, moved)) = store.put_back(email.thread_id)? else {
+        return Ok(None);
+    };
+    log_moves(&moved);
+    log_put_back(&back);
+    let (thread_id, to) = (back.into, back.to);
+    let mut revert = Vec::new();
+    undo_refiled(Refiled::PutBack(back), &mut revert);
+    Ok(Some(Done {
+        email_id: email.id,
+        thread_id,
+        label: label.into(),
+        to,
+        held_out: false,
+        followed: false,
+        revert,
+    }))
+}
+
 /// `s` on a blocked sender's mail: they're let in again, a new sender (not approved, as before
 /// they were blocked), all of their mail going back where it goes (`Store::set_sender_blocked`),
-/// and the thread to the inbox. Held out of someone else's thread, it's back in it, wherever
-/// that is.
+/// and the thread to the inbox: the one it was held out of, back in it, or its own, if it can't
+/// be put back.
 fn let_in(store: &Store, email: &Email, sender: &Sender) -> Result<Option<Done>> {
     let address = &sender.address;
     let mut revert = vec![sender_revert(sender)];
     unblock(store, sender, &mut revert)?;
     log::info!("unblocked sender {address}");
-    let email = store.email(email.id)?.context("the message is gone")?;
-    if email.held_out_of.is_none()
-        && let Some(filed) = file_thread(store, &email, Mailbox::Inbox, "")?
-    {
+    let now = || store.email(email.id)?.context("the message is gone");
+    let mut email = now()?;
+    // Held out still: it's in the Trash, or that thread is (or someone else blocked is in it).
+    if let Some(back) = put_back_in_thread(store, &email, "")? {
+        revert.extend(back.revert);
+        email = now()?;
+    }
+    if let Some(filed) = file_thread(store, &email, Mailbox::Inbox, "")? {
         revert.extend(filed.revert);
     }
     let to = store
@@ -1178,36 +1195,23 @@ fn stop_blocking(store: &Store, email: &Email, sender: &Sender) -> Result<Done> 
 /// (`mark_spammer`) but otherwise as they were: a new sender is still new, and approving them is
 /// `q` again, out of Spam.
 fn not_spam(store: &Store, email: &Email) -> Result<Option<Done>> {
-    let label: Cow<'static, str> = "Not spam".into();
-    let done = if email.held_out_of.is_some()
-        && let Some((back, moved)) = store.put_back(email.thread_id)?
-    {
-        log_moves(&moved);
-        log_put_back(&back);
-        let mut revert = Vec::new();
-        undo_refiled(Refiled::PutBack(back.clone()), &mut revert);
-        Done {
-            email_id: email.id,
-            thread_id: back.into,
-            label,
-            to: back.to,
-            held_out: false,
-            followed: false,
-            revert,
+    let label = "Not spam";
+    let done = match put_back_in_thread(store, email, label)? {
+        Some(back) => back,
+        None => {
+            let state = store
+                .thread_state(email.thread_id)?
+                .context("the thread is gone")?;
+            let to = match state.spam_from {
+                Some(from) => from,
+                None => {
+                    let news = their_sender(store, email)?.is_some_and(|sender| sender.news);
+                    if news { Mailbox::News } else { Mailbox::Inbox }
+                }
+            };
+            move_thread(store, email, ThreadState::at(to), Some(to), label)?
+                .context("the thread didn't move")?
         }
-    } else {
-        let state = store
-            .thread_state(email.thread_id)?
-            .context("the thread is gone")?;
-        let to = match state.spam_from {
-            Some(from) => from,
-            None => {
-                let news = their_sender(store, email)?.is_some_and(|sender| sender.news);
-                if news { Mailbox::News } else { Mailbox::Inbox }
-            }
-        };
-        move_thread(store, email, ThreadState::at(to), Some(to), label)?
-            .context("the thread didn't move")?
     };
     let done = Done {
         followed: true,
@@ -3057,6 +3061,69 @@ mod tests {
         );
     }
 
+    /// A thread with a message from each of `from`, a minute apart, archived: theirs, in order.
+    fn conversation(store: &Store, from: &[(&str, &str)]) -> Vec<EmailId> {
+        let first = come_in(store, from[0], "Hello", 0);
+        let thread = store.thread_of(first).unwrap().unwrap();
+        let rest = (1..).zip(&from[1..]);
+        let rest = rest.map(|(minutes, &from)| answer(store, thread, from, minutes));
+        let all: Vec<EmailId> = [first].into_iter().chain(rest).collect();
+        apply(store, MailAction::Archive, first).unwrap().unwrap();
+        all
+    }
+
+    /// Blocks `id`'s sender from Contacts, their mail with them.
+    fn block_sender_of(store: &Store, id: EmailId) {
+        let contact = store.sender_of(id).unwrap().unwrap().contact_id;
+        move_contact(store, contact, ContactStatus::Blocked)
+            .unwrap()
+            .unwrap();
+    }
+
+    const JANA: (&str, &str) = ("Jana", "jana@example.com");
+    const IVAN: (&str, &str) = ("Ivan", "ivan@example.com");
+
+    #[test]
+    fn s_on_a_blocked_sender_s_mail_takes_it_to_sort_through_wherever_its_thread_is() {
+        // Held out of its thread in Blocked, then in the Trash; its thread in the archive, or in
+        // Get back to, in the Trash, or with someone else blocked.
+        for deleted in [false, true] {
+            for case in ["archive", "get back to", "trash", "blocked"] {
+                let what = format!("{case}, deleted: {deleted}");
+                let store = store();
+                let mut actions = Actions::default();
+                let all = conversation(&store, &[JANA, IVAN]);
+                let (theirs, his) = (all[0], all[1]);
+                let thread = store.thread_of(theirs).unwrap().unwrap();
+                block_sender_of(&store, his);
+                assert_ne!(store.thread_of(his).unwrap(), Some(thread));
+                if deleted {
+                    apply(&store, MailAction::Delete, his).unwrap().unwrap();
+                }
+                match case {
+                    "get back to" => {
+                        apply(&store, MailAction::GetBackTo, theirs).unwrap();
+                    }
+                    "trash" => {
+                        apply(&store, MailAction::Delete, theirs).unwrap();
+                    }
+                    "blocked" => block_sender_of(&store, theirs),
+                    _ => {}
+                }
+                let start = store.filed();
+                let done = actions.perform(&store, MailAction::SortThrough, his);
+                let done = done.unwrap().unwrap();
+                let back = matches!(case, "archive" | "get back to");
+                assert_eq!(done.to, Some(Mailbox::Inbox), "{what}");
+                assert_eq!(store.thread_of(his).unwrap(), Some(done.thread_id));
+                assert_eq!(done.thread_id == thread, back, "{what}");
+                assert_eq!(thread_state(&store, his), ThreadState::at(Mailbox::Inbox));
+                assert!(!store.sender_of(his).unwrap().unwrap().blocked);
+                back_and_forth(&mut actions, &store, &what, &start);
+            }
+        }
+    }
+
     #[test]
     fn a_thread_says_its_senders_new_blocked_or_that_its_spam() {
         let store = store();
@@ -3225,7 +3292,7 @@ mod tests {
             MailAction::Delete,
         ] {
             for (from, place) in [
-                (("Jana", "jana@example.com"), Mailbox::Inbox),
+                (JANA, Mailbox::Inbox),
                 (newsletter, Mailbox::News),
                 (("Kevin", "kevin@growthloop-mail.com"), Mailbox::Blocked),
             ] {
@@ -3254,7 +3321,6 @@ mod tests {
 
     #[test]
     fn mail_held_out_goes_back_where_its_thread_was_though_only_mine_is_left_in_it() {
-        let (jana, ivan) = (("Jana", "jana@example.com"), ("Ivan", "ivan@example.com"));
         for action in [MailAction::Spam, MailAction::Block] {
             let store = store();
             let mut actions = Actions::default();
@@ -3262,7 +3328,7 @@ mod tests {
             let theirs = store
                 .insert_incoming(&Incoming {
                     jmap_id: Some(on_server.clone()),
-                    ..incoming(jana, "Hello", 0)
+                    ..incoming(JANA, "Hello", 0)
                 })
                 .unwrap();
             let thread = store.thread_of(theirs).unwrap().unwrap();
@@ -3273,7 +3339,7 @@ mod tests {
                     ..incoming(("Me", "me@example.com"), "Re: Hello", 1)
                 })
                 .unwrap();
-            let his = answer(&store, thread, ivan, 2);
+            let his = answer(&store, thread, IVAN, 2);
             apply(&store, MailAction::Archive, his).unwrap().unwrap();
             actions.perform(&store, action, his).unwrap().unwrap();
             assert_ne!(store.thread_of(his).unwrap(), Some(thread));
@@ -3301,15 +3367,13 @@ mod tests {
 
     #[test]
     fn mail_held_out_isnt_put_back_in_a_thread_thats_in_the_trash_or_blocked_since() {
-        let (jana, ivan) = (("Jana", "jana@example.com"), ("Ivan", "ivan@example.com"));
         for action in [MailAction::Spam, MailAction::Block] {
             for since in [Mailbox::Trash, Mailbox::Blocked] {
                 let store = store();
                 let mut actions = Actions::default();
-                let theirs = come_in(&store, jana, "Hello", 0);
+                let all = conversation(&store, &[JANA, IVAN]);
+                let (theirs, his) = (all[0], all[1]);
                 let thread = store.thread_of(theirs).unwrap().unwrap();
-                let his = answer(&store, thread, ivan, 1);
-                apply(&store, MailAction::Archive, his).unwrap().unwrap();
                 actions.perform(&store, action, his).unwrap().unwrap();
                 // Another Mac's doing: nothing to undo here.
                 let other = match since {
@@ -3329,8 +3393,7 @@ mod tests {
         // In the Trash already as it was held out of it, it goes back there.
         let store = store();
         let mut actions = Actions::default();
-        let theirs = come_in(&store, jana, "Hello", 0);
-        let his = answer(&store, store.thread_of(theirs).unwrap().unwrap(), ivan, 1);
+        let his = conversation(&store, &[JANA, IVAN])[1];
         apply(&store, MailAction::Delete, his).unwrap().unwrap();
         let start = store.filed();
         actions
