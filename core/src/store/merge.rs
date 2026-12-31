@@ -207,6 +207,16 @@ impl Store {
         let (into, others) = (order[0], &order[1..]);
         self.in_transaction(|store| {
             let kept = store.contact(into)?.context("the contact is gone")?;
+            let is_spammer = |id| -> Result<bool> {
+                let status = store.contact(id)?.map(|contact| contact.status());
+                Ok(status == Some(ContactStatus::Spammer))
+            };
+            let mut spammers = Vec::new();
+            for &id in &order {
+                if is_spammer(id)? {
+                    spammers.push(id);
+                }
+            }
             let mut language = None;
             // What's picked goes on the one kept first, while the others are still here.
             for &(field, from) in picks {
@@ -244,6 +254,12 @@ impl Store {
                             params![into, from.id],
                         )?;
                     }
+                }
+            }
+            // Merged into someone who isn't one, a spammer is one no more.
+            if !is_spammer(into)? {
+                for id in spammers {
+                    store.file_out_of_spam(id)?;
                 }
             }
             // Merged, they're kept on the server (`records.rs`), and each of the others' records

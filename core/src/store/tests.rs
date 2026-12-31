@@ -448,8 +448,8 @@ fn spams_dot_is_on_for_unread_mail_that_came_there_since_it_was_seen_not_for_wha
         (true, Some(next))
     );
     store.see(Mailbox::Junk, next).unwrap();
-    // One more in the thread that was moved there: new, and the thread's no longer to go back
-    // where it was moved from. Older mail of it, brought in from the server, isn't.
+    // One more in the thread that was moved there: new. Older mail of it, brought in from the
+    // server, isn't.
     let more = |minutes| {
         store
             .insert_incoming(&Incoming {
@@ -462,7 +462,7 @@ fn spams_dot_is_on_for_unread_mail_that_came_there_since_it_was_seen_not_for_wha
     more(-1);
     assert_eq!((on(), state()), (false, to_spam));
     let newer = more(1);
-    assert_eq!(state(), ThreadState::at(Mailbox::Junk));
+    assert_eq!(state(), to_spam);
     assert_eq!(
         (on(), store.to_see(Mailbox::Junk).unwrap()),
         (true, Some(newer))
@@ -737,14 +737,14 @@ fn a_spammers_mail_in_sort_through_and_their_later_mail_go_to_spam() {
     assert_eq!(place(&store, iron), Mailbox::Inbox);
     assert!(store.file_spammer(contact).unwrap().is_empty());
 
-    // Their later mail comes in to Spam, as spam does (Not spam takes it to Sort through), and
-    // the server's told. What the server filed elsewhere stays there.
+    // Their later mail comes in to Spam, to go to Sort through once they're no spammer, and the
+    // server's told. What the server filed elsewhere stays there.
     let again = store
         .insert_incoming(&incoming(prince, "Royal again", "", 10))
         .unwrap();
     assert_eq!(
         store.thread_state(thread_of(&store, again)).unwrap(),
-        Some(ThreadState::at(Mailbox::Junk))
+        Some(from_sort_through)
     );
     assert_eq!(store.pending_changes(again).unwrap(), ["mailbox=junk"]);
     let archived = store

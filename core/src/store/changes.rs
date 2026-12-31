@@ -173,7 +173,7 @@ impl Store {
                 .filter(|_| state.mailbox == Some(Mailbox::Junk));
             store.connection.execute(
                 "UPDATE threads SET trashed_from = ?3, trashed_at = ?4,
-                     mailbox = ?2, blocked_from = ?5, spam_from = ?6
+                     mailbox = ?2, blocked_from = ?5, spam_from = ?6, spam_came = 0
                  WHERE id = ?1",
                 params![
                     id,
@@ -236,8 +236,18 @@ impl Store {
         Ok(())
     }
 
+    /// The id of the last message there's been, gone since or not: any that comes in gets a later
+    /// one, whatever its date.
+    pub fn last_email_id(&self) -> Result<EmailId> {
+        let last: Option<i64> = (self.connection)
+            .prepare_cached("SELECT seq FROM sqlite_sequence WHERE name = 'emails'")?
+            .query_row([], |row| row.get(0))
+            .optional()?;
+        Ok(EmailId(last.unwrap_or_default()))
+    }
+
     /// The newest message that came in to `thread`; none in one of only mine.
-    pub(super) fn newest_received(&self, thread: ThreadId) -> Result<Option<EmailId>> {
+    pub fn newest_received(&self, thread: ThreadId) -> Result<Option<EmailId>> {
         Ok(self
             .connection
             .prepare_cached(
@@ -250,7 +260,7 @@ impl Store {
 
     /// Where the mail that came in to `thread` goes as new mail does, by its latest sender
     /// (`place_from`). `None` with none come in: in no drawer.
-    pub(super) fn new_mails_place(&self, thread: ThreadId) -> Result<Option<Mailbox>> {
+    pub fn new_mails_place(&self, thread: ThreadId) -> Result<Option<Mailbox>> {
         let Some(newest) = self.newest_received(thread)? else {
             return Ok(None);
         };

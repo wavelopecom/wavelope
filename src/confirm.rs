@@ -996,6 +996,31 @@ impl Words {
         }
     }
 
+    /// Undone (or redone), `count` threads stay where they are, as mail came in to them since
+    /// (`mail::Done::left`).
+    pub fn left_where_it_is(count: usize) -> Self {
+        let (title, detail) = match count {
+            1 => (
+                "This thread stays where it is".to_string(),
+                "Mail has come in to it since you moved it. Putting it back would take that \
+                 along with it.",
+            ),
+            count => (
+                format!("{count} threads stay where they are"),
+                "Mail has come in to them since you moved them. Putting them back would take \
+                 that along with them.",
+            ),
+        };
+        Words {
+            title,
+            detail: detail.into(),
+            yes: "OK",
+            loses: false,
+            tell: true,
+            choices: Vec::new(),
+        }
+    }
+
     /// Whether to delete a thread in the Trash for good ("Permanently delete this thread"),
     /// `count` messages.
     pub fn delete_thread(count: usize) -> Self {

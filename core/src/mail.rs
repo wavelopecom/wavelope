@@ -253,7 +253,12 @@ pub struct Done {
     /// The page stays with it, where it went (`to`), rather than going on to the next: taken out
     /// of Spam (`not_spam`), it's mail to read.
     pub followed: bool,
+    /// Undone, or redone: its thread stays where it is, as mail came in to it since (`left`).
+    pub left: bool,
     revert: Vec<Revert>,
+    /// The last message there was as it was done (`Store::last_email_id`): one after it came in
+    /// since.
+    through: EmailId,
 }
 
 impl Done {
@@ -272,7 +277,10 @@ impl Done {
             to,
             held_out: false,
             followed: false,
+            left: false,
             revert,
+            // `change` notes it.
+            through: email.id,
         }
     }
 
@@ -289,6 +297,8 @@ pub struct ContactMove {
     pub contact: ContactId,
     pub to: ContactStatus,
     revert: Vec<Revert>,
+    /// As `Done::through` is.
+    through: EmailId,
 }
 
 /// What one key did, for ⌘Z to undo all of it: to messages (one, or every row marked), or to
@@ -316,15 +326,19 @@ impl Undo {
         store.in_transaction(|store| {
             Ok(match self {
                 Undo::Mail(group) => Undo::Mail(each(group, back, |done| revert(store, done))?),
-                Undo::Contacts(moves) => Undo::Contacts(each(moves, back, |moved| {
-                    let revert = revert_all(store, &moved.revert)?;
-                    Ok(ContactMove {
-                        revert,
-                        ..moved.clone()
-                    })
-                })?),
+                Undo::Contacts(moves) => {
+                    Undo::Contacts(each(moves, back, |moved| move_back(store, moved))?)
+                }
             })
         })
+    }
+
+    /// Whether there's anything to put back again: not if all of it stayed as it was.
+    fn changed(&self) -> bool {
+        match self {
+            Undo::Mail(group) => group.iter().any(|done| !done.revert.is_empty()),
+            Undo::Contacts(moves) => moves.iter().any(|moved| !moved.revert.is_empty()),
+        }
     }
 
     /// Says what was undone, or redone (`word`): each message, or contact.
@@ -332,6 +346,14 @@ impl Undo {
         match self {
             Undo::Mail(group) => {
                 for done in group {
+                    if done.left {
+                        log::info!(
+                            "left email {} in thread {} where it is: mail came in since",
+                            done.email_id,
+                            done.thread_id
+                        );
+                        continue;
+                    }
                     log::info!(
                         "{word} {} of email {} in thread {}",
                         done.label,
@@ -485,7 +507,9 @@ impl Actions {
         let undone = last.turn(store, true)?;
         self.undo_stack.pop();
         undone.log("undid");
-        self.redo_stack.push(undone.clone());
+        if undone.changed() {
+            self.redo_stack.push(undone.clone());
+        }
         Ok(Some(undone))
     }
 
@@ -498,7 +522,9 @@ impl Actions {
         let redone = last.turn(store, false)?;
         self.redo_stack.pop();
         redone.log("redid");
-        self.undo_stack.push(redone.clone());
+        if redone.changed() {
+            self.undo_stack.push(redone.clone());
+        }
         Ok(Some(redone))
     }
 
@@ -646,6 +672,10 @@ pub fn set_contact_news(store: &Store, id: ContactId, news: bool) -> Result<bool
         let contact = store.contact(id)?;
         if !contact.is_some_and(|it| it.news != news && !it.blocked && it.sortable()) {
             return Ok(false);
+        }
+        if news {
+            // Approved with it, a spammer is one no more.
+            store.file_out_of_spam_if_spammer(id)?;
         }
         store.set_sender_news(id, news)?;
         if news {
@@ -963,6 +993,7 @@ fn change(store: &Store, action: MailAction, email_id: EmailId) -> Result<Option
         Some(done) => {
             let mut done = mark_spammer(store, &email, done)?;
             note_flags(store, &mut done.revert)?;
+            done.through = store.last_email_id()?;
             Ok(Some(done))
         }
         None => Ok(None),
@@ -972,7 +1003,8 @@ fn change(store: &Store, action: MailAction, email_id: EmailId) -> Result<Option
 /// Its sender a spammer, or not (`Contact::spam`), as `done` moved it: into Spam, a new sender's
 /// (neither approved nor blocked) makes them one, and the rest of their threads in Sort through
 /// go to Spam with it (`Store::file_spammer`); out of it, into any drawer but the Trash and
-/// Blocked (`q`, Not spam, or `s`, `a`, `d`), makes them a new sender again. Blocking or
+/// Blocked (`q`, Not spam, or `s`, `a`, `d`), makes them a new sender again, and the rest of
+/// theirs that went there with it goes back too (`Store::file_out_of_spam`). Blocking or
 /// approving them has made them no spammer already (`Store::set_sender_flags`).
 fn mark_spammer(store: &Store, email: &Email, mut done: Done) -> Result<Done> {
     let into_spam = done.to == Some(Mailbox::Junk) && email.thread_mailbox != Some(Mailbox::Junk);
@@ -993,6 +1025,10 @@ fn mark_spammer(store: &Store, email: &Email, mut done: Done) -> Result<Done> {
         store.set_sender_spam(sender.contact_id, spam)?;
         let word = if spam { "spammer" } else { "not spammer" };
         log::info!("marked sender {address} {word}");
+    }
+    if sender.spam && !spam {
+        let refiled = store.file_out_of_spam(sender.contact_id)?;
+        note_out_of_spam(refiled, address, &mut done.revert);
     }
     // The rest of a spammer's in Sort through goes with it (undone first, before the sender).
     if spam {
@@ -1274,9 +1310,11 @@ fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
         return stop_blocking(store, email, &sender).map(Some);
     }
     let address = &sender.address;
-    let revert = vec![sender_revert(&sender)];
+    let mut revert = vec![sender_revert(&sender)];
+    let refiled = store.file_out_of_spam_if_spammer(sender.contact_id)?;
     store.set_sender_approved(sender.contact_id, true)?;
     log::info!("approved sender {address}");
+    note_out_of_spam(refiled, address, &mut revert);
     Ok(Some(Done::new(
         email,
         format!("Approved {address}"),
@@ -1360,6 +1398,8 @@ fn news(store: &Store, email: &Email) -> Result<Option<Done>> {
     let mut revert = vec![sender_revert(&sender)];
     // Blocked, their threads go to the inbox first, and on to News with the rest.
     unblock(store, &sender, &mut revert)?;
+    let spam = store.file_out_of_spam_if_spammer(sender.contact_id)?;
+    note_out_of_spam(spam, address, &mut revert);
     let refiled = store.set_sender_news(sender.contact_id, true)?;
     if sender.news && refiled.is_empty() {
         return Ok(None);
@@ -1541,7 +1581,8 @@ fn log_moves(moved: &[Moved]) {
 /// Contact `id` to `to`'s drawer, their mail with them: approved (let in first if they're
 /// blocked); a new sender again (no longer approved, their mail where
 /// it is; blocked, let in: `Store::set_sender_blocked`); or blocked, all their mail to Blocked
-/// (as `e` on their mail does). `None` if they're in that drawer already, or gone.
+/// (as `e` on their mail does). A spammer's mail that's in Spam only for that goes back where it
+/// was (`Store::file_out_of_spam`). `None` if they're in that drawer already, or gone.
 pub fn move_contact(
     store: &Store,
     id: ContactId,
@@ -1555,6 +1596,10 @@ pub fn move_contact(
         return Ok(None);
     }
     let mut revert = vec![flags_revert(id, (&contact).into())];
+    if matches!(to, ContactStatus::Known | ContactStatus::New) {
+        let refiled = store.file_out_of_spam_if_spammer(id)?;
+        note_out_of_spam(refiled, contact.shown_name(), &mut revert);
+    }
     match to {
         // No key moves a contact there: their mail marked spam does.
         ContactStatus::Spammer | ContactStatus::Agent => return Ok(None),
@@ -1579,42 +1624,148 @@ pub fn move_contact(
         contact: id,
         to,
         revert,
+        through: store.last_email_id()?,
     }))
 }
 
 /// Puts back what an action changed, all of it or nothing. Returns the action to put back in turn.
 pub fn revert(store: &Store, done: &Done) -> Result<Done> {
+    let (revert, left) = revert_all(store, &done.revert, done.through)?;
     Ok(Done {
-        revert: revert_all(store, &done.revert)?,
+        revert,
+        left: left.contains(&done.thread_id),
+        through: store.last_email_id()?,
         ..done.clone()
     })
 }
 
+/// `revert`, of a contact moved.
+fn move_back(store: &Store, moved: &ContactMove) -> Result<ContactMove> {
+    let (revert, _) = revert_all(store, &moved.revert, moved.through)?;
+    Ok(ContactMove {
+        revert,
+        through: store.last_email_id()?,
+        ..moved.clone()
+    })
+}
+
 /// Puts back what changed (`reverts`, as it was before), all of it or nothing, and files what came
-/// in since as its sender is now (`file_since`). Returns what puts that back in turn: how each was
-/// till now, in the order they went.
-fn revert_all(store: &Store, reverts: &[Revert]) -> Result<Vec<Revert>> {
+/// in since as its sender is now (`file_since`). A thread mail came in to since, after message
+/// `through`, stays where that took it, as it is: put back, it would take the mail along, unread,
+/// to the archive or the Trash. Returns what puts that back in turn, how each was till now, in
+/// the order they went; and the threads that stayed.
+fn revert_all(
+    store: &Store,
+    reverts: &[Revert],
+    through: EmailId,
+) -> Result<(Vec<Revert>, BTreeSet<ThreadId>)> {
     store.in_transaction(|store| {
+        let mut left = come_in_since(store, reverts, through)?;
         let mut back = Vec::new();
         // In reverse, so the messages a sender change moved go back before the sender.
         for revert in reverts.iter().rev() {
-            put_one_back(store, revert, &mut back)?;
+            let stays = match revert {
+                Revert::Thread { id, .. } => left.contains_key(id),
+                Revert::Seen { id, .. } => {
+                    (store.thread_of(*id)?).is_some_and(|thread| left.contains_key(&thread))
+                }
+                _ => false,
+            };
+            if !stays {
+                put_one_back(store, revert, &mut back)?;
+            }
         }
+        file_left(store, left.keys().copied(), &mut back)?;
         file_since(store, &mut back)?;
-        Ok(back)
+        // What its sender's being let in, say, took where it was isn't where the mail left it.
+        let mut stayed = BTreeSet::new();
+        for (thread, to) in std::mem::take(&mut left) {
+            let now = store.thread_state(thread)?.and_then(|state| state.mailbox);
+            if now != to {
+                stayed.insert(thread);
+            }
+        }
+        Ok((back, stayed))
     })
+}
+
+/// The threads `reverts` would move that mail came in to after message `through`, each with where
+/// it would go.
+fn come_in_since(
+    store: &Store,
+    reverts: &[Revert],
+    through: EmailId,
+) -> Result<BTreeMap<ThreadId, Option<Mailbox>>> {
+    let mut left = BTreeMap::new();
+    for revert in reverts {
+        let Revert::Thread { id, state } = revert else {
+            continue;
+        };
+        let Some(now) = store.thread_state(*id)? else {
+            continue;
+        };
+        let to = match state.mailbox {
+            Some(to) => Some(to),
+            None => store.new_mails_place(*id)?,
+        };
+        let since = store
+            .newest_received(*id)?
+            .is_some_and(|newest| newest > through);
+        if since && now.mailbox != to {
+            // Moved twice by the action (out of Blocked, then to News), it would go where the
+            // first took it from.
+            left.entry(*id).or_insert(to);
+        }
+    }
+    Ok(left)
+}
+
+/// The threads `left` where mail coming in took them, once what was done to their sender is
+/// undone: in the latest news, or in Sort through, as its sender is in the news now or not. (Spam
+/// and Blocked are `file_since`'s.)
+fn file_left(
+    store: &Store,
+    left: impl Iterator<Item = ThreadId>,
+    back: &mut Vec<Revert>,
+) -> Result<()> {
+    let sender_changed = |back: &[Revert]| {
+        back.iter()
+            .any(|revert| matches!(revert, Revert::Sender { was, became, .. } if was != became))
+    };
+    if !sender_changed(back) {
+        return Ok(());
+    }
+    let arrives = |place| matches!(place, Some(Mailbox::Inbox | Mailbox::News));
+    for thread in left {
+        let Some(now) = store.thread_state(thread)? else {
+            continue;
+        };
+        let to = store.new_mails_place(thread)?;
+        if arrives(now.mailbox)
+            && arrives(to)
+            && now.mailbox != to
+            && let Some(to) = to
+        {
+            store.set_thread_state(thread, ThreadState::at(to))?;
+            back.push(Revert::from((thread, now)));
+        }
+    }
+    Ok(())
 }
 
 /// Once what's in `back` was put back, mail that came in, or whoever was blocked, since it was
 /// done is on the right side of Blocked: that of anyone blocked again, or no longer, with it, and
-/// that of anyone blocked in a thread put back out of it. What moves is noted in `back` too.
+/// that of anyone blocked in a thread put back out of it. And on the right side of Spam, that of
+/// anyone a spammer again, or no longer. What moves is noted in `back` too.
 fn file_since(store: &Store, back: &mut Vec<Revert>) -> Result<()> {
+    let mut were_spammers = BTreeMap::new();
     let mut were_blocked = BTreeMap::new();
     let mut threads = BTreeSet::new();
     for revert in back.iter() {
         match revert {
             Revert::Sender { contact, was, .. } => {
                 were_blocked.entry(*contact).or_insert(was.blocked);
+                were_spammers.entry(*contact).or_insert(was.spam);
             }
             Revert::Thread { id, .. } => {
                 threads.insert(*id);
@@ -1632,6 +1783,17 @@ fn file_since(store: &Store, back: &mut Vec<Revert>) -> Result<()> {
             && now.blocked != was
         {
             note_refiled(store.file_as(contact, now.blocked)?, back);
+        }
+    }
+    for (contact, was) in were_spammers {
+        let Some(now) = store.contact(contact)?.filter(|now| !now.blocked) else {
+            continue;
+        };
+        let spammer = now.status() == ContactStatus::Spammer;
+        if spammer && !was {
+            back.extend(store.file_spammer(contact)?.into_iter().map(Revert::from));
+        } else if was && !spammer {
+            note_refiled(store.file_out_of_spam(contact)?, back);
         }
     }
     let place = |thread| -> Result<Option<Mailbox>> {
@@ -1821,6 +1983,17 @@ fn note_refiled(refiled: Vec<Refiled>, revert: &mut Vec<Revert>) {
         }
         undo_refiled(refiled, revert);
     }
+}
+
+/// Notes in `revert` what puts back what left Spam as its sender, `who`, is no spammer any more
+/// (`Store::file_out_of_spam`), and logs it.
+fn note_out_of_spam(refiled: Vec<Refiled>, who: &str, revert: &mut Vec<Revert>) {
+    for refiled in &refiled {
+        if let Refiled::Moved(thread, _) = refiled {
+            log::info!("moved thread {thread} of {who}, no spammer now, out of spam");
+        }
+    }
+    note_refiled(refiled, revert);
 }
 
 /// What puts back what a sender change (or a message held out, or put back) moved.
@@ -2723,7 +2896,7 @@ mod tests {
         for to in [ContactStatus::Known, ContactStatus::New] {
             let moved = move_contact(&store, spammer, to).unwrap().unwrap();
             assert_eq!(status(&store, prize), to);
-            revert_all(&store, &moved.revert).unwrap();
+            move_back(&store, &moved).unwrap();
             assert_eq!(status(&store, prize), ContactStatus::Spammer);
         }
         // Nothing moves a contact to Spammers but their mail.
@@ -3195,7 +3368,7 @@ mod tests {
         assert_eq!(approved.to, ContactStatus::Known);
         assert_eq!(status(&store), ContactStatus::Known);
         assert_eq!(place(&store, id), Mailbox::Inbox);
-        revert_all(&store, &approved.revert).unwrap();
+        move_back(&store, &approved).unwrap();
         assert_eq!(status(&store), ContactStatus::New);
         // Blocked: their mail to Blocked.
         let blocked = to(ContactStatus::Blocked).unwrap();
@@ -3205,15 +3378,15 @@ mod tests {
         let let_in = to(ContactStatus::Known).unwrap();
         assert_eq!(status(&store), ContactStatus::Known);
         assert_eq!(place(&store, id), Mailbox::Inbox);
-        revert_all(&store, &let_in.revert).unwrap();
+        move_back(&store, &let_in).unwrap();
         assert_eq!(status(&store), ContactStatus::Blocked);
         assert_eq!(place(&store, id), Mailbox::Blocked);
         // Or a new sender: let in, not approved.
         let new = to(ContactStatus::New).unwrap();
         assert_eq!(status(&store), ContactStatus::New);
         assert_eq!(place(&store, id), Mailbox::Inbox);
-        revert_all(&store, &new.revert).unwrap();
-        revert_all(&store, &blocked.revert).unwrap();
+        move_back(&store, &new).unwrap();
+        move_back(&store, &blocked).unwrap();
         assert_eq!(status(&store), ContactStatus::New);
         assert_eq!(place(&store, id), Mailbox::Inbox);
         // By their keys.
@@ -3234,7 +3407,7 @@ mod tests {
             .unwrap();
         let after = news(&store);
         assert!(!after.approved && after.news && !after.blocked);
-        revert_all(&store, &unapproved.revert).unwrap();
+        move_back(&store, &unapproved).unwrap();
         assert!(news(&store).approved);
         // One that's gone: nothing.
         let gone = ContactId(i64::MAX);
@@ -3625,6 +3798,230 @@ mod tests {
         }
     }
 
+    /// Whether each message an undo, or a redo, was about stayed where it is (`Done::left`).
+    fn left(turned: Option<Undo>) -> Vec<bool> {
+        match turned.expect("something undone") {
+            Undo::Mail(group) => group.iter().map(|done| done.left).collect(),
+            Undo::Contacts(_) => panic!("contacts"),
+        }
+    }
+
+    #[test]
+    fn a_thread_mail_came_in_to_since_stays_where_that_took_it_as_whats_done_to_it_is_undone() {
+        for (from, action) in [
+            (Mailbox::Later, MailAction::Archive),
+            (Mailbox::Archive, MailAction::GetBackTo),
+            (Mailbox::Archive, MailAction::SortThrough),
+            (Mailbox::Trash, MailAction::SortThrough),
+            (Mailbox::Archive, MailAction::Delete),
+        ] {
+            let what = format!("{action:?} from {from:?}");
+            let store = store();
+            let mut actions = Actions::default();
+            let id = come_in(&store, JANA, "Hello", 0);
+            let other = come_in(&store, IVAN, "Lunch", 1);
+            let thread = store.thread_of(id).unwrap().unwrap();
+            for id in [id, other] {
+                let thread = store.thread_of(id).unwrap().unwrap();
+                store
+                    .set_thread_state(thread, ThreadState::at(from))
+                    .unwrap();
+            }
+            let before = thread_state(&store, other);
+            actions.perform_all(&store, action, &[id, other]).unwrap();
+            let done = thread_state(&store, other);
+            let answer = answer(&store, thread, JANA, 5);
+            let there = thread_state(&store, answer);
+            let (read, unread) = (seen(&store, id), !seen(&store, answer));
+            assert!(unread);
+            // Hers stays as it is, read state too; his, nothing came in to, goes back.
+            assert_eq!(left(actions.undo(&store).unwrap()), [true, false], "{what}");
+            assert_eq!(thread_state(&store, answer), there, "{what}");
+            assert_eq!((seen(&store, id), !seen(&store, answer)), (read, unread));
+            assert_eq!(thread_state(&store, other).mailbox, before.mailbox);
+            // Done again, only his goes.
+            assert_eq!(left(actions.redo(&store).unwrap()), [false, false]);
+            assert_eq!(thread_state(&store, answer), there, "{what}");
+            assert_eq!(thread_state(&store, other).mailbox, done.mailbox);
+        }
+        // Older mail brought in from the server says nothing of where the thread goes.
+        let store = store();
+        let mut actions = Actions::default();
+        let id = come_in(&store, JANA, "Hello", 0);
+        let thread = store.thread_of(id).unwrap().unwrap();
+        actions
+            .perform(&store, MailAction::Archive, id)
+            .unwrap()
+            .unwrap();
+        answer(&store, thread, JANA, -5);
+        assert_eq!(left(actions.undo(&store).unwrap()), [false]);
+        assert_eq!(place(&store, id), Mailbox::Inbox);
+        // Nor does a redo go over what came in since the undo.
+        answer(&store, thread, JANA, 5);
+        assert_eq!(left(actions.redo(&store).unwrap()), [true]);
+        assert_eq!(place(&store, id), Mailbox::Inbox);
+        assert!(!actions.can_undo());
+    }
+
+    #[test]
+    fn a_newsletter_come_in_since_goes_where_its_senders_mail_does_as_the_news_is_undone() {
+        let store = store();
+        let mut actions = Actions::default();
+        let id = come_in(&store, JANA, "Hello", 0);
+        let thread = store.thread_of(id).unwrap().unwrap();
+        actions
+            .perform(&store, MailAction::News, id)
+            .unwrap()
+            .unwrap();
+        let next = answer(&store, thread, JANA, 5);
+        assert_eq!(place(&store, next), Mailbox::News);
+        assert_eq!(left(actions.undo(&store).unwrap()), [false]);
+        assert_eq!(place(&store, next), Mailbox::Inbox);
+        assert_eq!(left(actions.redo(&store).unwrap()), [false]);
+        assert_eq!(place(&store, next), Mailbox::News);
+    }
+
+    /// A stranger with a thread of their own in Sort through, one in Get back to that `x` took to
+    /// Spam, one that came in as spam, a message in Jana's thread, and mail come since they were
+    /// marked a spammer: each, with where it goes back to as they're one no more.
+    fn a_spammers_mail(store: &Store, actions: &mut Actions) -> Vec<(EmailId, Mailbox)> {
+        const MILAN: (&str, &str) = ("Milan", "milan@roofs.example");
+        let hello = come_in(store, MILAN, "Roof", 0);
+        let later = come_in(store, MILAN, "Offer", 1);
+        let [hers, shared] = conversation(store, &[JANA, MILAN])[..] else {
+            panic!("two messages");
+        };
+        let filtered = come_in(store, MILAN, "Filtered", 2);
+        apply(store, MailAction::GetBackTo, later).unwrap().unwrap();
+        for id in [later, shared] {
+            actions
+                .perform(store, MailAction::Spam, id)
+                .unwrap()
+                .unwrap();
+        }
+        // As the server has it once its filter took it there.
+        let thread = store.thread_of(filtered).unwrap().unwrap();
+        store
+            .set_thread_state(thread, ThreadState::at(Mailbox::Junk))
+            .unwrap();
+        let since = come_in(store, MILAN, "Again", 9);
+        let mail = vec![
+            (hello, Mailbox::Inbox),
+            (later, Mailbox::Later),
+            (shared, place(store, hers)),
+            (since, Mailbox::Inbox),
+            (filtered, Mailbox::Junk),
+        ];
+        for &(id, _) in &mail {
+            assert_eq!(place(store, id), Mailbox::Junk);
+        }
+        mail
+    }
+
+    #[test]
+    fn a_spammers_mail_goes_back_where_it_was_as_theyre_one_no_more() {
+        let contact = |store: &Store, id| store.sender_of(id).unwrap().unwrap().contact_id;
+        let places = |store: &Store, mail: &[(EmailId, Mailbox)]| -> Vec<Mailbox> {
+            mail.iter().map(|&(id, _)| place(store, id)).collect()
+        };
+        for how in ["q", "s", "to Approved", "to New", "⇧N in Contacts"] {
+            let store = store();
+            let mut actions = Actions::default();
+            let mail = a_spammers_mail(&store, &mut actions);
+            let (hello, who) = (mail[0].0, contact(&store, mail[0].0));
+            match how {
+                "q" | "s" => {
+                    let action = match how {
+                        "q" => MailAction::ApproveSender,
+                        _ => MailAction::SortThrough,
+                    };
+                    actions.perform(&store, action, hello).unwrap().unwrap();
+                }
+                "⇧N in Contacts" => assert!(set_contact_news(&store, who, true).unwrap()),
+                _ => {
+                    let to = match how {
+                        "to Approved" => ContactStatus::Known,
+                        _ => ContactStatus::New,
+                    };
+                    actions.move_contacts(&store, &[who], to).unwrap();
+                }
+            }
+            let back: Vec<Mailbox> = (mail.iter())
+                .map(|&(id, to)| match to {
+                    // In the news, what's their own in Sort through is there.
+                    Mailbox::Inbox if how.starts_with('⇧') && id != mail[2].0 => Mailbox::News,
+                    to => to,
+                })
+                .collect();
+            assert_eq!(places(&store, &mail), back, "{how}");
+            assert_eq!(store.thread(mail[2].0).unwrap().len(), 2, "back in hers");
+            assert!(!store.contact(who).unwrap().unwrap().spam);
+            if how.starts_with('⇧') {
+                continue;
+            }
+            // ⌘Z takes all of it to Spam again.
+            undone_as(&mut actions, &store, how, |store| {
+                assert_eq!(
+                    places(store, &mail),
+                    vec![Mailbox::Junk; mail.len()],
+                    "{how}"
+                );
+                assert!(store.contact(who).unwrap().unwrap().spam);
+            });
+        }
+    }
+
+    #[test]
+    fn a_spammers_mail_goes_back_where_it_was_though_theyre_blocked_in_between_or_merged() {
+        let store = store();
+        let mut actions = Actions::default();
+        let mail = a_spammers_mail(&store, &mut actions);
+        let who = store.sender_of(mail[0].0).unwrap().unwrap().contact_id;
+        actions
+            .move_contacts(&store, &[who], ContactStatus::Blocked)
+            .unwrap();
+        for &(id, _) in &mail {
+            assert_eq!(place(&store, id), Mailbox::Blocked);
+        }
+        actions
+            .move_contacts(&store, &[who], ContactStatus::New)
+            .unwrap();
+        for &(id, to) in &mail {
+            assert_eq!(place(&store, id), to);
+        }
+        // Merged into someone approved, theirs isn't spam either.
+        let store = self::store();
+        let mail = a_spammers_mail(&store, &mut Actions::default());
+        let who = store.sender_of(mail[0].0).unwrap().unwrap().contact_id;
+        let ivan = come_in(&store, IVAN, "Lunch", 0);
+        let ivan = store.sender_of(ivan).unwrap().unwrap().contact_id;
+        store.set_sender_approved(ivan, true).unwrap();
+        store.merge_contacts(&[ivan, who]).unwrap();
+        for &(id, to) in &mail {
+            assert_eq!(place(&store, id), to);
+        }
+    }
+
+    #[test]
+    fn mail_come_in_since_leaves_spam_too_as_marking_its_sender_a_spammer_is_undone() {
+        let store = store();
+        let mut actions = Actions::default();
+        let roofs = ("Milan", "milan@roofs.example");
+        let first = come_in(&store, roofs, "Roof", 0);
+        let thread = store.thread_of(first).unwrap().unwrap();
+        actions
+            .perform(&store, MailAction::Spam, first)
+            .unwrap()
+            .unwrap();
+        let next = answer(&store, thread, roofs, 5);
+        let apart = come_in(&store, roofs, "Again", 6);
+        undone_as(&mut actions, &store, "x", |store| {
+            for id in [first, next, apart] {
+                assert_eq!(place(store, id), Mailbox::Inbox);
+            }
+        });
+    }
+
     #[test]
     fn an_answer_come_in_since_is_in_a_drawer_once_what_was_done_to_mine_is_undone() {
         let newsletter = ("Dennik Rano", "newsletter@dennikrano.sk");
@@ -3647,6 +4044,17 @@ mod tests {
                 actions.perform(&store, action, mine).unwrap().unwrap();
                 let answer = answer(&store, thread, from, 1);
                 let what = format!("{action:?}, answered by {}", from.0);
+                // Waiting in Get back to, the answer keeps it there.
+                if action == MailAction::GetBackTo && place != Mailbox::Blocked {
+                    assert_eq!(left(actions.undo(&store).unwrap()), [true], "{what}");
+                    assert_eq!(
+                        thread_state(&store, answer),
+                        ThreadState::at(Mailbox::Later),
+                        "{what}"
+                    );
+                    assert!(!actions.can_redo(), "nothing changed");
+                    continue;
+                }
                 undone_as(&mut actions, &store, &what, |store| {
                     assert_eq!(store.thread_of(answer).unwrap(), Some(thread), "{what}");
                     assert_eq!(

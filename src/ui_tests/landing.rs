@@ -2,7 +2,8 @@
 //! (or did again) is in, it selected: a message archived, two marked, one marked read, a contact
 //! moved; a message discarded as it was written is written on. Already on the page, the page
 //! stays. A reply closed is a line under the message it answers, and `r` or a click on it goes on
-//! with it, never a second one; one opened from Drafts and sent is under Sent.
+//! with it, never a second one; one opened from Drafts and sent is under Sent. A thread an answer
+//! came in to since stays where that took it, and ⌘Z says so.
 
 use std::time::Duration;
 
@@ -172,7 +173,47 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.type_text(" Again.");
     ui.key_logs("escape", "Escape keeps it", "closed compose")?;
     let body = ui.sql(&format!("select body from emails where id = {draft}"));
-    ui.equals("whole, and gone on with", body, "Hello. Again.".into())
+    ui.equals("whole, and gone on with", body, "Hello. Again.".into())?;
+
+    ui.step("An answer comes in to an archived thread: ⌘Z leaves it there, and says so");
+    ui.key_logs("!", "⇧1: Inbox", "showed tab inbox")?;
+    let found = ui.select(q4);
+    ui.check("Q4 numbers, in Sort through", found)?;
+    ui.key_logs("d", "d puts it in Get back to", "to later")?;
+    ui.land();
+    ui.key_logs("shift-d", "⇧D: Get back to", "showed tab later")?;
+    let found = ui.select(q4);
+    ui.check("it's there", found)?;
+    ui.key_logs("a", "a archives it", "archived email")?;
+    ui.land();
+    let answer = ui.deliver_reply(q4, "sarah.chen@northwind.io", "Re: Q4 numbers", "One more.");
+    ui.equals("in Sort through", ui.mailbox_of(answer), "inbox".into())?;
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z leaves it",
+        &format!("left email {q4} in thread"),
+    )?;
+    ui.equals("in Sort through still", ui.mailbox_of(q4), "inbox".into())?;
+    let went = ui.log_since(&format!("went to email {answer} in inbox"));
+    ui.check("the page goes there, it selected", went)?;
+    ui.wait(ms(500));
+    ui.shot("left-where-it-is");
+    ui.key_logs(
+        "enter",
+        "Return: OK",
+        "closed this thread stays where it is",
+    )?;
+    ui.log_mark();
+    ui.key("cmd-shift-z");
+    let redone = ui.log_since("redid");
+    ui.check("nothing to do again", !redone)?;
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z again undoes the one before it",
+        &format!("undid Moved to Get back to of email {q4}"),
+    )?;
+    ui.land();
+    Ok(())
 }
 
 /// A reply kept: shown in its thread, gone on with, sent.

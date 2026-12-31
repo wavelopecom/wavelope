@@ -2,13 +2,15 @@
 //! again) shows where it is, if the page shows it already; if not, the page goes to the list it's
 //! in now, or a contact's group, it selected there. A message discarded as it was written is
 //! written on again. A reply gone on with from Drafts, once sent, is under Sent. And what's taken
-//! out of Spam (`q`) is stayed with, in the drawer it went to.
+//! out of Spam (`q`) is stayed with, in the drawer it went to. A thread mail came in to since is
+//! left where it is by both, which a bubble beside it says.
 
 use gpui::{Context, Window};
 
 use super::{Page, Root};
 use crate::LogErr;
-use crate::mail::ContactMove;
+use crate::confirm::{self, About, Words};
+use crate::mail::{self, ContactMove, Done};
 use crate::mail_list::ListMode;
 use crate::navigation::Tab;
 use crate::store::{ContactId, EmailId, Mailbox, StoreContext as _};
@@ -59,6 +61,57 @@ impl Root {
         let (&row, others) = rows.split_first()?;
         log::debug!("went to email {row} in {}", mailbox.code());
         Some((row, others.to_vec()))
+    }
+
+    /// Undone or redone, of the messages in `group`, some have threads that stay where they are, as
+    /// mail came in to them since (`Done::left`): the page goes to them, if it doesn't show them,
+    /// and says so beside the first. Nothing flies.
+    pub(super) fn left_where_it_is(
+        &mut self,
+        group: &[Done],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (left, moved): (Vec<&Done>, Vec<&Done>) = group.iter().partition(|done| done.left);
+        let ids: Vec<EmailId> = (left.iter().chain(&moved))
+            .map(|done| done.email_id)
+            .collect();
+        if let [done] = group {
+            self.moved_on
+                .pop_if(|moved_on| moved_on.sorted == done.email_id);
+        }
+        self.list.update(cx, |list, cx| {
+            list.reload(cx);
+            if let Some(row) = ids.iter().find_map(|&id| list.row_for(id, cx)) {
+                list.select(row, cx);
+            }
+        });
+        if !self.shows_any(&ids[..left.len()], cx) {
+            self.go_to_mail(&ids, window, cx);
+        }
+        let about = match &self.page {
+            Page::Email(_) => vec![About::Subject],
+            _ => (self.list.read(cx).selected().into_iter())
+                .map(About::Row)
+                .collect(),
+        };
+        confirm::tell(self, Words::left_where_it_is(left.len()), about, window, cx);
+    }
+
+    /// `left_where_it_is`, if any of what was `redone` was: whether it did.
+    pub(super) fn redid_beside_new_mail(
+        &mut self,
+        redone: &mail::Undo,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match redone {
+            mail::Undo::Mail(group) if group.iter().any(|done| done.left) => {
+                self.left_where_it_is(group, window, cx);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Messages `ids` were taken out of drawer `from`, and the page stays with them where they are

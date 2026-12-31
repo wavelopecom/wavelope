@@ -1044,6 +1044,9 @@ impl Root {
         if let Some(draft) = writing {
             return self.write(ComposeKind::Draft(draft), window, cx);
         }
+        if group.iter().any(|done| done.left) {
+            return self.left_where_it_is(&group, window, cx);
+        }
         // Done to many rows at once (marked): they're back in the list, the first selected, and
         // one envelope flies back, to it, those of the others splitting from it.
         let [done] = &group[..] else {
@@ -1168,7 +1171,10 @@ impl Root {
                 let id = group[0].email_id;
                 let before = self.before(id, cx);
                 let shown = self.shows_any(&[id], cx);
-                if redo(cx).is_none() {
+                let Some(redone) = redo(cx) else {
+                    return;
+                };
+                if self.redid_beside_new_mail(&redone, window, cx) {
                     return;
                 }
                 if !shown {
@@ -1197,7 +1203,10 @@ impl Root {
                     false => HashMap::new(),
                 };
                 let shown = self.shows_any(&ids, cx);
-                if redo(cx).is_none() {
+                let Some(redone) = redo(cx) else {
+                    return;
+                };
+                if self.redid_beside_new_mail(&redone, window, cx) {
                     return;
                 }
                 if !shown {

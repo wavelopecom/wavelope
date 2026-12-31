@@ -947,6 +947,10 @@ pub(super) const MIGRATIONS: &[&str] = &[
      WHERE mailbox IS NULL
        AND EXISTS (SELECT 1 FROM emails e
                    WHERE e.thread_id = threads.id AND e.role = 'received');",
+    // 39: whether mail came in to a thread in Spam that has a `spam_from`: a spammer's, that came
+    // for the inbox (`Store::came_from_spammer`). It goes to Sort through once they're no
+    // spammer, but it's new in Spam, as what was moved there isn't (`store/dots.rs`).
+    "ALTER TABLE threads ADD COLUMN spam_came INTEGER NOT NULL DEFAULT 0;",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

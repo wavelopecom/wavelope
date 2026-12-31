@@ -29,11 +29,11 @@ fn seen_setting(mailbox: Mailbox) -> Option<&'static str> {
 }
 
 /// In mailbox `?1`, the last message that came in, and the last of the unread (`CROSS JOIN` keeps
-/// SQLite to the mailbox's threads). Not in a thread moved to Spam: only there has it a
-/// `spam_from`, till more comes in to it (`Store::file_into`).
+/// SQLite to the mailbox's threads). Not in a thread moved to Spam: it has a `spam_from`, and no
+/// `spam_came` till more comes in to it (`Store::file_into`).
 pub(super) const LAST_IN: &str = "SELECT max(e.id), max(CASE WHEN NOT e.seen THEN e.id END)
      FROM threads t CROSS JOIN emails e ON e.thread_id = t.id
-     WHERE t.mailbox = ?1 AND t.spam_from IS NULL AND e.role = 'received'";
+     WHERE t.mailbox = ?1 AND (t.spam_from IS NULL OR t.spam_came) AND e.role = 'received'";
 
 impl Store {
     /// Whether a mailbox with a dot (`Tab::dots`, `Drawer::dot`) has it on now.

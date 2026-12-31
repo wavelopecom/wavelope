@@ -433,6 +433,8 @@ impl Store {
         if role == Role::Received && joins == Some(thread) {
             let approved = sender.as_ref().is_some_and(|sender| sender.approved);
             self.file_into(thread, id, mailbox, email.mailbox, approved)?;
+        } else if mailbox == Mailbox::Junk && email.mailbox == Mailbox::Inbox {
+            self.came_from_spammer(thread)?;
         }
         self.queue_filing(id, email.mailbox)?;
         if let Some(sender) = new_spammer {
@@ -552,10 +554,30 @@ impl Store {
                 _ => {}
             }
             self.set_thread_state_except(thread, ThreadState::at(to), Some(arriving))?;
+            if to == Mailbox::Junk && came_for == Mailbox::Inbox {
+                self.came_from_spammer(thread)?;
+            }
         } else if before.mailbox == Some(Mailbox::Junk) && !self.has_newer_mail(thread, arriving)? {
             // Not only moved there now (`x`): its dot is on for this (`store/dots.rs`).
-            self.forget_origin(thread)?;
+            if came_for == Mailbox::Inbox && before.spam_from.is_some() {
+                self.came_from_spammer(thread)?;
+            } else {
+                self.forget_origin(thread)?;
+            }
         }
+        Ok(())
+    }
+
+    /// Mail that came for the inbox is in `thread`, in Spam only as its sender's a spammer: once
+    /// they aren't (`file_out_of_spam`), it goes to Sort through, as new mail does. What the
+    /// server had in Junk isn't so.
+    fn came_from_spammer(&self, thread: ThreadId) -> Result<()> {
+        self.connection
+            .prepare_cached(
+                "UPDATE threads SET spam_from = 'inbox', spam_came = 1
+                 WHERE id = ?1 AND mailbox = 'junk'",
+            )?
+            .execute([thread])?;
         Ok(())
     }
 
@@ -1100,7 +1122,7 @@ impl Store {
     }
 
     /// A spammer's threads (`threads_of`) in Sort through, to Spam, each to go back there as it's
-    /// not spam (`ThreadState::spam_from`): one of their messages marked spam, here (`x`) or
+    /// not spam (`file_out_of_spam`): one of their messages marked spam, here (`x`) or
     /// elsewhere, or come in as spam. Returns the threads moved, each as it was before (for an
     /// undo). Their later mail follows (`insert_incoming`).
     pub fn file_spammer(&self, contact: ContactId) -> Result<Vec<(ThreadId, ThreadState)>> {
@@ -1109,6 +1131,44 @@ impl Store {
             ..ThreadState::at(Mailbox::Junk)
         };
         self.in_transaction(|store| store.move_senders_threads(contact, Mailbox::Inbox, spam))
+    }
+
+    /// A spammer who is one no more (approved, let in, or theirs is not spam): their threads
+    /// (`threads_of`) that are in Spam only for that (`ThreadState::spam_from`: taken there by `x`
+    /// or `file_spammer`, or come for the inbox since) go back where they were, and what was
+    /// held out of someone else's back in it (`put_back`). What the server's filter put there
+    /// stays. Returns what moved, each as it was before (for an undo).
+    pub fn file_out_of_spam(&self, contact: ContactId) -> Result<Vec<Refiled>> {
+        self.in_transaction(|store| {
+            let news = store.contact(contact)?.is_some_and(|it| it.news);
+            let mut refiled = Vec::new();
+            for thread in store.threads_of(contact, Mailbox::Junk)? {
+                let before = store.thread_state(thread)?.context("the thread is gone")?;
+                let Some(from) = before.spam_from else {
+                    continue;
+                };
+                if let Some((back, _)) = store.put_back(thread)? {
+                    refiled.push(Refiled::PutBack(back));
+                    continue;
+                }
+                let to = match from {
+                    Mailbox::Inbox if news => Mailbox::News,
+                    from => from,
+                };
+                store.set_thread_state(thread, ThreadState::at(to))?;
+                refiled.push(Refiled::Moved(thread, before));
+            }
+            Ok(refiled)
+        })
+    }
+
+    /// `file_out_of_spam`, if contact `contact` is a spammer: about to be one no more.
+    pub fn file_out_of_spam_if_spammer(&self, contact: ContactId) -> Result<Vec<Refiled>> {
+        let status = self.contact(contact)?.map(|contact| contact.status());
+        if status != Some(ContactStatus::Spammer) {
+            return Ok(Vec::new());
+        }
+        self.file_out_of_spam(contact)
     }
 
     /// A new sender's mail marked spam by the server's filter (come in to Junk) or by another app
@@ -1135,12 +1195,18 @@ impl Store {
     /// to (`ThreadState::blocked_from`), and their messages in someone else's are held out of it
     /// into Blocked (`hold_out`). Unblocked, those held out are back in their threads
     /// (`put_back`), and their own threads go back from Blocked: to Get back to, the archive or
-    /// Spam, where they were, and the rest (from News too) to the inbox, a new sender's.
+    /// Spam, where they were, and the rest (from News too) to the inbox, a new sender's. Blocked,
+    /// a spammer is one no more: what's in Spam only for that goes back where it was before
+    /// (`file_out_of_spam`).
     /// Returns what moved, each as it was before (for an undo). Their later mail follows
     /// (`insert_incoming`).
     pub fn set_sender_blocked(&self, contact: ContactId, blocked: bool) -> Result<Vec<Refiled>> {
         self.in_transaction(|store| {
+            let was = store.contact(contact)?.map(|contact| contact.status());
             store.set_sender_flags(contact, false, false, blocked)?;
+            if blocked {
+                return store.file_as_blocked(contact, was == Some(ContactStatus::Spammer));
+            }
             store.file_as(contact, blocked)
         })
     }
@@ -1150,28 +1216,28 @@ impl Store {
     /// each as it was before.
     pub fn file_as(&self, contact: ContactId, blocked: bool) -> Result<Vec<Refiled>> {
         if blocked {
-            self.file_as_blocked(contact)
+            self.file_as_blocked(contact, false)
         } else {
             self.file_as_unblocked(contact)
         }
     }
 
-    /// `file_as`, blocked: what isn't in Blocked goes there.
-    fn file_as_blocked(&self, contact: ContactId) -> Result<Vec<Refiled>> {
+    /// `file_as`, blocked: what isn't in Blocked goes there. Of a `spammer` till now, what's in
+    /// Spam only for that remembers where it was before.
+    fn file_as_blocked(&self, contact: ContactId, spammer: bool) -> Result<Vec<Refiled>> {
         self.in_transaction(|store| {
             let mut refiled = Vec::new();
             for place in Mailbox::BLOCKED_FROM {
-                let blocked_from = Some(place).filter(|at| Mailbox::GOES_BACK_TO.contains(at));
-                let after = ThreadState {
-                    blocked_from,
-                    ..ThreadState::at(Mailbox::Blocked)
-                };
-                refiled.extend(
-                    (store
-                        .move_senders_threads(contact, place, after)?
-                        .into_iter())
-                    .map(|(thread, before)| Refiled::Moved(thread, before)),
-                );
+                for thread in store.threads_of(contact, place)? {
+                    let before = store.thread_state(thread)?.context("the thread is gone")?;
+                    let from = before.spam_from.filter(|_| spammer).unwrap_or(place);
+                    let after = ThreadState {
+                        blocked_from: Some(from).filter(|at| Mailbox::GOES_BACK_TO.contains(at)),
+                        ..ThreadState::at(Mailbox::Blocked)
+                    };
+                    store.set_thread_state(thread, after)?;
+                    refiled.push(Refiled::Moved(thread, before));
+                }
             }
             for mailbox in Mailbox::BLOCKED_FROM {
                 for thread in store.others_threads_with(contact, mailbox)? {
@@ -1231,7 +1297,7 @@ impl Store {
             return Ok(());
         };
         if contact.blocked {
-            self.file_as_blocked(id)?;
+            self.file_as_blocked(id, false)?;
             return Ok(());
         }
         self.file_as_unblocked(id)?;

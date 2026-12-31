@@ -5,7 +5,7 @@
 //! the page stays with it there, on its page or on a list, ⌘Z and ⇧⌘Z taking it along too. A
 //! spammer's next message comes in to Spam, and `x` on a new sender's takes the rest of theirs in
 //! Sort through along (⌘Z, all back). Mail the server put in Junk does as `x` does: its new sender
-//! a spammer, the rest of theirs in Sort through along. A message in Spam in a window of its own is
+//! a spammer, the rest of theirs in Sort through along, and back out with `q` on any of it. A message in Spam in a window of its own is
 //! the VM's.
 
 use std::time::Duration;
@@ -480,5 +480,25 @@ pub fn run(ui: &mut Ui) -> Checked {
     // The undo before it lands first.
     ui.land();
     ui.shot("spam-from-the-server");
+
+    ui.step(
+        "q on the sale, not spam: the hello x's rule took along goes back too, and mail come for the inbox since; ⌘Z takes all of it to Spam again",
+    );
+    let since = ui.deliver("promo@shop.example", "Still open");
+    ui.equals("their next in Spam", ui.mailbox_of(since), "junk".into())?;
+    if !ui.log_has("showed tab junk") || ui.pulled_out() != "junk" {
+        ui.key("shift-x");
+    }
+    let found = ui.select(sale);
+    ui.check("the sale, in Spam", found)?;
+    ui.key_logs("q", "q: not spam", &format!("marked email {sale} not spam"))?;
+    let places = |ui: &Ui| [sale, hello, since].map(|id| ui.mailbox_of(id));
+    let all = |place: &str| [place; 3].map(String::from);
+    ui.equals("all three in Sort through", places(ui), all("inbox"))?;
+    ui.land();
+    ui.shot("spammer-no-more");
+    ui.key_logs("cmd-z", "⌘Z", &format!("undid Not spam of email {sale}"))?;
+    ui.equals("all three in Spam", places(ui), all("junk"))?;
+    ui.land();
     Ok(())
 }

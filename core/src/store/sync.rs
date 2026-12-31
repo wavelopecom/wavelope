@@ -764,6 +764,11 @@ impl Store {
                 &format!("UPDATE threads SET {column} = ?2 WHERE id = ?1"),
                 params![thread, from],
             )?;
+            // New here, it's new in Spam (`store/dots.rs`), another Mac having put it there or not.
+            if place == Mailbox::Junk {
+                self.connection
+                    .execute("UPDATE threads SET spam_came = 1 WHERE id = ?1", [thread])?;
+            }
         }
         if place == Mailbox::Trash
             && let Some(at) = self.trash_date_of(&email.thread)?
@@ -855,6 +860,9 @@ impl Store {
                     && !sender.blocked
                     && !sender.me
                 {
+                    if sender.spam {
+                        self.file_out_of_spam(sender.contact_id)?;
+                    }
                     self.set_sender_approved(sender.contact_id, true)?;
                 }
             }

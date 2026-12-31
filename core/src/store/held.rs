@@ -185,18 +185,19 @@ impl Store {
     /// what's put back by the thread's date there): it's filed on its own then.
     pub fn put_back(&self, held: ThreadId) -> Result<Option<(PutBack, Vec<Moved>)>> {
         self.in_transaction(|store| {
-            let place: Option<(ThreadState, Option<ThreadId>)> = store
+            let place: Option<(ThreadState, Option<ThreadId>, bool)> = store
                 .connection
                 .prepare_cached(
                     "SELECT mailbox, trashed_from, trashed_at, blocked_from, spam_from,
-                            held_out_of
+                            held_out_of, spam_came
                      FROM threads WHERE id = ?1",
                 )?
                 .query_row([held], |row| {
-                    Ok((super::changes::read_state(row)?, row.get("held_out_of")?))
+                    let state = super::changes::read_state(row)?;
+                    Ok((state, row.get("held_out_of")?, row.get("spam_came")?))
                 })
                 .optional()?;
-            let Some((state, Some(into))) = place else {
+            let Some((state, Some(into), came)) = place else {
                 return Ok(None);
             };
             let before = store.thread_state(into)?.context("the thread is gone")?;
@@ -204,7 +205,9 @@ impl Store {
             if before.mailbox == Some(Mailbox::Trash) || store.blocked_sender_in(into)?.is_some() {
                 return Ok(None);
             }
-            let filed = match state.blocked_from.or(state.spam_from) {
+            // New mail in it goes where new mail does, whatever it's in Spam for.
+            let from = state.blocked_from.or(state.spam_from);
+            let filed = match from.filter(|_| !came) {
                 Some(_) if before.mailbox.is_some() => None,
                 Some(from) => Some(from),
                 None => file_new_mail(before.mailbox, Mailbox::Inbox, true),
