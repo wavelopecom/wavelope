@@ -753,16 +753,19 @@ impl EmailView {
             self._reply_subscription = Some(cx.subscribe_in(
                 &reply,
                 window,
-                // Sent, closed or discarded: it goes, and the thread has the keyboard again.
-                // Sent, it's in the thread now, the current message, where the reply was (and
-                // the column glides to it once it's drawn: `follow_sent`).
+                // Sent, closed or discarded: it goes, and the thread has the keyboard again (not
+                // if the reply hadn't: its draft is written on elsewhere, on another page). Sent,
+                // it's in the thread now, the current message, where the reply was (and the
+                // column glides to it once it's drawn: `follow_sent`).
                 |this, reply, event: &ComposeEvent, window, cx| {
                     let height = reply.read(cx).sheet_height();
                     this.reply = None;
                     if !matches!(event, ComposeEvent::Sent { .. }) {
                         this.reply_room = 0.;
                     }
-                    window.focus(&this.focus_handle, cx);
+                    if reply.read(cx).has_focus(window, cx) {
+                        window.focus(&this.focus_handle, cx);
+                    }
                     if let ComposeEvent::Sent { id } = event
                         && this.reload(cx)
                         && let Some(index) = this.position(*id)

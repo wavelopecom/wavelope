@@ -56,6 +56,7 @@ mod menu;
 mod merge;
 mod new_sender;
 mod news;
+mod one_editor;
 mod pills;
 mod preview;
 mod recipients;
@@ -122,6 +123,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("later", later::run),
     ("landing", landing::run),
     ("kept-reply", landing::kept_reply),
+    ("one-editor", one_editor::run),
     ("compose", compose::run),
     ("drafts", drafts::run),
     ("writing", writing::run),

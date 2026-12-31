@@ -645,18 +645,25 @@ pub fn save_before_leaving(window: Option<&Window>, cx: &mut App) -> bool {
     saved
 }
 
-/// The window draft `id` is being written in, if that's another than `window`.
-pub fn written_elsewhere(id: EmailId, window: &Window, cx: &App) -> Option<AnyWindowHandle> {
+/// The editor draft `id` is open in: there's never more than one, as two would write over each
+/// other (`ComposeView::open`).
+fn editor_of(id: EmailId, cx: &App) -> Option<Entity<ComposeView>> {
     let editors = &cx.try_global::<Editors>()?.0;
-    (editors.iter().filter_map(|editor| editor.upgrade())).find_map(|editor| {
+    (editors.iter().filter_map(|editor| editor.upgrade())).find(|editor| {
         let editor = editor.read(cx);
-        let here = editor.window == window.window_handle();
-        (editor.draft_id == Some(id) && !editor.finished && !here).then_some(editor.window)
+        editor.draft_id == Some(id) && !editor.finished
     })
 }
 
+/// The window draft `id` is being written in, if that's another than `window`.
+pub fn written_elsewhere(id: EmailId, window: &Window, cx: &App) -> Option<AnyWindowHandle> {
+    let there = editor_of(id, cx)?.read(cx).window;
+    (there != window.window_handle()).then_some(there)
+}
+
 impl ComposeView {
-    /// Writing `kind`, in `place`, with the keyboard in it. `Err` if what it answers or
+    /// Writing `kind`, in `place`, with the keyboard in it. A draft open already, on a page gone
+    /// from (`root/history.rs` keeps them), is handed over first. `Err` if what it answers or
     /// forwards (or the draft) is gone.
     pub fn open(
         kind: ComposeKind,
@@ -664,9 +671,17 @@ impl ComposeView {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Entity<Self>> {
+        let open = match kind {
+            ComposeKind::Draft(id) => editor_of(id, cx),
+            _ => None,
+        };
+        let keyboard = match open {
+            Some(editor) => editor.update(cx, |editor, cx| editor.hand_over(cx))?,
+            None => None,
+        };
         let start = start(cx.store(), spelling::default_language(cx), kind)?;
         log::debug!("opened compose ({kind:?})");
-        let editor = cx.new(|cx| Self::new(kind, start, place, window, cx));
+        let editor = cx.new(|cx| Self::new(kind, start, place, keyboard, window, cx));
         let editors = &mut cx.default_global::<Editors>().0;
         editors.retain(|e| e.upgrade().is_some());
         editors.push(editor.downgrade());
@@ -677,6 +692,7 @@ impl ComposeView {
         kind: ComposeKind,
         start: Start,
         place: Place,
+        keyboard: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -810,7 +826,8 @@ impl ComposeView {
                 .flatten(),
             ComposeKind::New | ComposeKind::Reply(_) => None,
         };
-        let keyboard_before = input_source::current(window);
+        // Handed over, the keyboard may still be the message's.
+        let keyboard_before = keyboard.or_else(|| input_source::current(window));
         let mut this = Self {
             kind,
             draft_id: start.draft_id,
@@ -1766,6 +1783,18 @@ impl ComposeView {
         cx.emit(ComposeEvent::Closed {
             kept: self.draft_id,
         });
+    }
+
+    /// Its draft is opened again: what's written here is saved, and it's done, on a page nobody
+    /// sees (no envelope flies). The keyboard there was before it goes to the other.
+    fn hand_over(&mut self, cx: &mut Context<Self>) -> Result<Option<String>> {
+        self.save(cx)?;
+        self.finished = true;
+        log::debug!("closed compose where it was left open");
+        cx.emit(ComposeEvent::Closed {
+            kept: self.draft_id,
+        });
+        Ok(self.keyboard_before.take())
     }
 
     /// Done here, quietly (another message is written in its place): the draft kept, and the
