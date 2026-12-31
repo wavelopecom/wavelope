@@ -225,13 +225,7 @@ fn joined(list: &[String]) -> String {
 }
 
 fn split(text: Option<String>) -> Vec<String> {
-    text.map(|text| {
-        text.split(' ')
-            .filter(|s| !s.is_empty())
-            .map(String::from)
-            .collect()
-    })
-    .unwrap_or_default()
+    text.map_or_default(|text| text.split_whitespace().map(String::from).collect())
 }
 
 /// What a message is and where, from what the server says: a draft (`$draft`, or in Drafts),
@@ -751,16 +745,11 @@ impl Store {
         if state.mailbox != Some(place) {
             return Ok(());
         }
-        let column = match place {
-            Mailbox::Trash => "trashed_from",
-            Mailbox::Blocked => "blocked_from",
-            Mailbox::Junk => "spam_from",
+        let (column, origin) = match place {
+            Mailbox::Trash => ("trashed_from", Origin::Trashed),
+            Mailbox::Blocked => ("blocked_from", Origin::Blocked),
+            Mailbox::Junk => ("spam_from", Origin::Spam),
             _ => return Ok(()),
-        };
-        let origin = match place {
-            Mailbox::Trash => Origin::Trashed,
-            Mailbox::Blocked => Origin::Blocked,
-            _ => Origin::Spam,
         };
         if let Some(from) = origin.in_keywords(&email.keywords) {
             self.connection.execute(

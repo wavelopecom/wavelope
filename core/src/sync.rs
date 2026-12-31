@@ -52,7 +52,7 @@ const CHANGES: usize = 256;
 const LISTING_TRIES: usize = 5;
 /// How long it waits after a pass failed: doubling from the first to the last, which spares a
 /// server that's busy, or refuses the token.
-const BACKOFF: (Duration, Duration) = (Duration::from_secs(2), Duration::from_secs(5 * 60));
+const BACKOFF: (Duration, Duration) = (Duration::from_secs(2), Duration::from_mins(5));
 /// The longest it waits when the server isn't reached (`jmap::not_reached`): trying costs next to
 /// nothing then, and the network may be back any time.
 const OFFLINE_RETRY: Duration = Duration::from_secs(30);
@@ -345,10 +345,7 @@ fn header_list(list: &Option<Vec<jmap::EmailAddress>>) -> String {
 
 /// A Message-ID as the server has it (`a@b`) and as a header has it (`<a@b>`).
 fn bracketed(id: &str) -> String {
-    format!(
-        "<{}>",
-        id.trim().trim_start_matches('<').trim_end_matches('>')
-    )
+    format!("<{}>", unbracketed(id))
 }
 
 fn unbracketed(id: &str) -> String {

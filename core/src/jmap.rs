@@ -477,8 +477,7 @@ fn text(response: &mut ureq::http::Response<ureq::Body>, limit: u64) -> Result<S
         .read_to_vec();
     match body {
         // ureq's own `lossy_utf8` is for `text/…` alone, and this is JSON.
-        Ok(bytes) => Ok(String::from_utf8(bytes)
-            .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())),
+        Ok(bytes) => Ok(String::from_utf8_lossy_owned(bytes)),
         Err(ureq::Error::BodyExceedsLimit(limit)) => Err(TooLarge(limit).into()),
         Err(error) => Err(error.into()),
     }
@@ -881,7 +880,7 @@ impl Events {
                 if !data.is_empty() {
                     data.push('\n');
                 }
-                data.push_str(value.strip_prefix(' ').unwrap_or(value));
+                data.push_str(value.trim_prefix(' '));
             }
         }
     }

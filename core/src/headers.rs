@@ -50,10 +50,7 @@ pub fn fields(section: &str) -> impl Iterator<Item = (&str, &str)> {
     let starts = std::iter::once(0).chain(starts);
     let ends = starts.clone().skip(1).chain(std::iter::once(section.len()));
     starts.zip(ends).filter_map(move |(start, end)| {
-        let field = section[start..end]
-            .strip_suffix('\n')
-            .unwrap_or(&section[start..end]);
-        let field = field.strip_suffix('\r').unwrap_or(field);
+        let field = section[start..end].trim_suffix('\n').trim_suffix('\r');
         field.split_once(':')
     })
 }

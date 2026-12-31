@@ -160,7 +160,7 @@ impl RecordHeader {
     /// The Message-ID of its message (without the brackets), each revision's its own:
     /// `contact-<uuid>-7@wavelope.invalid`.
     pub fn message_id(&self) -> String {
-        let uid = self.uid.strip_prefix("urn:uuid:").unwrap_or(&self.uid);
+        let uid = self.uid.trim_prefix("urn:uuid:");
         if self.kind.single() {
             format!("{}-{}@wavelope.invalid", self.kind.code(), self.revision)
         } else {

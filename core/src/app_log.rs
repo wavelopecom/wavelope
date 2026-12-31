@@ -96,17 +96,16 @@ pub fn area(target: &str) -> &str {
 fn short(module: &str) -> &str {
     match module {
         "contact_editor" => "editor",
-        module => module.strip_suffix("_page").unwrap_or(module),
+        module => module.trim_suffix("_page"),
     }
 }
 
 /// The area of the file a caller is in (`src/compose.rs` → `compose`, `src/root/drawers.rs` →
 /// `root`, `core/src/store.rs` → `store`): a failure's, through `LogErr`.
 pub fn area_of_file(file: &str) -> &str {
-    let file = file.strip_prefix("core/").unwrap_or(file);
-    let file = file.strip_prefix("src/").unwrap_or(file);
+    let file = file.trim_prefix("core/").trim_prefix("src/");
     let module = file.split('/').next().unwrap_or(file);
-    match module.strip_suffix(".rs").unwrap_or(module) {
+    match module.trim_suffix(".rs") {
         "main" | "lib" => "app",
         module => short(module),
     }
