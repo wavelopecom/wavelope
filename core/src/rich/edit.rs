@@ -266,11 +266,17 @@ impl Rich {
     /// A URL just typed, before `offset` (`https://…`, `http://…`, `www.…`), made a link, if it
     /// isn't one yet. Returns whether it made one.
     pub fn link_url_before(&mut self, offset: usize) -> bool {
-        let line_start = self.text[..offset].rfind('\n').map_or(0, |at| at + 1);
-        let word = (self.text[line_start..offset]
-            .rsplit(char::is_whitespace)
-            .next())
-        .unwrap_or("");
+        let Some(link) = self.url_before(offset) else {
+            return false;
+        };
+        self.spans.push(link);
+        self.normalize();
+        true
+    }
+
+    /// The link the URL before `offset` would be, if there's one that isn't a link yet.
+    fn url_before(&self, offset: usize) -> Option<Span> {
+        let word = (self.text[..offset].rsplit(char::is_whitespace).next()).unwrap_or("");
         let start = offset - word.len();
         let word = without_punctuation(word);
         let starts = |scheme: &str| {
@@ -282,7 +288,7 @@ impl Rich {
         } else if starts("www.") {
             format!("https://{word}")
         } else {
-            return false;
+            return None;
         };
         let range = start..start + word.len();
         let linked = self.spans.iter().any(|span| {
@@ -290,15 +296,10 @@ impl Rich {
                 && span.range.start < range.end
                 && range.start < span.range.end
         });
-        if linked {
-            return false;
-        }
-        self.spans.push(Span {
+        (!linked).then_some(Span {
             range,
             style: Style::Link(url),
-        });
-        self.normalize();
-        true
+        })
     }
 
     /// The text in `range`, with what it's styled with and its paragraphs' kinds: what's copied.
@@ -325,15 +326,14 @@ impl Rich {
 
     /// Every URL in `range` made a link (plain text pasted).
     pub fn link_urls(&mut self, range: Range<usize>) {
-        let ends: Vec<usize> = self.text[range.clone()]
-            .char_indices()
+        let links: Vec<Span> = (self.text[range.clone()].char_indices())
             .filter(|(_, c)| c.is_whitespace())
             .map(|(at, _)| range.start + at)
             .chain([range.end])
+            .filter_map(|end| self.url_before(end))
             .collect();
-        for end in ends {
-            self.link_url_before(end);
-        }
+        self.spans.extend(links);
+        self.normalize();
     }
 
     /// Spans cut at line breaks, empty ones gone, and the same style over touching or
@@ -616,6 +616,22 @@ mod tests {
             let mut rich = Rich::plain(&format!("100{space}www.x.sk"));
             assert!(rich.link_url_before(rich.text.len()));
         }
+    }
+
+    #[test]
+    #[allow(clippy::disallowed_methods, reason = "a test times itself")]
+    fn a_long_line_pasted_has_its_urls_linked_in_time() {
+        // One line of 600 KB, a URL in every tenth word: gone through once, not once a word.
+        let line = "words and more of them on one line, see https://a.example/x ".repeat(10_000);
+        let mut rich = Rich::plain(&line);
+        let started = std::time::Instant::now();
+        rich.link_urls(0..line.len());
+        assert_eq!(rich.spans.len(), 10_000);
+        assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+        // Again: they're links already.
+        let linked = rich.clone();
+        rich.link_urls(line.len() - 100..line.len());
+        assert_eq!(rich, linked);
     }
 
     #[test]
