@@ -95,6 +95,10 @@ pub const SPAM_GRACE_SECONDS: i64 = 30;
 /// Kept in `settings` by migration 32 until it's done, so it is even if the app quits in between.
 const FILE_SPAMMERS: &str = "file_spammers";
 
+/// How many of its statements a connection keeps compiled (`prepare_cached`): all it has. By
+/// default it's 16, and most would be compiled again each time.
+const STATEMENTS_KEPT: usize = 256;
+
 /// How much of the body a list row loads for its preview.
 const PREVIEW_CHARS: usize = 300;
 /// How much of the body to read for a preview: quotes are left out, so it can take more.
@@ -233,6 +237,7 @@ impl Store {
         )
         .with_context(|| format!("opening {}", path.display()))?;
         never_checkpoint_on_close(&connection)?;
+        connection.set_prepared_statement_cache_capacity(STATEMENTS_KEPT);
         let version = known_version(&connection)?;
         let latest = latest_version();
         if version < latest {
@@ -276,6 +281,7 @@ impl Store {
             }
             _ => {}
         }
+        connection.set_prepared_statement_cache_capacity(STATEMENTS_KEPT);
         let store = Self { connection, path };
         if store.setting(FILE_SPAMMERS)?.is_some() {
             store.file_spammers()?;
