@@ -1092,8 +1092,7 @@ impl Rich {
         let mut open: Vec<&Span> = Vec::new();
         let mut active: Vec<&Span> = Vec::new();
         let mut previous_space = true;
-        for pair in boundaries.windows(2) {
-            let (start, end) = (pair[0], pair[1]);
+        for &[start, end] in boundaries.array_windows() {
             // The spans over this stretch, outermost first: links (so a link is one tag), then
             // the first, the longest.
             active.retain(|span| end <= span.range.end);
@@ -1473,11 +1472,9 @@ pub fn pasted(html: &str) -> Option<Rich> {
 /// Only these links may leave the app, even in a message cached by an older version.
 pub fn external_link(url: &str) -> bool {
     !url.chars().any(char::is_control)
-        && ["http://", "https://", "mailto:"].iter().any(|prefix| {
-            url.get(..prefix.len())
-                .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
-                && url.len() > prefix.len()
-        })
+        && ["http://", "https://", "mailto:"]
+            .iter()
+            .any(|scheme| strip_start(url, scheme).is_some_and(|rest| !rest.is_empty()))
 }
 
 /// What a click at `offset` in text with `spans` opens: the link there, or the image's

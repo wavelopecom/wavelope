@@ -321,10 +321,7 @@ impl TextField {
 
     pub(super) fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
         if !self.selected_range.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.content[self.selected_range.clone()].to_string(),
-            ));
-            self.copy_html();
+            self.copy_selection(cx);
             self.edit(self.selected_range.clone(), "", EditKind::Other, window, cx)
         }
     }

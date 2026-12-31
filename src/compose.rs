@@ -2136,9 +2136,11 @@ impl ComposeView {
     fn render_copy_words(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = theme(cx);
         let (hover, text) = (theme.hover, theme.text);
-        let words: Vec<AnyElement> = [(Field::Cc, "Cc", "A copy (⌥⌘C)")]
-            .into_iter()
-            .chain([(Field::Bcc, "Bcc", "A blind copy (⌥⌘B)")])
+        let words = [
+            (Field::Cc, "Cc", "A copy (⌥⌘C)"),
+            (Field::Bcc, "Bcc", "A blind copy (⌥⌘B)"),
+        ];
+        let words: Vec<AnyElement> = (words.into_iter())
             .filter(|(field, ..)| !self.shows(*field, cx))
             .map(|(field, label, tip)| {
                 let what = format!("{} button", field.name());

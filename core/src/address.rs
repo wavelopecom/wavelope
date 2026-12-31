@@ -136,10 +136,7 @@ fn parse_one(part: &str) -> Option<Address> {
 /// The name before an address: unquoted, if it's in quotes.
 fn name_of(name: &str) -> String {
     let name = name.trim();
-    let name = match name
-        .strip_prefix('"')
-        .and_then(|name| name.strip_suffix('"'))
-    {
+    let name = match name.strip_circumfix('"', '"') {
         Some(quoted) => unescape(quoted),
         None => name.trim_matches('"').to_string(),
     };

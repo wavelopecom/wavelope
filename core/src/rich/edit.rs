@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use super::{IMAGE, Kind, Paragraph, Rich, Span, Style};
+use super::{IMAGE, Kind, Paragraph, Rich, Span, Style, strip_start};
 
 impl Rich {
     /// Replaces `range` with `text`, its line breaks starting paragraphs. What's inserted gets
@@ -279,10 +279,7 @@ impl Rich {
         let word = (self.text[..offset].rsplit(char::is_whitespace).next()).unwrap_or("");
         let start = offset - word.len();
         let word = without_punctuation(word);
-        let starts = |scheme: &str| {
-            (word.get(..scheme.len())).is_some_and(|start| start.eq_ignore_ascii_case(scheme))
-                && word.len() > scheme.len()
-        };
+        let starts = |scheme| strip_start(word, scheme).is_some_and(|rest| !rest.is_empty());
         let url = if starts("https://") || starts("http://") {
             word.to_string()
         } else if starts("www.") {

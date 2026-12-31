@@ -191,13 +191,9 @@ pub(super) fn room(bytes: usize, width: Pixels, em: Pixels, letter: Pixels) -> S
     let wanted = ((width - last_width) / letter.max(px(1.))).ceil().max(0.) as usize;
     let mut letters = wanted.min(spare);
     // What's left takes no room: word joiners, three bytes each, and a grapheme joiner for two
-    // left over; one byte left over is a letter more (or less, with no bytes for more).
+    // left over; one byte left over is a letter more.
     if (spare - letters) % 3 == 1 {
-        if letters < spare {
-            letters += 1;
-        } else {
-            letters -= 1;
-        }
+        letters += 1;
     }
     let left = spare - letters;
     let mut out = String::with_capacity(bytes);
