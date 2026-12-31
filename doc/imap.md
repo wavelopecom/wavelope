@@ -1,6 +1,6 @@
 # IMAP, SMTP and several accounts
 
-A plan for [TASK.md](../TASK.md)'s "IMAP and STMP integration and multi account support", written 2026-12-26. Nothing of it is built yet. The use case is a Gmail account beside the Fastmail one, its spam folder included, signed in to with an app password.
+A plan for [TASK.md](../TASK.md)'s IMAP, SMTP and multi-account support, written 2026-12-26. Nothing of it is built. The use case is a Gmail account beside the Fastmail one, its spam folder included, signed in to with an app password.
 
 ## The questions
 
@@ -8,7 +8,7 @@ A plan for [TASK.md](../TASK.md)'s "IMAP and STMP integration and multi account 
 
 **The screens and the store, no. A few behaviors on IMAP accounts, yes.** Fastmail over JMAP loses nothing, as long as IMAP is a second engine beside it and not a common layer both are squeezed into.
 
-It fits because the app only talks to SQLite. The sync already hands the store neutral values (`ServerEmail`, `Outgoing`, `Pending`), and a message already has a set of mailboxes and keywords, which is what Gmail's labels are. What JMAP's server does for us and IMAP's doesn't is work, not compromise: decoding MIME, building it, threading, and keeping track of where a message is.
+The app only talks to SQLite, the sync hands the store neutral values (`ServerEmail`, `Outgoing`, `Pending`), and a message already has a set of mailboxes and keywords, which is what Gmail's labels are. Decoding MIME, building it, threading and tracking where a message is would be ours to do.
 
 These would be worse on an IMAP account:
 
@@ -48,9 +48,7 @@ Two details: the size stated is the encoded one, so a base64 file's is estimated
 
 **Yes, and one part is simpler than today.** UIDs only go up and never shift, so going from the newest down by UID range can stop and go on anywhere, and doesn't need the check pass `Email/query`'s positions do. As now, only the text and headers are fetched, never the attachments.
 
-**Gmail's daily limit is the constraint, not IMAP.** Google allows [2,500 MB a day down and 500 MB up](https://support.google.com/a/answer/1071518) over IMAP. Past it the account is suspended, typically for an hour and up to 24. (That page is Workspace's; we should assume the same for personal accounts.) At an assumed 50 KB of text and headers for each message, that's 50,000 messages a day at the very most.
-
-So the backfill counts its bytes and stops for the day at 1,500 MB, saying so in Settings. That leaves room for new mail, attachments and other clients. A mailbox of 100,000 messages would take three to four days to be complete by that assumption, with the newest mail there in the first minutes.
+**Gmail's daily limit is the constraint, not IMAP.** Google allows [2,500 MB a day down and 500 MB up](https://support.google.com/a/answer/1071518) over IMAP, and past it suspends the account for an hour to a day. (That page is Workspace's; we should assume the same for personal accounts.) So the backfill counts its bytes and stops for the day at 1,500 MB, saying so in Settings, which leaves room for new mail, attachments and other clients. At an assumed 50 KB of text and headers a message, 100,000 messages take three to four days, the newest there in the first minutes.
 
 ## What was checked
 
@@ -98,11 +96,11 @@ These decide details below and can't be known without signing in. The first phas
 
 The state is the engine's own: JMAP's string, or IMAP's `UIDVALIDITY`, `UIDNEXT` and `HIGHESTMODSEQ` for each folder. Records and cards stay in the JMAP engine.
 
-Not done: IMAP dressed up as JMAP requests. It would have to imitate queries, blobs and `onSuccessUpdateEmail`, and hide the failures above.
+IMAP isn't dressed up as JMAP requests: that would have to imitate queries, blobs and `onSuccessUpdateEmail`, and hide the failures above.
 
 ### Accounts in the store
 
-**One database, several accounts.** One inbox, one set of contacts, search and undo across all of it are what's asked for. A database for each account would make all of them hard.
+**One database, several accounts:** one inbox, one set of contacts, and search and undo across all of it.
 
 - **`accounts`**: its id (never used again), kind, servers, username, name, order. The account there is becomes the first.
 - **`emails.account_id`**, and `sync_state` by account. A move or a send goes to its own message's account.

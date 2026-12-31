@@ -1,29 +1,18 @@
 # Rune or gpui for Wavelope
 
-Should all of Wavelope move from gpui to [Rune](https://github.com/anomalyco/rune), with an iPhone app coming? To find out, the message editor and the message animations were built again in Rune: [rune-poc/](../rune-poc/README.md). [rune.md](rune.md) has what the iPhone proof of concept showed before it. Rune is at `24916ef` here, gpui at the revision `Cargo.lock` has (`9fa23a0`), on 22 December 2026.
+Should all of Wavelope move from gpui to [Rune](https://github.com/anomalyco/rune), with an iPhone app coming? To find out, the message editor and the message animations were built again in Rune: [rune-poc/](../rune-poc/README.md). Compared on 22 December 2026, Rune at `24916ef` and gpui at `9fa23a0`. [rune.md](rune.md) has what the iPhone proof of concept showed before it.
 
 ## The answer
 
 **Don't move the Mac app. Share its core instead, and keep Rune for the iPhone app's screens.**
 
-- Rune is good enough. The editor and the motion came out close to the Mac app's, in much less code, and typing in it is no slower. Nothing found rules it out technically.
-- A move buys the Mac app little. Its editor, folds and flights are written, tested and fast enough. About 56,000 of the 80,000 lines outside the tests' own files are in files that use gpui, and so are the off-screen scenarios.
-- The iPhone isn't a reason to move it. An iPhone app needs its own screens whichever framework draws them. What it can share is the store, the sync, the parsing and the rich text, and most of that doesn't use gpui.
-- gpui has an iOS backend as well. That was new to these notes, and it takes away "only Rune can do both".
+- Rune is good enough: the editor and the motion came out close to the Mac app's, in much less code, and typing is no slower.
+- A move buys the Mac app little. Its editor, folds and flights are written, tested and fast enough, and about 56,000 of its 80,000 lines outside the tests' own files are in files that use gpui.
+- The iPhone isn't a reason to move it. An iPhone app needs its own screens whichever framework draws them. What it can share is the core, which has been a crate of its own since Phase 8 ([`core/`](development.md#code)).
+- gpui has an iOS backend as well, so Rune isn't the only one that does both.
 - Rune is two months old, with no release. The two commits this repository pins, three days apart, have 1,009 commits between them.
 
-## What was built
-
-The editor: recipients as pills with suggestions, Cc and Bcc, rich text with its keys and toolbar, lists and quotes as they're typed, the link popup, English and Slovak spellchecking, `⌘S` through the misspellings, diacritics as you type, the reply's hidden quote, files, drafts, discarding with undo, and sending. The motion: unread corners that fold and unfold, a message filed or sent that becomes an envelope and flies into its drawer, the list closing up behind it, undo flying it back, the next message sliding up, and Reduce Motion.
-
-Left out, so not proven:
-
-- the keyboard's layout following the message's language
-- a pill's × and picture, and the card over it
-- inline pictures in the text, forwards, and uploads with their progress
-- file rows by keyboard
-- the store and the sync: mail and drafts are in memory
-- running the editor on an iPhone. Its library builds for the simulator, and that's all that was tried
+Look at it again when all of these hold: Rune has releases, two or three updates of the pinned commit have gone by without trouble, an editor on it can hold a real reply's quote, and keeping two sets of screens is a cost that's felt.
 
 ## Side by side
 
@@ -38,47 +27,26 @@ Left out, so not proven:
 | Release binary, stripped | 29.5 MB, the whole app | 46.6 MB, the editor and a list |
 | Crates it depends on | 318, the whole app | 55, most of them Rune's own |
 
-How to read it:
-
-- **Lines.** The Mac editor does more: the list above, saving to the store, and errors from it. The gap would narrow in a full port. The text field is the part that wouldn't come back.
-- **Times.** Release builds on this Mac, 205 keys, spellchecking on, CPU only: handling the key and building the frame, without the GPU's part. gpui drew Wavelope's whole window and Rune a page alone, so part of the difference is that. A frame at 120 Hz has 8.3 ms: nobody would feel either.
-- The Rune figures come from `cargo test --release --lib measure -- --ignored --nocapture` in `rune-poc/`. gpui's came from the same measurement in a temporary off-screen scenario, not kept.
+- **Lines.** The Mac editor does more, so the gap would narrow in a full port. Left out of the proof of concept: the keyboard's layout following the language, a pill's × and card, inline pictures, forwards, uploads, file rows by keyboard, the store and the sync.
+- **Times.** Release builds on this Mac, 205 keys, spellchecking on, CPU only. gpui drew the whole window and Rune a page alone. A frame at 120 Hz has 8.3 ms: nobody would feel either. Rune's come from `cargo test --release --lib measure -- --ignored --nocapture` in `rune-poc/`.
 
 ## Where Rune is better
 
-- **Text editing is built in:** rich text, lists, undo, selection, pills, composed characters and the clipboard with its HTML. In gpui all of it is ours to write and keep up.
-- **State is plain.** The view is a function of one struct and a handler changes the struct. There are no entities, subscriptions or focus handles to keep in step.
-- **Motion takes less.** A shape's shadow follows its outline, so a folded corner is a shape with a shadow. gpui only blurs boxes, so `fold/paper.rs` draws the shadow around the corner itself.
-- **Tests are quicker to write and run.** `App::headless_runtime` gives the whole app to a normal `cargo test`: all 52 tests take 2 seconds, and they need no window. Debug builds also take pictures and play scripts of keys (`--snap`, `--script`, `--strip`).
-- **Hunspell is included,** and agrees with ours on all 73,532 words compared, English and Slovak, leaving out eight that end in a full stop, which the app never asks about. Its suggestions are usually as good and faster.
+- **Text editing is built in:** rich text, lists, undo, selection, pills, composed characters and the clipboard with its HTML. In gpui all of it is ours to keep up.
+- **State is plain.** The view is a function of one struct, with no entities, subscriptions or focus handles to keep in step.
+- **Motion takes less.** A shape's shadow follows its outline. gpui only blurs boxes, so `fold/paper.rs` draws the shadow around a folded corner itself.
+- **Tests are quicker to write and run.** The whole app runs in a normal `cargo test`, without a window.
+- **Hunspell is included,** and agrees with ours on all 73,532 words compared, English and Slovak.
 
-## Where gpui is better, or Rune falls short
+## Where it falls short
 
-- **Rich text is flatter in Rune.** A block is one of a paragraph, a heading, a list item or a quote. So there are no quotes in quotes, no lists in quotes, no tables and no alignment, and lists go three levels under the first rather than our four. Mail has all of these. The reply's quote would lose them, or need our own editor again. At the commit pinned here a table is damaged, not only flattened: its cells run together, so `Item`, `Price`, `Chair`, `40` come back as `ItemPriceChair40` (tried at `cdd4e5f`). Since 27 December 2026 ([#12653](https://github.com/anomalyco/rune/pull/12653)) it's read as a line for each row with a tab between cells, so the text survives and the table still doesn't. That's from its source and tests, not tried here.
-- **Spellchecking had to be ours.** Rune's own uses macOS's checker and can't be told a field's language. Ours goes over its engine, as in the Mac app.
-- **A few suggestions rank lower.** `stretnute` has the word meant 8th, where `spellbook` has it 3rd.
-- **No place for a range of text, at the commit pinned here.** Only the focused field says where its selection is drawn, so the link popup remembers where its words were, and is out of place if the window is resized while it's open. Rune has a function for it since 27 December 2026 ([#12611](https://github.com/anomalyco/rune/pull/12611)): `text_range_rects` takes any range of a field, focused or not, and gives a box for each row it's drawn on. It's asked from a handler (`Tx`), not while the view is built, so the popup would ask as it opens and again after a resize. `text_caret_geometry`, added with it, gives the caret's place at any byte, and the row it's on. Read in its source, not tried: `rune-poc/` keeps its way around until its pin is raised.
-- **Shortcuts on the number row** go by the character typed, not the key. `⌘⇧8` on a Slovak layout isn't sure to arrive. The Mac app handles this in `keys.rs`.
-- **It moves fast and much of what's needed is hidden from its docs** (`#[doc(hidden)]`), so names are found by reading its source. In a release build `--snap` is silently ignored and the app opens a window.
+- **Its rich text is flat.** There are no quotes in quotes, no lists in quotes, no tables and no alignment, and mail has all of these. We asked for three parts of it in [#11725](https://github.com/anomalyco/rune/issues/11725). It was closed on 27 December 2026 with a table's cells kept apart as it's read ([#12653](https://github.com/anomalyco/rune/pull/12653)) and the rest out of scope: `TextEdit` is meant to stay flat, and a richer editor belongs in a crate on top of it ([#7435](https://github.com/anomalyco/rune/issues/7435)). So moving means writing our own editor again, and most of what `TextEdit` saves is gone.
+- **Spellchecking had to be ours.** Rune's uses macOS's checker and can't be told a field's language.
+- **Shortcuts on the number row** go by the character typed, not the key, so `⌘⇧8` on a Slovak layout isn't sure to arrive.
+- **It moves fast, and much of it is hidden from its docs** (`#[doc(hidden)]`). Where a range of text is drawn, which the link popup needs, was missing at the pinned commit and has been there since 27 December 2026 (`text_range_rects`, [#12611](https://github.com/anomalyco/rune/pull/12611)). It takes no pull requests, only issues.
 
 ## The iPhone
 
-Rune is ahead there. The proof of concept in `ios/` has run on a phone, with swipes, haptics and the back gesture.
+Rune is ahead there: `ios/` has run on a phone, with swipes, haptics and the back gesture. gpui's backend, `gpui_ios`, has touch, UIKit text input, the safe area and a back gesture, and no file pickers yet. Its example ran in the simulator at our revision. How it feels on a phone wasn't tried. Background sync, notifications and signing are native work with either.
 
-gpui's own backend, `gpui_ios`, is 3,500 lines in Zed's repository: touch, UIKit text input, the safe area, a back gesture. Its example was built at our locked revision and ran in the simulator. File pickers aren't written yet. How it scrolls, selects text by touch and feels on a phone wasn't tried.
-
-What the framework doesn't decide: background sync, notifications and signing are native work with either.
-
-## What Rune's makers say
-
-Rune takes no pull requests, only issues. A full document editor, with nested quotes and tables, was asked for in [#7435](https://github.com/anomalyco/rune/issues/7435) and turned down on 15 December 2026: `TextEdit` is meant to stay flat, and a richer editor belongs in a crate of its own on top of Rune. They do welcome small requests for what an app can't add from outside: where a range of text is drawn, asked for in [#9625](https://github.com/anomalyco/rune/issues/9625), where we said what the link popup needs, was added on 27 December 2026 and covers all we asked for.
-
-Ours is [#11725](https://github.com/anomalyco/rune/issues/11725), opened on 22 December 2026, in three parts that don't depend on each other: a table's cells kept apart as it's read, a quote depth for each line, and simple table rows. It was closed on 27 December 2026 with the first part done ([#12653](https://github.com/anomalyco/rune/pull/12653)) and the other two left out of scope, `TextEdit` staying flat as in #7435. So a reply's quote would still lose its nesting and its tables, and moving the Mac app means writing our own editor on Rune, or finding one: most of what `TextEdit` saves is gone. It's one more reason for the answer above.
-
-## What to do next
-
-1. **Make the core a crate of its own:** the store, sync, parsing, rich text, spelling and addresses. It's needed for any iPhone app, it changes nothing on the Mac, and it commits to neither framework. **Done in Phase 8:** [`core/`](development.md#code) builds for an iPhone. Neither proof of concept uses it yet.
-2. **Write mail on the phone in Rune.** Put this editor in `ios/` and try it on a real iPhone: the keyboard, autocorrect, dictation, selecting by touch, VoiceOver. It's still the biggest unknown.
-3. **If that disappoints, try the same screen in `gpui_ios`** before choosing. The Mac's own text field might come along.
-
-Look at moving the Mac app again when all of these hold: Rune has releases, two or three updates of the pinned commit have gone by without trouble, its rich text can hold a real reply's quote (now that #11725 is closed, likely through an editor crate someone else keeps up), and the iPhone app has made keeping two sets of screens a cost that's felt.
+Next, write mail on the phone in Rune: put this editor in `ios/` and try the keyboard, autocorrect, dictation, selecting by touch and VoiceOver on a real iPhone. It's the biggest unknown. If it disappoints, try the same screen in `gpui_ios` before choosing.
