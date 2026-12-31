@@ -664,7 +664,10 @@ impl Root {
     // MARK: Pages
 
     fn open_email(&mut self, id: EmailId, window: &mut Window, cx: &mut Context<Self>) {
-        if !save_before_leaving(Some(window), cx) {
+        let again = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.open_email(id, window, cx)
+        };
+        if self.asks_to_leave_editor(window, cx, again) || !save_before_leaving(Some(window), cx) {
             return;
         }
         if let Ok(true) = cx.store().in_drafts(id) {
@@ -714,7 +717,9 @@ impl Root {
     }
 
     fn show_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !save_before_leaving(Some(window), cx) {
+        if self.asks_to_leave_editor(window, cx, Self::show_list)
+            || !save_before_leaving(Some(window), cx)
+        {
             return;
         }
         self.page = Page::List;
@@ -725,7 +730,10 @@ impl Root {
     }
 
     fn set_tab(&mut self, mailbox: Mailbox, window: &mut Window, cx: &mut Context<Self>) {
-        if !save_before_leaving(Some(window), cx) {
+        let again = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.set_tab(mailbox, window, cx)
+        };
+        if self.asks_to_leave_editor(window, cx, again) || !save_before_leaving(Some(window), cx) {
             return;
         }
         // From the drawers on the page, still theirs, if it's one of them.
@@ -794,9 +802,24 @@ impl Root {
     /// ⌘W: closes the window, the app running on (`crate::closing_main_window`). A message being
     /// written takes ⌘W itself, and closes (`ComposeView::close`).
     pub fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if crate::closing_main_window(window, cx) {
+        if !self.asks_to_close(window, cx) && crate::closing_main_window(window, cx) {
             window.remove_window();
         }
+    }
+
+    /// Before the window closes: whether it asks about a contact's changes first
+    /// (`asks_to_leave_editor`), to close once they may go.
+    pub fn asks_to_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.asks_to_leave_editor(window, cx, Self::close_window)
+    }
+
+    /// Before the app quits, the same; the window comes forward to ask.
+    pub fn asks_to_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let asks = self.asks_to_leave_editor(window, cx, |_, _, cx| cx.defer(crate::quit));
+        if asks && !crate::off_screen() {
+            window.activate_window();
+        }
+        asks
     }
 
     /// `editor` is on the page: what's written there shows, not on one gone from.
@@ -824,13 +847,16 @@ impl Root {
 
     /// Does `action` to the message the page is about (once asked, if it asks first:
     /// `confirm::act`); on a list, to every row marked, or with a count to as many from the
-    /// cursor down (`MailList::targets`), asked once for all of them. On a contact's page, `q`,
-    /// `s` and `e` move the contact instead (`move_contacts`).
+    /// cursor down (`MailList::targets`), asked once for all of them. On a contact's page with no
+    /// row marked, `q`, `s` and `e` move the contact instead (`move_contacts`).
     fn act(&mut self, action: MailAction, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu = None;
         let count = marks::take(cx);
-        // On a contact's page, `q`, `s` and `e` move them, not their mail.
-        if let Some(to) = action.contacts_group()
+        // On a contact's page, `q`, `s` and `e` move them, not their mail, unless some of it's
+        // marked to do it to.
+        let marked = matches!(self.page, Page::List) && self.list.read(cx).targets(None).is_some();
+        if !marked
+            && let Some(to) = action.contacts_group()
             && let Some(ids) = self.contacts_to_move(count, cx)
         {
             return self.move_contacts(ids, to, window, cx);
@@ -1347,7 +1373,10 @@ impl Root {
     // MARK: Search, menus, going back
 
     fn find(&mut self, _: &Find, window: &mut Window, cx: &mut Context<Self>) {
-        if !save_before_leaving(Some(window), cx) {
+        let again = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.find(&Find, window, cx)
+        };
+        if self.asks_to_leave_editor(window, cx, again) || !save_before_leaving(Some(window), cx) {
             return;
         }
         self.open_menu = None;

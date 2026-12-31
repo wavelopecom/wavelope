@@ -45,7 +45,10 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !save_before_leaving(Some(window), cx) {
+        let again = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.open_contacts(group, window, cx);
+        };
+        if self.asks_to_leave_editor(window, cx, again) || !save_before_leaving(Some(window), cx) {
             return false;
         }
         self.in_contacts = true;
@@ -70,7 +73,10 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !save_before_leaving(Some(window), cx) {
+        let again = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.show_contact(id, from_elsewhere, window, cx)
+        };
+        if self.asks_to_leave_editor(window, cx, again) || !save_before_leaving(Some(window), cx) {
             return;
         }
         if *self.list.read(cx).mode() == ListMode::Contact(id) && matches!(self.page, Page::List) {
@@ -124,7 +130,10 @@ impl Root {
         let Some(contact) = contact.filter(Contact::editable) else {
             return;
         };
-        if !save_before_leaving(Some(window), cx) {
+        let again = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.edit_over_page(id, from, window, cx)
+        };
+        if self.asks_to_leave_editor(window, cx, again) || !save_before_leaving(Some(window), cx) {
             return;
         }
         // One being edited already, left for this one.
@@ -163,6 +172,50 @@ impl Root {
         cx.notify();
     }
 
+    /// Asks, before the contact's editor on the page is left with something changed there not
+    /// saved; yes loses it and goes on to `then`, what would have left it. Whether it asked (or
+    /// is asking already): the page stays till then.
+    pub(super) fn asks_to_leave_editor(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> bool {
+        let Page::EditContact { view, .. } = &self.page else {
+            return false;
+        };
+        let editor = view.read(cx);
+        if !editor.has_changes(cx) {
+            return false;
+        }
+        if self.asking.is_some() {
+            return true;
+        }
+        let id = editor.id();
+        let contact = id.and_then(|id| cx.store().contact(id).ok().flatten());
+        let name = contact.as_ref().map(|contact| contact.shown_name());
+        let words = Words::discard_edits(name);
+        let what = match id {
+            Some(id) => format!("discarding the changes to contact {id}"),
+            None => "discarding a new contact".to_string(),
+        };
+        let about = vec![About::Button("cancel-contact")];
+        let view = view.clone();
+        confirm::ask(
+            self,
+            words,
+            what,
+            about,
+            window,
+            cx,
+            move |this, window, cx| {
+                view.update(cx, |editor, _| editor.discard());
+                then(this, window, cx);
+            },
+        );
+        true
+    }
+
     /// Back from the editor, to the page it was over as it was left, and to the window it was
     /// opened from; saved (`saved`), the contact selected on the index, a new one's page shown.
     pub(super) fn leave_editor(
@@ -171,6 +224,13 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if saved.is_none()
+            && self.asks_to_leave_editor(window, cx, |this, window, cx| {
+                this.leave_editor(None, window, cx)
+            })
+        {
+            return;
+        }
         let Page::EditContact { view, back, from } = self.page.clone() else {
             return;
         };
@@ -357,7 +417,10 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !save_before_leaving(Some(window), cx) {
+        let again = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.open_settings(over_index, window, cx)
+        };
+        if self.asks_to_leave_editor(window, cx, again) || !save_before_leaving(Some(window), cx) {
             return;
         }
         self.open_menu = None;
@@ -458,6 +521,14 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // What's changed of a contact goes before it's written over: back is the page under it.
+        let again = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.leave_editor(None, window, cx);
+            this.show_compose_page(kind, window, cx);
+        };
+        if self.asks_to_leave_editor(window, cx, again) {
+            return;
+        }
         // The one written before is done first: the new one starts from the keyboard it had.
         if let Page::Compose { view, .. } = &self.page {
             if !view.clone().update(cx, |view, cx| view.leave(window, cx)) {

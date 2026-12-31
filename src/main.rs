@@ -576,9 +576,8 @@ fn main() {
         keys::let_shift_option_tab_through();
         input_log::start(cx);
         keys::log_keystrokes(cx);
-        cx.on_action(|_: &Quit, cx| {
-            quit(cx);
-        });
+        // Once the window it's pressed in is done with the key: that may have to ask first.
+        cx.on_action(|_: &Quit, cx| cx.defer(quit));
         // However the app quits (⌘Q, the Dock, logging out): a vacuum stopped (rolled back), then
         // what's being written saved (⌘Q did, `quit`), and everything archived.
         cx.on_app_quit(|cx| {
@@ -716,14 +715,17 @@ fn main_window_options(display_id: Option<DisplayId>, bounds: WindowBounds) -> W
     }
 }
 
-/// ⌘Q: what's being written saved, the app quits.
-fn quit(cx: &mut App) -> bool {
-    if !compose::save_before_leaving(None, cx) {
-        return false;
+/// ⌘Q: what's being written saved, the app quits. A contact's changes not saved: it asks first.
+fn quit(cx: &mut App) {
+    let asks = root::main_window_open(cx).is_some_and(|main| {
+        main.update(cx, |root, window, cx| root.asks_to_quit(window, cx))
+            .unwrap_or(false)
+    });
+    if asks || !compose::save_before_leaving(None, cx) {
+        return;
     }
     log::info!("quit");
     cx.quit();
-    true
 }
 
 /// What the app does whichever window is in front, or with none: ⌘W in the main window (which
@@ -817,7 +819,12 @@ pub fn open_as_main_window<V: Render>(
 ) -> WindowHandle<V> {
     cx.open_window(place_window(options), |window, cx| {
         theme::scale_window(window);
-        window.on_window_should_close(cx, closing_main_window);
+        window.on_window_should_close(cx, |window, cx| {
+            let root = window.root::<Root>().flatten();
+            let asks =
+                root.is_some_and(|root| root.update(cx, |root, cx| root.asks_to_close(window, cx)));
+            !asks && closing_main_window(window, cx)
+        });
         cx.new(|cx| view(window, cx))
     })
     .expect("failed to open the window")

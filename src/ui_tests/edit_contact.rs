@@ -1,7 +1,8 @@
 //! Editing a contact: `i` on their page (or the card's Edit, or on the index), their name, another
 //! address (the empty field at the end grows another), one dragged by its handle above another and
 //! moved with ⌥↓ and ⌥↑ (the empty field staying last), one taken off,
-//! what's wrong said and nothing saved, Escape leaving it; an address that's someone else's
+//! what's wrong said and nothing saved, Escape leaving it, once asked where something was changed
+//! (so with another tab, ⌘W, ⌘N and a click on Cancel); an address that's someone else's
 //! refused (an address is one contact's: merging is `merge`'s); her language, on her card and
 //! picked in the editor; her picture, an image dropped on it (choosing one is macOS's panel,
 //! which nothing reaches off screen), and taken off; a contact added by hand (New contact, at the
@@ -162,7 +163,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     let gone = ui.sql("select count(*) from contact_addresses where address = 'jana@work.example'");
     ui.equals("no one's", gone.as_str(), "0")?;
 
-    ui.step("What isn't an address is said, and nothing saved; Escape leaves it as it was");
+    ui.step(
+        "What isn't an address is said, and nothing saved; Escape asks, then leaves it as it was",
+    );
     ui.key("i tab tab cmd-a");
     ui.type_text("jana@");
     ui.key_logs(
@@ -172,11 +175,33 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.wait(Duration::from_millis(300));
     ui.shot("wrong-address");
-    ui.key_logs(
-        "escape",
-        "Escape leaves it",
-        &format!("cancelled editing contact {jana}"),
-    )?;
+    let asked = format!("asked about discarding the changes to contact {jana}");
+    let stayed = format!("cancelled discarding the changes to contact {jana}");
+    let left = format!("cancelled editing contact {jana}");
+    ui.key_logs("escape", "Escape asks: something was changed", &asked)?;
+    ui.wait(Duration::from_millis(400));
+    let pointed = ui.log_since("question points at the cancel-contact button");
+    ui.check("beside Cancel", pointed)?;
+    ui.shot("discard-changes");
+    ui.key_logs("escape", "Escape again: no", &stayed)?;
+    ui.type_text("w");
+    for (key, what) in [
+        ("cmd-w", "⌘W asks too, the window still open"),
+        ("cmd-f", "and ⌘F"),
+        ("cmd-n", "and ⌘N"),
+        ("cmd-,", "and the settings"),
+    ] {
+        ui.key_logs(key, what, &asked)?;
+        ui.key_logs("escape", "not discarded", &stayed)?;
+        let gone = ui.log_since(&left) || ui.windows() != 1;
+        ui.check("the editor's still there", !gone)?;
+    }
+    let cancel = ui.at("cancel contact button").expect("Cancel");
+    ui.log_mark();
+    ui.click(cancel);
+    let asks = ui.log_since(&asked);
+    ui.check("a click on Cancel, as Escape does", asks)?;
+    ui.key_logs("enter", "Return discards them", &left)?;
     let saved = ui.sql(&addresses);
     ui.equals("nothing saved", saved.as_str(), "jana.novakova@zoznam.sk")?;
 
@@ -196,11 +221,19 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("the address still Rust Digest's", theirs, digest.clone())?;
     let place = ui.mailbox_of(issue);
     ui.equals("its issue still in News", place.as_str(), "news")?;
+    let tab = ui.at("tab inbox").expect("the inbox's tab");
+    ui.log_mark();
+    ui.click(tab);
+    let asks = ui.log_since(&asked) && !ui.log_since("showed tab inbox");
+    ui.check("a click on another tab asks, and doesn't go yet", asks)?;
+    ui.key_logs("enter", "discarded, that tab shows", "showed tab inbox")?;
+    ui.key_logs("$", "⇧4: the contacts again", "showed tab contacts")?;
     ui.key_logs(
-        "escape",
-        "Escape leaves it",
-        &format!("cancelled editing contact {jana}"),
+        "g l l l",
+        "l to J: Jana",
+        &format!("selected contact {jana}"),
     )?;
+    ui.key_logs("enter", "her page", &format!("showed contact {jana}"))?;
     let saved = ui.sql(&addresses);
     ui.equals("nothing saved", saved.as_str(), "jana.novakova@zoznam.sk")?;
 
@@ -460,6 +493,14 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.key_logs("escape", "Escape leaves it", "cancelled adding a contact")?;
     ui.key_logs("n", "n adds one too", "adding a contact")?;
+    ui.type_text("Nobody");
+    ui.key_logs(
+        "escape",
+        "Escape asks",
+        "asked about discarding a new contact",
+    )?;
+    ui.key_logs("enter", "Return leaves it", "cancelled adding a contact")?;
+    ui.key_logs("n", "n again: empty", "adding a contact")?;
     ui.type_text("Zuzana Malá");
     ui.key("tab tab");
     ui.type_text("zuzana@example.sk");

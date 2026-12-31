@@ -6,7 +6,8 @@
 //! spam"), but for what came in the last 30 seconds, and `t` there does the messages it's pressed
 //! on; merging contacts (`m` on the index) makes
 //! them one for good, what they differ in picked in the question (`choices.rs`); blocking a
-//! contact (`e` on the index or their page) sends all their mail to Blocked.
+//! contact (`e` on the index or their page) sends all their mail to Blocked; leaving a contact's
+//! editor loses what's changed there and not saved.
 //! Beside what it's about, a bubble with the question and its two answers (`references/
 //! questions.html`, Bubble, by what it's about; dimmed around it: `bubble.rs`), its tail pointing
 //! at it, the page dimmed but for it: the thread's subject, who wrote the message, the row, the bar
@@ -810,6 +811,16 @@ impl Words {
             Back::Nothing => "It was deleted elsewhere: what you've written since goes for good.",
         };
         Words::question("Discard this draft?", detail, "Discard", true)
+    }
+
+    /// Whether to leave a contact's editor with what's changed not saved: `name`, who's edited, or
+    /// none for one not added yet.
+    pub fn discard_edits(name: Option<&str>) -> Self {
+        let detail = match name {
+            Some(name) => format!("What you changed about {name} isn't saved."),
+            None => "The new contact isn't saved.".to_string(),
+        };
+        Words::question("Discard your changes?", detail, "Discard", true)
     }
 
     /// About `count` messages marked at once (`MailList::targets`), some of which ask (an

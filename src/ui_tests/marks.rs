@@ -6,7 +6,8 @@
 //! row marked, and ⌘Z undoes all of it at once, their envelopes gathering into the one that flies
 //! and splitting from it as it comes back, and ⇧⌘Z does it again; a question asked once for all of them (Escape
 //! keeping them marked), two of one sender's going the same way; refused for all, they stay
-//! marked. In the Contacts tab too, and in a search's results. The tabs are on ⇧1…⇧4.
+//! marked. In the Contacts tab too, on a contact's page (`q`, `s` and `e` then act on the rows, not
+//! on them), and in a search's results. The tabs are on ⇧1…⇧4.
 
 use std::time::Duration;
 
@@ -550,6 +551,35 @@ pub fn run(ui: &mut Ui) -> Checked {
         started && one,
     )?;
     ui.key_logs("escape", "Escape unmarks it", "marked contacts: none")?;
+
+    ui.step("On a contact's page with rows marked, s and e act on the rows, not on the contact");
+    let jana = ui
+        .sql("select contact_id from contact_addresses where address = 'jana.novakova@zoznam.sk'");
+    let approved = format!("select approved from contacts where id = {jana}");
+    ui.key_logs(
+        "g l l l",
+        "l to J: Jana",
+        &format!("selected contact {jana}"),
+    )?;
+    ui.key_logs("enter", "her page", &format!("showed contact {jana}"))?;
+    let hers = ui.selected().expect("a message of hers");
+    ui.key_logs("d", "d: Get back to", &format!("moved email {hers} to"))?;
+    ui.equals("there", ui.mailbox_of(hers).as_str(), "later")?;
+    ui.key_logs("v", "v marks it", &format!("marked emails: {hers}"))?;
+    ui.key("s");
+    ui.wait(ms(300));
+    ui.equals("s: in Sort through", ui.mailbox_of(hers).as_str(), "inbox")?;
+    ui.equals("she's still approved", ui.sql(&approved).as_str(), "1")?;
+    ui.key("s");
+    ui.wait(ms(300));
+    ui.equals(
+        "s with none marked moves her",
+        ui.sql(&approved).as_str(),
+        "0",
+    )?;
+    ui.key("cmd-z");
+    ui.wait(ms(300));
+    ui.equals("⌘Z: approved again", ui.sql(&approved).as_str(), "1")?;
 
     ui.step("In a search's results");
     ui.key_logs("!", "⇧1: the inbox", "showed tab inbox")?;

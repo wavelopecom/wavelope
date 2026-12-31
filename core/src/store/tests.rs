@@ -2754,6 +2754,58 @@ fn a_language_picked_for_a_contact_is_where_mail_to_each_of_their_addresses_star
 }
 
 #[test]
+fn an_edit_says_whether_it_changes_anything() {
+    let store = Store::open_in_memory().unwrap();
+    let id = store
+        .save_contact(&ContactEdit {
+            name: "Jana".into(),
+            company: "Acme".into(),
+            addresses: vec!["jana@example.com".into(), "jana@example.org".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    let jana = store.contact(id).unwrap().unwrap();
+    let opened = ContactEdit {
+        id: Some(id),
+        opened: Some(jana.clone()),
+        name: jana.name.clone(),
+        company: jana.company.clone(),
+        addresses: jana.addresses.clone(),
+        ..Default::default()
+    };
+    assert!(!opened.changes_anything());
+    // What saving tidies away isn't a change: an empty row, a space, capitals in an address.
+    let mut untidy = opened.clone();
+    untidy.name = " Jana ".into();
+    untidy.addresses[0] = "Jana@Example.com ".into();
+    untidy.addresses.push(" ".into());
+    assert!(!untidy.changes_anything());
+    let changed = |change: fn(&mut ContactEdit)| {
+        let mut edit = opened.clone();
+        change(&mut edit);
+        edit.changes_anything()
+    };
+    assert!(changed(|edit| edit.name = "Jana N.".into()));
+    assert!(changed(|edit| edit.name.clear()));
+    assert!(changed(|edit| edit.company = "Other".into()));
+    assert!(changed(|edit| edit.addresses.swap(0, 1)));
+    assert!(changed(|edit| edit.addresses.truncate(1)));
+    assert!(changed(|edit| edit.picture = PictureEdit::Remove));
+    assert!(changed(|edit| edit.logo = Some(false)));
+    assert!(changed(|edit| edit.language = Some(Language::Slovak)));
+    assert!(changed(|edit| {
+        edit.signatures = vec![(Language::Slovak, "S pozdravom".into())];
+    }));
+    // A new one: nothing typed is nothing lost.
+    assert!(!ContactEdit::default().changes_anything());
+    let typed = ContactEdit {
+        addresses: vec!["new@example.com".into()],
+        ..Default::default()
+    };
+    assert!(typed.changes_anything());
+}
+
+#[test]
 fn a_version_8_database_has_its_mail_in_one_mailbox_each() {
     let connection = Connection::open_in_memory().unwrap();
     connection

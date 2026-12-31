@@ -123,11 +123,11 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 - Everyone who has written is a contact, and approved, in the news, blocked and spammer belong to the contact, across all their addresses. An address belongs to one contact.
 - A new sender is deleted with the last of their mail deleted for good, here or on the server. Mail in the Trash still counts. If they write again, they're a new sender again. Approved, blocked and spammers stay without any mail.
 - An index lists contacts alphabetically, ignoring case and diacritics, me first in Approved, then names that start with no letter under `#`. Search finds contacts in every drawer.
-- `q`, `s` and `e` move the selected or marked contacts to Approved, New senders or Blocked. Blocking asks first and takes their mail along.
+- `q`, `s` and `e` move the selected or marked contacts to Approved, New senders or Blocked. Blocking asks first and takes their mail along. On a contact's page they move the contact, or with rows marked, the marked mail as on any list.
 - `m` merges marked contacts into the selected one if it's marked, else into the first, or into me if I'm among them. Its addresses come first, what it lacks comes from the others, and all their mail follows. Where they differ in name, picture, company, where their mail goes (Inbox, News, a new sender's, Spam, Blocked) or language, the question has each value to pick from, that one's picked at first. A language picked is for all the addresses. Merged into me, where mail goes and the language aren't asked. A drawn face isn't a picture to pick. A merge can't be undone.
 - A contact's page has their card over all their mail. The card has a switch for where their mail goes, Inbox or News, which doesn't ask. `h` and `l` go to the contacts before and after.
 - The mouse resting on a name, picture, address or recipient shows a small card with the one address that's of. An address too long for a row goes on to the next, so its domain always shows. A name or company too long ends in “…” and is still copied whole.
-- **Editing** (`i`): name, company, addresses, language and picture. Addresses are in an order, dragged or moved with `⌥↑` and `⌥↓`. The first is shown on the index, decides the language rule and, on my card, is the one mail is sent from. An address someone else has is refused: merge instead. An address taken off that has written becomes a contact of its own. What another Mac changed meanwhile stays, unless you changed it too.
+- **Editing** (`i`): name, company, addresses, language and picture. Addresses are in an order, dragged or moved with `⌥↑` and `⌥↓`. The first is shown on the index, decides the language rule and, on my card, is the one mail is sent from. An address someone else has is refused: merge instead. An address taken off that has written becomes a contact of its own. What another Mac changed meanwhile stays, unless you changed it too. Leaving with something changed, whether by Cancel, Escape, another tab, `⌘W` or `⌘Q`, asks before it's discarded.
 - **Me:** my card has my signatures, one for each language. Mail from any of my addresses is mine. I can't be blocked, a spammer or in the news.
 - **Pictures** can be JPEG, PNG, WebP, GIF, TIFF, BMP or HEIC, up to 8,192 pixels a side, 50 megapixels and 25 MB, placed in a circle and kept at up to 256 pixels. Zoomed out past its edges, a picture gets its own background color. Anyone without one has their company's logo or a drawn face, and every spammer has the same pile. Their page says which it is.
 - **Company logos:** an approved contact without a picture gets the logo their domain publishes for its mail (BIMI), unless it's a public mail provider's. It's looked up as they're approved, then every week, or every month if there was none. Your own picture always goes first. In the editor, Remove takes a logo off for good and Use Logo puts it back. A message that may not be from them shows their face beside it, not the logo. Settings' Contact pictures turns logos off, on this Mac alone.
@@ -224,7 +224,7 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 | `/` / `⌘F` | Search (`⌘F` on a thread finds in it) |
 | `w` / `⌘N`, `⌘,`, `⌘/` | New message, Settings, the shortcuts |
 | `0` / `⌘0` | The ⋮ menu, which takes `j`, `k`, `h`, `l`, `g`, `G`, Return or Space, and Escape |
-| `⌘W` / `⌘M` / `⌘Q` | Close the window, minimize it, quit |
+| `⌘W` / `⌘M` / `⌘Q` | Close the window, minimize it, quit; with a contact's unsaved changes, `⌘W` and `⌘Q` ask first |
 
 ### Lists
 
@@ -256,7 +256,7 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 
 | Key | |
 |---|---|
-| `q`, `s`, `e` | To Approved, New senders, Blocked (asks) |
+| `q`, `s`, `e` | To Approved, New senders, Blocked (asks); with mail marked on a contact's page, what they do to mail |
 | `i`, `n` | Edit the contact, add one |
 | `m` | On the index: merge those marked (asks) |
 | `←` / `→`, `↑` / `↓` | In that question: pick the value before, after; the line above, below (`h`, `l`, `k`, `j` and Tab too) |

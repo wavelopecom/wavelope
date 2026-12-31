@@ -474,6 +474,35 @@ pub struct ContactEdit {
     pub signatures: Vec<(crate::spelling::Language, String)>,
 }
 
+impl ContactEdit {
+    /// Whether saving it would change anything of what it opened as (or, a new one, add
+    /// anything): what's lost if it's left. Spaces around what's typed, capitals in an address
+    /// and an empty one aside.
+    pub fn changes_anything(&self) -> bool {
+        let (name, company, addresses) = match &self.opened {
+            Some(contact) => (
+                contact.name.as_str(),
+                contact.company.as_str(),
+                contact.addresses.as_slice(),
+            ),
+            None => ("", "", [].as_slice()),
+        };
+        let tidied = |addresses: &[String]| -> Vec<String> {
+            (addresses.iter())
+                .map(|address| address.trim().to_lowercase())
+                .filter(|address| !address.is_empty())
+                .collect()
+        };
+        self.name.trim() != name.trim()
+            || self.company.trim() != company.trim()
+            || tidied(&self.addresses) != tidied(addresses)
+            || self.picture != PictureEdit::Keep
+            || self.logo.is_some()
+            || self.language.is_some()
+            || !self.signatures.is_empty()
+    }
+}
+
 /// What's done to a contact's picture as it's saved.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum PictureEdit {

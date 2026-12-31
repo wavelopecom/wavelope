@@ -28,6 +28,7 @@ use gpui::{
 use crate::LogErr;
 use crate::address;
 use crate::avatars;
+use crate::confirm::{self, About};
 use crate::contact_picture;
 use crate::contacts;
 use crate::debug_log;
@@ -115,6 +116,10 @@ pub struct ContactEditor {
     /// Their company's logo, if it has one: whether it's their picture without one of their own,
     /// or was taken off (`Logo::off`), as it's saved.
     logo: Option<Logo>,
+    /// Whether it was taken off as this opened.
+    logo_was_off: bool,
+    /// Left with what's changed not saved: asked about already (`Root::asks_to_leave_editor`).
+    discarded: bool,
     /// What's wrong with what's written, as saving it said, or with the picture chosen.
     error: Option<SharedString>,
     /// A picture chosen, being read (`take`).
@@ -216,6 +221,7 @@ impl ContactEditor {
             .filter(|contact| contact.has_picture)
             .and_then(|contact| avatars::of(contact.id, cx));
         let logo = (contact.as_ref()).and_then(|contact| avatars::logo(contact.id, cx));
+        let logo_was_off = logo.as_ref().is_some_and(|logo| logo.off);
         let mut this = Self {
             contact: contact.clone(),
             name,
@@ -229,6 +235,8 @@ impl ContactEditor {
             signatures,
             shown,
             logo,
+            logo_was_off,
+            discarded: false,
             error: None,
             reading: None,
             cropping: None,
@@ -450,7 +458,9 @@ impl ContactEditor {
                 .map(|address| address.field.read(cx).text().to_string())
                 .collect(),
             picture: self.picture.clone(),
-            logo: self.logo.as_ref().map(|logo| !logo.off),
+            logo: (self.logo.as_ref())
+                .filter(|logo| logo.off != self.logo_was_off)
+                .map(|logo| !logo.off),
             language: self.language,
             signatures: (self.signatures.iter())
                 .map(|(language, field, was)| (*language, field.read(cx).text(), was))
@@ -458,6 +468,17 @@ impl ContactEditor {
                 .map(|(language, text, _)| (language, text.to_string()))
                 .collect(),
         }
+    }
+
+    /// Whether something here would be lost if it's left: changed, and not saved.
+    pub fn has_changes(&self, cx: &App) -> bool {
+        let choosing = self.reading.is_some() || self.cropping.is_some();
+        !self.discarded && (choosing || self.edit(cx).changes_anything())
+    }
+
+    /// Left with its changes lost, as was asked.
+    pub fn discard(&mut self) {
+        self.discarded = true;
     }
 
     fn save(&mut self, _: &Save, _: &mut Window, cx: &mut Context<Self>) {
@@ -904,7 +925,8 @@ impl ContactEditor {
                 ui::key_button("cancel contact", "Cancel", "Esc", ButtonKind::Plain, theme)
                     .relative()
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.cancel(cx)))
-                    .children(layout::logged("cancel contact button")),
+                    .children(layout::logged("cancel contact button"))
+                    .child(confirm::mark(About::Button("cancel-contact"))),
             )
             .child(
                 ui::key_button("save contact", "Save", "⌘S", ButtonKind::Primary, theme)

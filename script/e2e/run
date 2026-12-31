@@ -1374,8 +1374,21 @@ scenario_contacts() {
   shot 19c-crop
   key $KEY_RETURN
   check "Return keeps what's in the circle" wait_for 5 log_since "took a picture: "
+  log_mark
+  key $KEY_Q cmd
+  check "⌘Q asks first: the picture isn't saved" \
+    wait_for 3 log_since "asked about discarding the changes to contact $contact"
+  sleep 0.4
+  shot 19d-discard
   key $KEY_ESCAPE
-  check "Escape leaves the editor, nothing saved" \
+  check "Escape: the app runs on, the editor there" \
+    wait_for 3 log_since "cancelled discarding the changes to contact $contact"
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape asks too" \
+    wait_for 3 log_since "asked about discarding the changes to contact $contact"
+  key $KEY_RETURN
+  check "Return leaves the editor, nothing saved" \
     wait_for 3 log_since "cancelled editing contact $contact"
 
   step "Writing, known contacts are suggested under To: ↓, ↑, Return and Escape go through them"
