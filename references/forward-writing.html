@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wavelope: a forward while it's written</title>
+<!--
+  "Non-editable and styled forwards" (TASK.md): the message a forward forwards, while the forward
+  is being written, drawn as it is once it's received: in its box (references/forwarded-outline.html,
+  Bead, as built: email_view.rs's `render_forward`), its header a memo (memo.rs's
+  `render_forward`), and not to be edited. Today it's plain text under the signature, its header
+  five typed lines, in a field that can be written in (compose.rs's `under_signature`).
+
+  The box is settled. What isn't is where the files go, as a forward being written has two kinds:
+  the original's, carried, and any I attach. Four to compare (the list on the left):
+  1. As it's read: every file in the last forward's box, where reading lists them.
+  2. Files under it: one box of files under the forward's, on its own, as compose has it today.
+  3. Theirs in it, mine under it: the original's in its box, those I attach in a box of their own.
+  4. Now: as built, to compare.
+
+  Cases (above the window): a note over it; just opened, nothing written; a forward of a forward of
+  a forward; its files; its files and one of mine; pictures in it; a long one, past the page's end.
+  In the header: its images drawn or chips (an approved sender's, or not), and whether the box can
+  be taken off (nothing, or Remove on its line).
+
+  It can be tried: what's written over the forward can be typed in, the forward can only be
+  selected. The × on a file and Remove work, "Attach files…" and the paperclip add a file.
+
+  What's real: theme.rs's colours, sizes as points (CSS px), the interface's × 1.05 (UI_SCALE); the
+  window 1280 × 1050; compose's sheet, fields and band (references/compose-attachments.html, as
+  built); the signature at 90%, 18/28; the forward's box 22 in from the sheet's sides, 36 under
+  what's above it and 28 under another, 26 over its first line, rounded 10; a box of files in it 12
+  in from its line. New: the memo and the box on compose's sheet, and Remove.
+
+  Made up: the mail and the files. Keys, with nothing being typed in: ← → ways, 1–7 cases, T light
+  or dark, I images, M Remove, R puts back what was removed. What's picked is kept in localStorage
+  and in the link (#way=read&case=files&theme=dark&images=chips&remove=on).
+-->
+<style>
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  /* The page around the window: neutral grey, so it doesn't tint what's judged. */
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.945 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.500 0 0);
+    --card: oklch(0.995 0 0); --line: oklch(0.870 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  }
+  body.dark-ui {
+    color-scheme: dark;
+    --bg: oklch(0.160 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.660 0 0);
+    --card: oklch(0.200 0 0); --line: oklch(0.300 0 0); --pick: oklch(0.720 0.140 240);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header {
+    position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+    padding: 12px 24px; background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  header h1 { margin: 0 6px 0 0; font-size: 17px; font-weight: 650; }
+  .group { display: inline-flex; align-items: center; gap: 6px; }
+  .group.off { opacity: 0.4; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+  .label { font-size: 12.5px; color: var(--muted); }
+  .hint { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .hint kbd {
+    font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); min-width: 19px; height: 19px; padding: 0 4px;
+    display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; background: var(--card);
+  }
+  .hint i { font-style: normal; margin: 0 4px; opacity: 0.5; }
+
+  main { display: flex; gap: 24px; padding: 20px 24px 60px; align-items: flex-start; }
+  nav { flex: 0 0 290px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: calc(var(--header, 92px) + 20px); }
+  nav p.intro { margin: 0 2px 4px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  nav p.intro b { color: var(--ink); font-weight: 600; }
+  .item { text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 13px 9px; cursor: pointer; }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); cursor: default; }
+  .item .top { display: flex; align-items: center; gap: 8px; }
+  .item .num { font-size: 12px; font-weight: 700; color: var(--muted); min-width: 16px; }
+  .item .name { flex: 1; font-size: 14.5px; line-height: 20px; font-weight: 600; }
+  .item p { margin: 2px 0 0 24px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+
+  #stage { flex: 1; min-width: 0; }
+  .cases { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 2px 12px; }
+  .fit { position: relative; }
+  #caption { margin: 14px 2px 0; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 1120px; }
+  #caption b { color: var(--ink); font-weight: 600; }
+  #caption ul { margin: 6px 0 0; padding-left: 18px; }
+  #caption li { margin: 3px 0; }
+  #caption code { font-size: 12px; }
+
+  /* ---- The app's window (its colours are set on it: see THEMES) ---- */
+  .win {
+    position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
+    display: flex; flex-direction: column; background: var(--background); color: var(--text);
+    font-family: 'Wavelope Sans', 'Atkinson Hyperlegible Next', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28);
+  }
+  .bar { position: relative; z-index: 8; flex: none; height: 56px; display: flex; align-items: center; justify-content: center; color: var(--toolbar-text); }
+  .bar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; background: linear-gradient(var(--background), transparent); pointer-events: none; }
+  .lights { position: absolute; left: 20px; top: 21px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: oklch(0.694 0.196 26); }
+  .lights i:nth-child(2) { background: oklch(0.835 0.161 81); }
+  .lights i:nth-child(3) { background: oklch(0.728 0.217 145); }
+  .back { position: absolute; left: 88px; top: 50%; transform: translateY(-50%); height: 32px; padding: 0 10px 0 4px; display: flex; align-items: center; gap: 2px; font-size: 16.8px; font-weight: 500; }
+  .back svg { width: 21px; height: 21px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab { height: 33.6px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; font-size: 16.8px; font-weight: 600; white-space: nowrap; }
+  .tab.open { background: var(--tab-pill); color: var(--tab-pill-text); box-shadow: var(--pill-sh); }
+  .icons { position: absolute; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .icons svg { width: 19px; height: 19px; }
+
+  .page { position: relative; flex: 1; min-height: 0; }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .col { position: relative; margin: 0 auto; width: 880px; padding: 21px 0 120px; }
+  .title { margin: 0 0 20px; text-align: center; font-size: 31.5px; line-height: 39.9px; font-weight: 700; color: var(--text); }
+
+  /* A message, and who wrote it in the margin (margin.rs) */
+  .sw { position: relative; margin-bottom: 16px; }
+  .who { position: absolute; z-index: 2; top: 10px; right: calc(100% + 20px); width: 170px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+  .sw.mine > .who { right: auto; left: calc(100% + 20px); align-items: flex-start; text-align: left; }
+  .who b { font-size: 16.8px; line-height: 22px; font-weight: 600; color: var(--text); }
+  .who > span { margin-top: 2px; font-size: 14.7px; line-height: 21px; color: var(--secondary); }
+  .who .face { margin-bottom: 10px; }
+  .msg { position: relative; padding: 34px 44px 44px; background: var(--sheet); box-shadow: var(--sheet-sh); font-size: 20px; line-height: 31px; }
+  .msg p { margin: 0 0 16px; }
+  .msg p:last-child { margin-bottom: 0; }
+  .memo { margin: -10px 0 24px; padding-bottom: 17px; position: relative; font-size: 16.8px; line-height: 24.15px; }
+  .memo::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--separator) 20%, var(--separator) 80%, transparent);
+  }
+  .memo .rows { display: grid; grid-template-columns: max-content 1fr; gap: 5px 16px; align-items: baseline; }
+  .memo .k { display: flex; flex-direction: column; font-size: 14.7px; color: var(--secondary); white-space: nowrap; }
+  .memo .k .ghost { height: 0; overflow: hidden; visibility: hidden; }
+  .you { font-weight: 700; }
+
+  .face { --s: 52px; flex: none; position: relative; width: var(--s); height: var(--s); border-radius: 50%; background: var(--picture); color: var(--placeholder); display: grid; place-items: center; }
+  .face > svg { width: 56%; height: 56%; }
+  .face.photo {
+    background:
+      radial-gradient(circle at 50% 38%, var(--skin) 0 20%, transparent 21%),
+      radial-gradient(ellipse 46% 40% at 50% 100%, var(--shirt) 0 98%, transparent 100%),
+      linear-gradient(160deg in oklab, var(--p1), var(--p2));
+  }
+  .face.photo > svg { display: none; }
+  .memo .v { min-width: 0; }
+  .memo .addr { color: var(--secondary); margin-left: 6px; }
+
+  /* ---- Compose's sheet (compose.rs): To, Subject, the text, the signature, the band ---- */
+  .cs { position: relative; padding: 18px 44px 0; background: var(--sheet); box-shadow: var(--sheet-sh); cursor: text; }
+  .row { position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--separator); }
+  .row > .k { flex: none; width: 67.2px; height: 29.9px; display: flex; align-items: center; font-size: 14.7px; color: var(--secondary); cursor: default; }
+  .row.subj { align-items: center; padding: 10px 0; }
+  .row.subj > .k { height: 24.15px; }
+  .fieldbox { flex: 1; min-width: 0; min-height: 29.9px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 16.8px; line-height: 24.15px; }
+  .row.subj .fieldbox { min-height: 24.15px; }
+  .pl {
+    position: relative; flex: none; height: 29.9px; display: inline-flex; align-items: center; gap: 6px; padding: 0 3px; border-radius: 999px;
+    font-size: 15.75px; font-weight: 500; line-height: 1; white-space: nowrap; cursor: default; background: var(--sheet); color: var(--text); box-shadow: inset 0 0 0 1px var(--pill-line);
+  }
+  .pl .x { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: var(--secondary); opacity: 0.55; }
+  .pl .x svg { width: 14px; height: 14px; }
+  .ends { flex: none; height: 29.9px; display: flex; align-items: center; gap: 2px; margin-right: -6px; cursor: default; }
+  .lnk { height: 28.35px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--secondary); font: 500 14.7px 'Wavelope Sans', sans-serif; cursor: pointer; white-space: nowrap; }
+  .lnk:hover { background: var(--hover); color: var(--text); }
+
+  .body { padding-top: 22px; font-size: 20px; line-height: 31px; color: var(--text); }
+  .body p { margin: 0; }
+  .body { outline: none; caret-color: var(--accent); }
+  .caret { display: inline-block; width: 2px; height: 25px; margin: 0 -1px; vertical-align: -5px; background: var(--accent); }
+  .fieldbox .caret { height: 20px; vertical-align: -4px; }
+  .body:focus .caret { display: none; }
+  .sig { margin-top: 18px; font-size: 18px; line-height: 28px; color: var(--signature); white-space: pre-line; cursor: default; }
+  .win ::selection { background: var(--selection); }
+
+  /* ---- Now: the forward as text in a field of its own, its header typed out ---- */
+  .fwd-text { margin-top: 31px; font-size: 20px; line-height: 31px; color: var(--text); outline: none; caret-color: var(--accent); }
+  .fwd-text p { margin: 0; }
+
+  /* ---- The band (compose/band.rs), at the sheet's foot, sticky ---- */
+  .band {
+    position: sticky; bottom: 0; z-index: 3; margin: 30px -44px 0; padding: 10px 12px; display: flex; align-items: center; gap: 6px;
+    background: var(--drawer-field); border-top: 1px solid var(--separator); cursor: default;
+  }
+  .band > .sep { margin: 0 6px; }
+  .spacer { flex: 1; }
+  .fb {
+    position: relative; flex: none; width: 32px; height: 32px; border: 0; padding: 0; border-radius: 7px; background: transparent;
+    color: var(--icon); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .fb svg { width: 18px; height: 18px; flex: none; }
+  .fb:hover { background: var(--hover); color: var(--text); }
+  .fb.menu { width: auto; padding: 0 3px 0 7px; gap: 1px; }
+  .fb.menu .mini { display: inline-grid; opacity: 0.7; }
+  .fb.menu .mini svg { width: 12px; height: 12px; }
+  .sep { flex: none; width: 1px; height: 18px; background: var(--border); margin: 0 5px; }
+  .fmt { display: flex; align-items: center; gap: 2px; }
+  .ib { position: relative; flex: none; width: 34px; height: 34px; border: 0; padding: 0; border-radius: 999px; background: transparent; color: var(--icon); display: inline-grid; place-items: center; cursor: pointer; }
+  .ib svg { width: 18px; height: 18px; }
+  .ib:hover { background: var(--hover); color: var(--text); }
+  .dd {
+    position: relative; flex: none; height: 35.7px; padding: 0 10px 0 12px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface); display: inline-flex; align-items: center; gap: 6px;
+    font: 500 15.75px 'Wavelope Sans', sans-serif; color: var(--text); white-space: nowrap; cursor: pointer;
+  }
+  .dd > svg { flex: none; color: var(--icon); }
+  .dd > svg:nth-of-type(1) { width: 15.75px; height: 15.75px; }
+  .dd > svg:nth-of-type(2) { width: 13.65px; height: 13.65px; }
+  .kb {
+    position: relative; flex: none; display: inline-flex; align-items: center; gap: 8px; height: 35.7px; padding: 0 12px 0 6px; border-radius: 9px;
+    border: 1px solid var(--accent); background: var(--accent); font: 600 15.75px/21px 'Wavelope Sans', sans-serif; color: var(--accent-text);
+    white-space: nowrap; cursor: pointer; margin-left: 12px;
+  }
+  kbd.cap {
+    flex: none; min-width: 23.1px; height: 23.1px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px;
+    border: 1px solid color-mix(in oklab, var(--accent-text) 45%, transparent); background: var(--accent); font: 600 12.6px/1 'Wavelope Sans', -apple-system, sans-serif; color: var(--accent-text);
+  }
+
+  /* A tooltip, as the app's (ui::tooltip_body): the label, then the key */
+  [data-tip]::after {
+    content: attr(data-tip) "   " attr(data-key); position: absolute; z-index: 20; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%);
+    width: max-content; white-space: pre; padding: 4px 8px; border-radius: 6px;
+    background: var(--text); color: var(--background); font: 500 12.6px/16.8px 'Wavelope Sans', -apple-system, sans-serif;
+    box-shadow: 0 6px 18px oklch(0 0 0 / 0.22); pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 0.1s, visibility 0s 0.1s;
+  }
+  [data-tip]:hover::after, [data-tip].tip-shown::after { opacity: 1; visibility: visible; transition: opacity 0.1s 0.45s, visibility 0s 0.45s; }
+  [data-tip].tip-shown::after { transition: none; }
+
+  /* ---- The box: the reading box as built (Rows), the forward's (Bead) ---- */
+  .box { position: relative; border: 1px solid var(--fwd-line); border-radius: 10px; margin: 36px -22px 0; padding: 26px 21px 21px; cursor: default; }
+  .legend { position: absolute; z-index: 1; top: -10.5px; left: 13px; padding: 0 8px; background: var(--sheet); line-height: 0; }
+  .legend.right { left: auto; right: 13px; }
+  .lbl { display: inline-flex; align-items: center; gap: 6px; height: 20px; font-size: 13.65px; line-height: 20px; font-weight: 600; color: var(--fwd-ink); white-space: nowrap; }
+  .lbl svg { flex: none; width: 15px; height: 15px; }
+  /* An interface link: no hover effect, the pointing hand alone. */
+  .ilink { height: 20px; border: 0; padding: 0; background: none; font: inherit; font-size: 13.65px; line-height: 20px; font-weight: 600; color: var(--accent); cursor: pointer; white-space: nowrap; }
+  .notice { margin-top: 12px; font-size: 13.65px; line-height: 20px; color: var(--danger); }
+  .notice .ilink { margin-left: 6px; }
+
+  /* Rows: a row a file, no edge of its own, fading hairlines between them. */
+  .rws { display: flex; flex-direction: column; }
+  .rw { position: relative; display: flex; align-items: center; gap: 12px; padding: 9px 0; }
+  .rw > svg { flex: none; width: 20px; height: 20px; color: var(--icon); }
+  .rw .t { flex: 1; min-width: 0; }
+  .n { font-size: 14.7px; line-height: 20px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s { font-size: 12.6px; line-height: 17px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s .bad { color: var(--danger); }
+  .rw + .rw::before {
+    content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--separator) 20%, var(--separator) 80%, transparent);
+  }
+  .prog { position: absolute; left: 0; bottom: 0; height: 2px; width: calc(100% * var(--f)); background: var(--accent); border-radius: 1px; }
+  /* Its remove, at its right: 32 square, an 16 glyph in the icons' grey, its own fill under the
+     mouse, its edge on the text's. */
+  .rm { flex: none; width: 32px; height: 32px; margin-right: -7px; display: grid; place-items: center; border: 0; padding: 0; border-radius: 7px; background: none; color: var(--icon); cursor: pointer; position: relative; }
+  .rm svg { width: 16px; height: 16px; }
+  .rm:hover { background: var(--hover); color: var(--text); }
+
+  /* ---- A forward's box (Bead), on compose's sheet ---- */
+  .fbox { position: relative; border: 1px solid var(--fwd-line); border-radius: 10px; margin: 36px -22px 0; padding: 26px 21px 21px; font-size: 20px; line-height: 31px; cursor: default; }
+  .fbox + .fbox { margin-top: 28px; }
+  .fbox > .memo { margin-top: 0; }
+  .fbox .t p, .fbox .t ol { margin: 0 0 16px; }
+  .fbox .t > :last-child { margin-bottom: 0; }
+  .fbox .t { cursor: text; }
+  .fbox .t ol { padding-left: 28px; }
+  .fbox .t .theirs { font-size: 18px; line-height: 28px; color: var(--signature); white-space: pre-line; }
+  .fbox .t h3 { margin: 0 0 10px; font-size: 24px; line-height: 32px; font-weight: 700; }
+  /* The files' box in it, 12 in from its line (email_view/files.rs, NESTED_INSET). */
+  .fbox > .box { margin: 36px -10px -10px; }
+
+  /* A picture in the text: drawn, or a chip with its alt text. */
+  .pic { display: block; width: 100%; border-radius: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; height: 29px; padding: 0 4px 0 3px; border-radius: 4px; background: var(--image-chip); }
+  .chip i { width: 18px; height: 14px; border-radius: 2.5px; background: linear-gradient(oklch(0.80 0.07 235) 62%, oklch(0.68 0.11 145) 62%); }
+</style>
+</head>
+<body>
+<header>
+  <h1>A forward while it's written</h1>
+  <span class="segmented" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  <span class="group" id="images-group"><span class="label">Its images:</span><span class="segmented" id="images"><button data-v="drawn">Drawn</button><button data-v="chips">Chips</button></span></span>
+  <span class="group" id="remove-group"><span class="label">Taking it off:</span><span class="segmented" id="remove"><button data-v="off">Can’t</button><button data-v="on">Remove on its line</button></span></span>
+  <span class="hint">
+    <kbd>←</kbd><kbd>→</kbd> ways <i>·</i> <kbd>1</kbd>–<kbd>7</kbd> cases <i>·</i> <kbd>T</kbd> theme <i>·</i> <kbd>I</kbd> images <i>·</i>
+    <kbd>M</kbd> Remove <i>·</i> <kbd>R</kbd> put back <i>·</i> <kbd>Esc</kbd> out of the text
+  </span>
+</header>
+<main>
+  <nav id="nav"></nav>
+  <section id="stage">
+    <div class="cases" id="cases"></div>
+    <div class="fit" id="fit"></div>
+    <div id="caption"></div>
+  </section>
+</main>
+<script>
+// MARK: Icons (Lucide, as assets/icons has them)
+
+const ICON = {
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  user: '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
+  languages: '<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>',
+  trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  bold: '<path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/>',
+  italic: '<line x1="19" x2="10" y1="4" y2="4"/><line x1="14" x2="5" y1="20" y2="20"/><line x1="15" x2="9" y1="4" y2="20"/>',
+  strike: '<path d="M16 4H9a3 3 0 0 0-2.83 4"/><path d="M14 12a4 4 0 0 1 0 8H6"/><line x1="4" x2="20" y1="12" y2="12"/>',
+  code: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
+  heading: '<path d="M6 12h12"/><path d="M6 20V4"/><path d="M18 20V4"/>',
+  list: '<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>',
+  listOrdered: '<path d="M10 12h11"/><path d="M10 18h11"/><path d="M10 6h11"/><path d="M4 10h2"/><path d="M4 6h1v4"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/>',
+  quote: '<path d="M17 6H3"/><path d="M21 12H8"/><path d="M21 18H8"/><path d="M3 12v6"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  clear: '<path d="M4 7V4h16v3"/><path d="M5 20h6"/><path d="M13 4 8 20"/><path d="m15 15 5 5"/><path d="m20 15-5 5"/>',
+  forward: '<path d="m15 17 5-5-5-5"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/>',
+  paperclip: '<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>',
+  // The kinds' (attachments::kind_icon): file-text, file-archive, file-image, file.
+  file: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/>',
+  text: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  zip: '<path d="M10 12v-1"/><path d="M10 18v-2"/><path d="M10 7V6"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M15.5 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 .274 1.01"/><circle cx="10" cy="20" r="2"/>',
+  image: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><circle cx="10" cy="12" r="2"/><path d="m20 17-1.296-1.296a2.41 2.41 0 0 0-3.408 0L9 22"/>',
+};
+const svg = (name, width = 2) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+// MARK: The app's colours (theme.rs), light and "Warm graphite", and its shadows
+
+const THEMES = {
+  light: {
+    background: 'oklch(0.973 0.008 88)', sheet: 'oklch(0.996 0.002 88)', text: 'oklch(0.250 0.011 78)',
+    secondary: 'oklch(0.520 0.011 78)', placeholder: 'oklch(0.700 0.009 78)', icon: 'oklch(0.560 0.012 78)',
+    separator: 'oklch(0.923 0.012 88)', border: 'oklch(0.875 0.014 88)', hover: 'oklch(0.945 0.012 88)',
+    picture: 'oklch(0.923 0.012 88)', surface: 'oklch(0.996 0.002 88)',
+    accent: 'oklch(0.580 0.160 250)', 'accent-text': 'oklch(1 0 0)', danger: 'oklch(0.560 0.190 25)', 'danger-bg': 'oklch(0.955 0.025 25)',
+    pill: 'oklch(0.935 0.035 245)', 'pill-text': 'oklch(0.430 0.130 255)', 'pill-line': 'oklch(0.800 0.070 245)',
+    'toolbar-text': 'oklch(0.440 0.011 78)', 'tab-pill': 'oklch(0.996 0.002 88)', 'tab-pill-text': 'oklch(0.250 0.011 78)',
+    'drawer-field': 'oklch(0.982 0.006 88)', 'pill-shadow': 'oklch(0.300 0.040 88 / 0.16)',
+    'fwd-line': 'oklch(0.850 0.014 88)', 'fwd-ink': 'oklch(0.520 0.070 80)',
+    signature: 'oklch(0.590 0.010 78)', selection: 'oklch(0.580 0.160 250 / 0.2)', 'image-chip': 'oklch(0.950 0.010 88)',
+    shadowColor: [0.300, 0.040, 88, 0.11],
+  },
+  dark: {
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', text: 'oklch(0.880 0.010 85)',
+    secondary: 'oklch(0.705 0.011 75)', placeholder: 'oklch(0.530 0.009 75)', icon: 'oklch(0.680 0.010 75)',
+    separator: 'oklch(0.295 0.006 70)', border: 'oklch(0.355 0.007 70)', hover: 'oklch(0.265 0.006 70)',
+    picture: 'oklch(0.320 0.007 70)', surface: 'oklch(0.265 0.006 70)',
+    accent: 'oklch(0.720 0.130 240)', 'accent-text': 'oklch(0.210 0.030 250)', danger: 'oklch(0.720 0.165 25)', 'danger-bg': 'oklch(0.300 0.050 25)',
+    pill: 'oklch(0.330 0.050 245)', 'pill-text': 'oklch(0.870 0.060 240)', 'pill-line': 'oklch(0.470 0.075 245)',
+    'toolbar-text': 'oklch(0.770 0.010 80)', 'tab-pill': 'oklch(0.290 0.008 70)', 'tab-pill-text': 'oklch(0.880 0.010 85)',
+    'drawer-field': 'oklch(0.229 0.005 70)', 'pill-shadow': 'oklch(0 0 0 / 0.40)',
+    'fwd-line': 'oklch(0.405 0.008 70)', 'fwd-ink': 'oklch(0.780 0.075 85)',
+    signature: 'oklch(0.635 0.010 75)', selection: 'oklch(0.720 0.130 240 / 0.25)', 'image-chip': 'oklch(0.300 0.008 70)',
+    shadowColor: [0, 0, 0, 0.45],
+  },
+};
+// theme.rs: a shadow's layers, (how dark of `sheet_shadow`, how far down, blur, spread).
+const SHEET_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.5, 8, 24, -4], [0.35, 24, 48, -12]];
+const PILL_SHADOW = [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0]];
+const shadow = (layers, [l, c, h, a]) => layers
+  .map(([alpha, y, blur, spread]) => `0 ${y}px ${blur * 2}px ${spread}px oklch(${l} ${c} ${h} / ${(a * alpha).toFixed(3)})`)
+  .join(', ');
+
+// MARK: People (stand-in pictures; none for those who aren't contacts)
+
+const PEOPLE = {
+  me: { name: 'Me', p1: 'oklch(0.78 0.08 200)', p2: 'oklch(0.62 0.10 230)', skin: 'oklch(0.86 0.05 60)', shirt: 'oklch(0.38 0.06 250)' },
+  maria: { name: 'Maria Chen', addr: 'maria@acme-design.com', p1: 'oklch(0.74 0.10 290)', p2: 'oklch(0.58 0.12 280)', skin: 'oklch(0.88 0.04 65)', shirt: 'oklch(0.36 0.05 120)' },
+  tom: { name: 'Tom Baker', addr: 'tom@acme-design.com', p1: 'oklch(0.80 0.09 150)', p2: 'oklch(0.60 0.11 170)', skin: 'oklch(0.80 0.06 55)', shirt: 'oklch(0.40 0.08 30)' },
+  peter: { name: 'Peter Horváth', addr: 'peter@example.sk', p1: 'oklch(0.76 0.09 30)', p2: 'oklch(0.58 0.10 250)', skin: 'oklch(0.86 0.05 55)', shirt: 'oklch(0.36 0.06 240)' },
+  lukas: { name: 'Lukas Horák', addr: 'lukas@printer.example', stranger: true },
+  office: { name: 'Kováč Accounting', addr: 'invoices@accounting.example', stranger: true },
+  letter: { name: 'The Harbour Letter', addr: 'letter@harbour.example', stranger: true },
+};
+const face = (who, size = 52) => {
+  const p = PEOPLE[who];
+  return `<span class="face photo" style="--s:${size}px;--p1:${p.p1};--p2:${p.p2};--skin:${p.skin};--shirt:${p.shirt}">${svg('user')}</span>`;
+};
+
+// MARK: The cases
+//
+// `fwd`: the forwards, each in the one before: who wrote it, when, to whom, its subject where it
+// isn't the message's, its text. `theirs`, the original's files, carried; `mine`, those attached.
+
+const TOM = { who: 'tom', sent: 'Monday, 7 December 2026 at 16:12', to: ['me'],
+  text: [['p', 'Hi,'], ['p', 'I had a look at the moodboard. Three things:'],
+    ['ol', ['The blues are great, but the darkest one fights with the logo.', 'More white space around the headings.', 'The wave works best small, as a divider.']], ['p', 'Tom']] };
+const INVOICE = { who: 'office', sent: 'Monday, 14 December 2026 at 08:00', to: ['me'],
+  text: [['p', 'Hello,'], ['p', 'the invoice for November is attached, due in 14 days, with next year’s contract to sign.'], ['sig', '--\nBest regards,\nKováč Accounting']] };
+const INVOICE_FILES = [{ name: 'invoice-2026-11.pdf', kind: 'text', size: '84 KB' }, { name: 'contract-2027.pdf', kind: 'text', size: '212 KB' }];
+
+const CASES = {
+  note: { label: 'With a note', to: ['maria'], subject: 'Moodboard for the new site',
+    body: ['Hi Maria,', '', 'Tom’s notes on the moodboard. I agree with all three: shall we go with them?'], fwd: [TOM] },
+  empty: { label: 'Just opened', to: [], subject: 'Moodboard for the new site', body: [''], fwd: [TOM] },
+  deep: { label: 'Forwards in it', to: ['peter'], subject: 'Brochures for the launch',
+    body: ['Hi Peter, is this a fair price?'],
+    fwd: [
+      { who: 'maria', sent: 'Monday, 14 December 2026 at 10:21', to: ['me'], text: [['p', 'The printer’s quote, below. It’s more than we planned for: could we do 300?'], ['p', 'Maria']] },
+      { who: 'tom', sent: 'Sunday, 13 December 2026 at 09:40', to: ['maria'], subject: 'Fwd: Quote: brochures A5', text: [['p', 'Higher than last year’s: the paper, mostly.'], ['p', 'Tom']] },
+      { who: 'lukas', sent: 'Saturday, 12 December 2026 at 14:05', to: ['tom'], subject: 'Quote: brochures A5',
+        text: [['p', 'Hello Tom,'], ['p', 'As promised: 500 brochures, A5, 24 pages on 150 g matt paper, €1,240 without VAT, ready ten working days after the proofs are approved.'], ['sig', '--\nBest regards,\nLukas Horák']] },
+    ] },
+  files: { label: 'Its files', to: ['peter'], subject: 'Invoice 2026/11', body: ['This one is for you, they mixed up our addresses.'], fwd: [INVOICE], theirs: INVOICE_FILES },
+  mine: { label: 'Its files and mine', to: ['peter'], subject: 'Invoice 2026/11', body: ['This one is for you. My notes on the contract are attached too.'], fwd: [INVOICE], theirs: INVOICE_FILES,
+    mine: [{ name: 'contract-notes.pdf', kind: 'text', size: '36 KB', p: 40 }] },
+  pictures: { label: 'Pictures in it', to: ['tom'], subject: 'Floor plan for Thursday', body: ['Tom, this is the plan I meant.'],
+    fwd: [{ who: 'maria', sent: 'Tuesday, 15 December 2026 at 11:32', to: ['me'], text: [['p', 'Hi,'], ['p', 'The plan, with the kitchen moved to the north wall:'], ['pic', 'The ground floor, the kitchen at the north wall'], ['p', 'Maria']] }] },
+  long: { label: 'A long one', to: ['maria'], subject: 'The Harbour Letter: winter light', body: ['The part about the lighthouse is what I told you about.'],
+    fwd: [{ who: 'letter', sent: 'Sunday, 20 December 2026 at 07:00', to: ['me'], text: [['h', 'Winter light'],
+      ['p', 'The harbour is quiet in December. The last of the sailing boats went into the shed in the second week of November, and since then there have only been the two trawlers and the ferry.'],
+      ['p', 'The ferry goes three times a day until the end of February. The noon crossing is the one to take: the sun is just over the breakwater then, and the whole bay is copper for a quarter of an hour.'],
+      ['h', 'The lighthouse opens again'],
+      ['p', 'After two years of repairs the lighthouse can be climbed again, on Saturdays from ten to two. There are 142 steps and no lift. At the top there’s a small room with the old lamp in it, and a log where the keepers wrote down the weather every four hours for ninety years.'],
+      ['p', 'The entry for the longest night of 1931 says only: “Snow. Lamp lit. All well.”'],
+      ['h', 'What we’re reading'],
+      ['ol', ['A history of buoys, better than it sounds.', 'Letters from an island postmaster.', 'The tide tables, as every year.']],
+      ['p', 'Until next month.']] }] },
+};
+
+// MARK: The ways
+
+const WAYS = [
+  { key: 'read', name: 'As it’s read',
+    blurb: 'The box, and in it every file, the original’s and mine, where a message received lists them. Nothing moves once it’s sent.',
+    caption: '<b>As it’s read.</b> What’s under the signature is what the message shows once it’s sent, in Sent and to anyone reading it in Wavelope: the forward’s box, and all the files in one box in the last forward’s, 12 in from its line. Files I attach join the original’s there, and with none of either there’s no box.' },
+  { key: 'under', name: 'Files under it',
+    blurb: 'The same box, and the files in one of their own under it, as compose has them now. Once sent, they’re in the forward’s.',
+    caption: '<b>Files under it.</b> The forward’s box holds only what can’t be changed, and the files, which can be, are under it at the sheet’s own level, as in every other message being written. Once it’s sent, reading shows the same files in the forward’s box: they move in as it goes to its page in Sent.' },
+  { key: 'apart', name: 'Theirs in it, mine under it',
+    blurb: 'The original’s files in its box, those I attach in a box under it. The most exact, and lost once it’s sent.',
+    caption: '<b>Theirs in it, mine under it.</b> Whose each file is shows while it’s written: the original’s with the forward, each a × away, mine in a box of their own (case 5; with none of mine, only the paperclip on the band and ⇧⌘A attach). Reading can’t tell them apart (a message lists its files in one row, WORK.md), so once sent they’re all in the forward’s box.' },
+  { key: 'now', name: 'Now',
+    blurb: 'As built: the header typed out, the forward as text to edit, its pictures always chips, the files under it.',
+    caption: '<b>Now.</b> To compare: the forwarded message is text in a field under the signature. A click or ↓ puts the cursor in it, and anything in it can be changed, its header too. Its images are chips whoever they’re from.' },
+];
+
+const NOTES = `<ul>
+  <li><b>Not to be edited</b> (all but Now): no cursor in the forward. The mouse selects in it, and ⌘C copies. Its links open, and names in its memo have their cards, as when it’s read. ↓ from the last line of my text goes past it, to the files. Typing with something selected in it goes on in my text.</li>
+  <li><b>What that gives up:</b> cutting a forward down before it’s sent. A signature, a phone number or an older forward in it goes along, and only files can be left out.</li>
+  <li><b>Taking it off</b> (M): Can’t, so a forward opened by mistake is closed or discarded. Or Remove on its line, which takes it and its files off, and ⌘Z brings them back.</li>
+  <li><b>Its images</b> (case 6, I): drawn if the original’s would load now, chips otherwise, the same rule as in Sent. Now they’re always chips while writing.</li>
+  <li><b>Forwards in it</b> (case 3): a box each, one under the other, as they’re read. A subject shows only where it isn’t the message’s.</li>
+  <li><b>What’s sent stays the same:</b> the marker line, From, Date, Subject and To, then the text, so other mail programs read it as they do now. Drafts are kept the same way too.</li>
+</ul>`;
+
+// MARK: State
+
+const DEFAULTS = { way: 'read', case: 'note', theme: 'light', images: 'drawn', remove: 'off' };
+const KEY = 'wavelope-forward-writing';
+const state = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(KEY) || '{}'));
+for (const part of location.hash.slice(1).split('&')) {
+  const [k, v] = part.split('=');
+  if (k in DEFAULTS && v) state[k] = decodeURIComponent(v);
+}
+const CHOICES = { way: WAYS.map(w => w.key), case: Object.keys(CASES), theme: ['light', 'dark'], images: ['drawn', 'chips'], remove: ['off', 'on'] };
+for (const [k, list] of Object.entries(CHOICES)) if (!list.includes(state[k])) state[k] = DEFAULTS[k];
+const save = () => {
+  localStorage.setItem(KEY, JSON.stringify(state));
+  history.replaceState(null, '', '#' + Object.keys(DEFAULTS).map(k => `${k}=${state[k]}`).join('&'));
+};
+
+// What's been typed, removed and added in each case (R puts back what was removed).
+const typed = {}, removed = {}, added = {}, off = {};
+let addedCount = 0;
+const gone = name => (removed[state.case] || new Set()).has(name);
+const theirs = () => off[state.case] ? [] : (CASES[state.case].theirs || []).filter(f => !gone(f.name));
+const mine = () => (CASES[state.case].mine || []).concat(added[state.case] || []).filter(f => !gone(f.name));
+
+// MARK: Pieces
+
+const tip = (label, key) => `data-tip="${label}" data-key="${key || ''}"`;
+const names = list => [...list].sort((a, b) => (b === 'me') - (a === 'me'))
+  .map(who => who === 'me' ? '<span class="you">you</span>' : PEOPLE[who].name).join(', ');
+
+// The picture in case 6: a floor plan, drawn, or its chip.
+const PLAN = `<svg class="pic" viewBox="0 0 792 400"><rect width="792" height="400" fill="oklch(0.965 0.012 230)"/>
+  <g fill="none" stroke="oklch(0.42 0.06 250)" stroke-width="7"><path d="M96 48h600v304H96z"/><path d="M96 190h210m70 0h60v162M436 48v84"/></g>
+  <path d="M112 64h290v34H112z" fill="oklch(0.80 0.10 70)"/>
+  <g fill="none" stroke="oklch(0.42 0.06 250)" stroke-width="2.5"><circle cx="160" cy="81" r="9"/><circle cx="188" cy="81" r="9"/><path d="M300 70h56v22h-56zM520 150h110v64H520zM190 240h130v66H190z"/><path d="M306 190a70 70 0 0 1 70 70v-70"/></g>
+  <g font-family="Wavelope Sans" font-size="19" fill="oklch(0.42 0.06 250)"><text x="222" y="146">Kitchen</text><text x="535" y="290">Living room</text><text x="222" y="280">Dining</text></g></svg>`;
+const picture = (alt, drawn) => drawn ? PLAN : `<p><span class="chip"><i></i>${alt}</span></p>`;
+
+const text = parts => parts.map(([kind, v]) =>
+  kind === 'ol' ? `<ol>${v.map(x => `<li>${x}</li>`).join('')}</ol>` :
+  kind === 'sig' ? `<p class="theirs">${v}</p>` :
+  kind === 'h' ? `<h3>${v}</h3>` :
+  kind === 'pic' ? `<div style="margin-bottom:16px">${picture(v, state.images === 'drawn')}</div>` : `<p>${v}</p>`).join('');
+
+// A forward's memo (memo.rs's `render_forward`).
+function memo(f) {
+  const p = PEOPLE[f.who];
+  const rows = [['From', p.stranger ? `${p.name}<span class="addr">${p.addr}</span>` : p.name], ['Sent', f.sent], ['To', names(f.to)]];
+  if (f.subject) rows.push(['Subject', f.subject]);
+  return `<div class="memo"><div class="rows">${rows.map(([k, v], n) =>
+    `<span class="k">${k}${n ? '' : '<span class="ghost">Subject</span>'}</span><span class="v">${v}</span>`).join('')}</div></div>`;
+}
+
+// A box of files; `attach`: "Attach files…" on its line.
+function filesBox(list, attach) {
+  if (!list.length) return '';
+  const rows = list.map(f => `<div class="rw">${svg(f.kind, 1.8)}
+    <div class="t"><div class="n">${f.name}</div><div class="s">${f.size}${f.p ? ` · Uploading… ${f.p}%` : ''}</div></div>
+    <button class="rm" data-remove="${f.name}" ${tip('Remove', '⌫')}>${svg('x')}</button>${f.p ? `<span class="prog" style="--f:${f.p / 100}"></span>` : ''}</div>`).join('');
+  return `<div class="box"><span class="legend"><span class="lbl">${svg('paperclip', 2.2)}${list.length === 1 ? '1 attachment' : `${list.length} attachments`}</span></span>
+    ${attach ? '<span class="legend right"><button class="ilink" data-act="attach">Attach files…</button></span>' : ''}<div class="rws">${rows}</div></div>`;
+}
+
+// What's under the signature: the forwards, and the files.
+function under(c) {
+  const all = [...theirs(), ...mine()];
+  if (off[state.case]) return filesBox(all, true);
+  if (state.way === 'now') return plain(c) + filesBox(all, true);
+  const inside = { read: filesBox(all, true), under: '', apart: filesBox(theirs(), false) }[state.way];
+  const below = { read: '', under: filesBox(all, true), apart: filesBox(mine(), true) }[state.way];
+  return c.fwd.map((f, i) => `<div class="fbox"><span class="legend"><span class="lbl">${svg('forward', 2.2)}Forwarded</span></span>
+    ${i === 0 && state.remove === 'on' ? '<span class="legend right"><button class="ilink" data-act="remove">Remove</button></span>' : ''}
+    ${memo(f)}<div class="t">${text(f.text)}</div>${i === c.fwd.length - 1 ? inside : ''}</div>`).join('') + below;
+}
+
+// Now: the header typed out and the text, all of it to edit.
+function plain(c) {
+  const who = w => w === 'me' ? 'Me &lt;me@example.com&gt;' : `${PEOPLE[w].name} &lt;${PEOPLE[w].addr}&gt;`;
+  const line = t => `<p>${t || '<br>'}</p>`;
+  const lines = ([kind, v]) => kind === 'ol' ? v.map((x, i) => line(`${i + 1}. ${x}`)).join('') + line('') :
+    kind === 'sig' ? v.split('\n').map(line).join('') : kind === 'pic' ? picture(v, false) + line('') :
+    kind === 'h' ? `<p><b>${v}</b></p>` : line(v) + line('');
+  return `<div class="fwd-text" contenteditable="true" spellcheck="false">${c.fwd.map(f =>
+    [`---------- Forwarded message ----------`, `From: ${who(f.who)}`, `Date: ${f.sent}`, `Subject: ${f.subject || c.subject}`, `To: ${f.to.map(who).join(', ')}`, ''].map(line).join('') + f.text.map(lines).join('')).join('')}</div>`;
+}
+
+const FMT = [
+  [['bold', 'Bold', '⌘B'], ['italic', 'Italic', '⌘I'], ['strike', 'Struck through', '⇧⌘X'], ['code', 'Monospaced', '⌘E']],
+  [['heading', 'Heading', '⌥⌘1–3', true]],
+  [['list', 'Bulleted list', '⇧⌘8'], ['listOrdered', 'Numbered list', '⇧⌘7'], ['quote', 'Quote', '⇧⌘9']],
+  [['link', 'Link', '⌘K'], ['clear', 'Plain text', '⌘\\']],
+];
+const band = `<div class="band">
+    <button class="dd" ${tip('The language: spelling, signature, keyboard', '⌘L')}>${svg('languages')}<span>EN</span>${svg('chevronDown')}</button>
+    <span class="sep"></span><div class="fmt">${FMT.map(group => group.map(([icon, label, key, menu]) =>
+      `<button class="fb ${menu ? 'menu' : ''}" ${tip(label, key)}>${svg(icon)}${menu ? `<span class="mini">${svg('chevronDown', 2.5)}</span>` : ''}</button>`).join('')).join('<span class="sep"></span>')}</div>
+    <span class="sep"></span><button class="fb" data-act="attach" ${tip('Attach files', '⇧⌘A')}>${svg('paperclip')}</button>
+    <span class="spacer"></span>
+    <button class="ib" ${tip('Discard (⌘Z brings it back)', '⇧⌘⌫')}>${svg('trash')}</button>
+    <button class="kb"><kbd class="cap">⌘↩</kbd>Send</button></div>`;
+
+function compose() {
+  const c = CASES[state.case];
+  const caret = '<span class="caret"></span>';
+  const last = c.body.length - 1;
+  const body = typed[state.case] ?? c.body.map((p, i) => `<p>${p}${i === last && c.to.length ? caret : p ? '' : '<br>'}</p>`).join('');
+  const to = c.to.map(p => `<span class="pl">${face(p, 23.9)}<span>${PEOPLE[p].name}</span><span class="x">${svg('x')}</span></span>`).join('') || caret;
+  return `<div class="sw mine"><div class="who">${face('me')}<b>Me</b><span>Forward</span></div>
+    <div class="cs">
+      <div class="row"><span class="k">To</span><div class="fieldbox">${to}</div><div class="ends"><button class="lnk">Cc</button><button class="lnk">Bcc</button></div></div>
+      <div class="row subj"><span class="k">Subject</span><div class="fieldbox">Fwd: ${c.subject}</div></div>
+      <div class="body" contenteditable="true" spellcheck="false">${body}</div>
+      <div class="sig">--\nBest,\nMe</div>
+      ${under(c)}${band}
+    </div></div>`;
+}
+
+const [W, H] = [1280, 1050];
+const windowHtml = () => `<div class="win" style="width:${W}px;height:${H}px">
+    <div class="bar"><div class="lights"><i></i><i></i><i></i></div><span class="back">${svg('chevronLeft')}Inbox</span>
+      <div class="tabs">${['Inbox', 'Writings', 'News', 'Contacts'].map(t => `<span class="tab ${t === 'Writings' ? 'open' : ''}">${t}</span>`).join('')}</div>
+      <div class="icons"><span>${svg('search')}</span><span>${svg('pen')}</span><span>${svg('more')}</span></div></div>
+    <div class="page"><div class="scroll"><div class="col">${compose()}</div></div></div></div>`;
+
+// MARK: Showing it
+
+let shownCase = null;
+function apply() {
+  const fit = document.getElementById('fit');
+  const scrolled = shownCase === state.case ? fit.querySelector('.scroll').scrollTop : 0;
+  shownCase = state.case;
+  const t = THEMES[state.theme];
+  document.body.classList.toggle('dark-ui', state.theme === 'dark');
+  fit.innerHTML = windowHtml();
+  const win = fit.firstElementChild;
+  for (const [k, v] of Object.entries(t)) if (typeof v === 'string') win.style.setProperty(`--${k}`, v);
+  win.style.setProperty('--sheet-sh', shadow(SHEET_SHADOW, t.shadowColor));
+  win.style.setProperty('--pill-sh', shadow(PILL_SHADOW, t.shadowColor));
+  size();
+  win.querySelector('.scroll').scrollTop = scrolled;
+
+  for (const id of ['theme', 'images', 'remove'])
+    for (const b of document.querySelectorAll(`#${id} button`)) b.classList.toggle('on', b.dataset.v === state[id]);
+  document.getElementById('images-group').classList.toggle('off', state.case !== 'pictures' || state.way === 'now');
+  document.getElementById('remove-group').classList.toggle('off', state.way === 'now');
+  document.getElementById('nav').innerHTML = `<p class="intro">The message a forward forwards, <b>in the box it’s in once it’s received</b>, and not to be edited. Three places for the files, and how it is now.</p>` +
+    WAYS.map((x, n) => `<button class="item ${x.key === state.way ? 'on' : ''}" data-way="${x.key}">
+      <div class="top"><span class="num">${n + 1}</span><span class="name">${x.name}</span></div><p>${x.blurb}</p></button>`).join('');
+  document.getElementById('cases').innerHTML = `<span class="label">Case:</span><span class="segmented">${Object.entries(CASES).map(([k, c], n) =>
+    `<button data-v="${k}" class="${k === state.case ? 'on' : ''}">${n + 1} ${c.label}</button>`).join('')}</span>`;
+  document.getElementById('caption').innerHTML = WAYS.find(x => x.key === state.way).caption + NOTES;
+  save();
+}
+function size() {
+  const fit = document.getElementById('fit');
+  const scale = Math.min(1, fit.clientWidth / W);
+  fit.firstElementChild.style.transform = `scale(${scale})`;
+  fit.style.height = `${H * scale}px`;
+}
+
+// MARK: Input
+
+document.querySelector('header').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (b) { state[b.parentElement.id] = b.dataset.v; apply(); }
+});
+document.getElementById('cases').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (b) { state.case = b.dataset.v; apply(); }
+});
+document.getElementById('nav').addEventListener('click', e => {
+  const b = e.target.closest('[data-way]');
+  if (b) { state.way = b.dataset.way; apply(); }
+});
+const fit = document.getElementById('fit');
+fit.addEventListener('input', e => { if (e.target.closest('.body')) typed[state.case] = e.target.closest('.body').innerHTML; });
+fit.addEventListener('click', e => {
+  const file = e.target.closest('[data-remove]');
+  const act = e.target.closest('[data-act]');
+  if (file) (removed[state.case] = removed[state.case] || new Set()).add(file.dataset.remove);
+  else if (act && act.dataset.act === 'remove') off[state.case] = true;
+  else if (act) (added[state.case] = added[state.case] || []).push({ name: `notes-${++addedCount}.pdf`, kind: 'text', size: `${20 + addedCount * 4} KB` });
+  else return;
+  apply();
+});
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.isContentEditable) { if (e.key === 'Escape') e.target.blur(); return; }
+  const flip = (k, a, b) => { state[k] = state[k] === a ? b : a; };
+  const ways = WAYS.map(w => w.key), k = e.key.toLowerCase();
+  if (k === 'arrowright' || k === 'arrowleft') state.way = ways[(ways.indexOf(state.way) + (k === 'arrowright' ? 1 : -1) + ways.length) % ways.length];
+  else if (/^[1-7]$/.test(k)) state.case = Object.keys(CASES)[Number(k) - 1];
+  else if (k === 't') flip('theme', 'light', 'dark');
+  else if (k === 'i') flip('images', 'drawn', 'chips');
+  else if (k === 'm') flip('remove', 'off', 'on');
+  else if (k === 'r') { delete removed[state.case]; delete off[state.case]; }
+  else return;
+  e.preventDefault();
+  apply();
+});
+addEventListener('resize', size);
+new ResizeObserver(() => document.documentElement.style.setProperty('--header', `${document.querySelector('header').offsetHeight}px`)).observe(document.querySelector('header'));
+apply();
+</script>
+</body>
+</html>
