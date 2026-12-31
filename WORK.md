@@ -6,7 +6,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
-- [ ] Power through (TASK.md, Deliberate Power through mode): pick how it says it's on, of the seven ways in [references/power-through.html](references/power-through.html) (`power-through`), its color, and whether it says how many more. What the brief leaves open is listed under the window there, as chosen for the mockup.
+- [ ] Power through is built on `power-through`: try it, then it can be merged and released, after a full VM run.
 - [ ] The installed app is signed with a certificate now: install a build, choose Always Allow when macOS asks about the token, then install a build from a later commit. It shouldn't ask again.
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui. Its next step, the editor on an iPhone, is paused with the rest of the iPhone work. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Senders HEY had screened out may be among those the import approved, and so be cards in Fastmail's address book: nothing in the export tells them apart.
@@ -78,6 +78,20 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Another project's copy of the e2e kit may not have the `log_since` fix (94ae2f9): vendor it there with the skill's `bin/vendor`, then run its suite.
 
 ## Done
+
+### 2026-12-31 — Power through a list (`power-through`)
+
+- [x] `p` and `P` go through a list thread by thread (TASK.md, Deliberate Power through mode). Without it, sorting an open thread goes back to the list now, with the row that took its place selected.
+- Decided by the operator: of the seven ways in [references/power-through.html](references/power-through.html), the second, on the open drawer. It's gold, as recommended there, and has no "more" beside it: the drawer has its count.
+- Decided while building, for the operator to say otherwise:
+  - The same key ends it and stays on the thread, the other turns it round, and Escape ends it on the list. So does going to another list or page.
+  - After the last thread that way it ends. It doesn't start over with those skipped, as sorting did before.
+  - `q` in Spam goes on too while it's on. Without it, the page still stays with what's taken out.
+  - "Permanently delete this thread" in the Trash goes on as sorting does. `p` does nothing in Drafts.
+  - `⌘Z` opens the thread sorted last again, with it on if it was. Without it too, from the list.
+  - The next page comes from below going down, from above going up. The list doesn't slide: it's under the thread as that fades.
+- [x] Checks: 829 Rust tests; 3,226 off screen, 67 of them a scenario of its own (`power-through`); VM core 264 and `new-sender`, `spam` and `window` 77, 0 failed, the pictures looked at. The full VM run is left for before merging.
+- Not merged or released yet.
 
 ### 2026-12-31 — The review's twenty-three questions, decided as recommended
 
