@@ -135,15 +135,20 @@ pub fn latest_version() -> i64 {
     MIGRATIONS.len() as i64 + 1
 }
 
+/// When the database was last restored to an earlier moment (`recovery`), in `settings`.
+pub(crate) const RESTORED_AT: &str = "restored_at";
+
 /// A connection to the database file at `path`, as every one of Wavelope's is: in WAL mode,
 /// archived (`recovery::committed`, which leaves checkpoints to the archiver), never
-/// checkpointing as it closes, and its log cut back to 64 MiB once it starts over. What one does
+/// checkpointing as it closes, and its log cut back to 64 MiB once it starts over. What's
+/// deleted is written over with zeros, not left in the file's free pages. What one does
 /// checkpoint, with no archiver running, is on the disk before the log may start over.
 pub fn connect(path: &Path) -> Result<Connection> {
     let connection =
         Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
     connection.pragma_update(None, "journal_mode", "WAL")?;
     connection.pragma_update(None, "synchronous", "NORMAL")?;
+    connection.pragma_update(None, "secure_delete", true)?;
     connection.pragma_update(None, "checkpoint_fullfsync", true)?;
     connection.pragma_update(None, "journal_size_limit", 64 << 20)?;
     never_checkpoint_on_close(&connection)?;

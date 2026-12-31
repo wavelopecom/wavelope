@@ -282,6 +282,7 @@ pub fn reconcile(path: &Path, database: &Path, archive: &Archive, at: i64) -> Re
     let records = same_account && both("records")?;
     let cards = same_account && both("cards")?;
     connection.execute_batch("BEGIN")?;
+    note_restored(&connection)?;
     if records {
         reconcile_records(&connection)?;
     }
@@ -307,6 +308,33 @@ pub fn reconcile(path: &Path, database: &Path, archive: &Archive, at: i64) -> Re
     connection.execute_batch("COMMIT")?;
     connection.execute_batch("DETACH DATABASE live")?;
     Ok(unsent)
+}
+
+/// Notes in the database restored that it was, now: files it doesn't name are kept a while, as
+/// undoing the restore brings back drafts with them (`Store::sweep_attachments`). And what an AI
+/// agent was being asked then isn't asked again: it was answered since, or can be asked anew.
+fn note_restored(connection: &Connection) -> Result<()> {
+    if has_table(connection, "main", "settings")? {
+        let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        connection.execute(
+            "INSERT OR REPLACE INTO main.settings (key, value) VALUES (?1, ?2)",
+            [crate::store::RESTORED_AT, &now],
+        )?;
+    }
+    if has_table(connection, "main", "agent_questions")? {
+        connection.execute("DELETE FROM main.agent_questions", [])?;
+    }
+    Ok(())
+}
+
+/// Every change queued in the database built at `path` may have been tried since: it's looked for
+/// on the server before it's sent, as after a try whose answer was lost.
+pub fn look_first(path: &Path) -> Result<()> {
+    let connection = Connection::open(path)?;
+    if has_table(&connection, "main", "pending_changes")? {
+        connection.execute("UPDATE pending_changes SET attempts = max(attempts, 1)", [])?;
+    }
+    Ok(())
 }
 
 /// Whether the database restored and the one it replaces sync with the same account, or neither

@@ -5,12 +5,12 @@
 //! log be checkpointed. From a base and the commits after it the database is built again as of
 //! any of them (`restore.rs`); once a day the archive is kept to the window (`maintain.rs`).
 //!
-//! It's restored from the command line, with Wavelope quit (`--restore-points`, `--restore-to`):
-//! in place, written into the database in one transaction, which the archive keeps as one more
-//! commit, so restoring to before it undoes it; or into a copy to look at (`--into`), which never
-//! syncs. A database that syncs goes on from the state restored: what's on the server comes back
-//! as the server has it, and what's only here (contacts, signatures, settings, drafts never sent)
-//! is as it was.
+//! It's restored from the command line, with Wavelope quit (`--restore-points`, `--restore-to`): in
+//! place, written into the database in one transaction, which the archive keeps as one more commit,
+//! so restoring to before it undoes it (one that's missing or damaged is moved aside, and
+//! replaced); or into a copy to look at (`--into`), which never syncs. A database that syncs goes
+//! on from the state restored: what's on the server comes back as the server has it, and what's
+//! only here (contacts, signatures, settings, drafts never sent) is as it was.
 //!
 //! VACUUM goes through the log like anything else: the archive keeps the whole database it
 //! rewrote. So it's done only when it gives back a lot (`vacuum_due`), at launch (on a screen of
@@ -347,8 +347,12 @@ fn take_over(database: &Path, clock: Clock) -> Result<(Archiver, Archiving)> {
     if !database.exists() {
         bail!("there's no database at {}", database.display());
     }
-    let archive = Archive::of(database);
-    let lock = archive.lock()?.context(OPEN_ALREADY)?;
+    let lock = Archive::of(database).lock()?.context(OPEN_ALREADY)?;
+    take_over_locked(database, lock, clock)
+}
+
+/// `take_over`, with the archive's `lock` held already.
+fn take_over_locked(database: &Path, lock: File, clock: Clock) -> Result<(Archiver, Archiving)> {
     let archiving = Archiving::new();
     let left_over = left_over(database).ok().flatten();
     let mut archiver = Archiver::open(database, lock, clock, Thresholds::default(), left_over)?;
@@ -420,12 +424,23 @@ pub fn restore_points(database: &Path) -> Result<String> {
     Ok(lines.join("\n"))
 }
 
-/// `--restore-to TIME`: the database put back as it was then, in place.
+/// `--restore-to TIME`: the database put back as it was then, in place. One that's missing or
+/// damaged is replaced (`restore_over`).
 pub fn restore_to(database: &Path, at: DateTime<Utc>, clock: Clock) -> Result<String> {
     let database = &crate::resolved(database);
-    let (mut archiver, _archiving) = take_over(database, clock)?;
-    let before = archiver.last().map(|(_, _, time)| time);
     let archive = Archive::of(database);
+    if !there(database) && !there(&archive.dir) {
+        bail!(
+            "there's no database at {}, nor an archive of one",
+            database.display()
+        );
+    }
+    let lock = archive.lock()?.context(OPEN_ALREADY)?;
+    if let Some(why) = unusable(database)? {
+        return restore_over(database, &why, at, lock, clock);
+    }
+    let (mut archiver, _archiving) = take_over_locked(database, lock, clock)?;
+    let before = archiver.last().map(|(_, _, time)| time);
     let building = archive.restoring();
     // One cut short left its own: this one has the lock.
     restore::remove_built(&building);
@@ -446,10 +461,20 @@ pub fn restore_to(database: &Path, at: DateTime<Utc>, clock: Clock) -> Result<St
         database.display(),
         local(built.time)
     );
+    let mut said = restored(database, built.time, at, unsent);
+    if let Some(before) = before {
+        said.push_str(&format!("\nTo undo it: --restore-to '{}'", precise(before)));
+    }
+    Ok(said)
+}
+
+/// What's said of `database`, put back `at` as it was at `time`, with `unsent` messages to send
+/// after all.
+fn restored(database: &Path, time: i64, at: DateTime<Utc>, unsent: usize) -> String {
     let mut said = format!(
         "Restored {} to how it was at {} (the last change at or before {}).",
         database.display(),
-        local(built.time),
+        local(time),
         local(at.timestamp_millis())
     );
     if unsent > 0 {
@@ -462,10 +487,165 @@ pub fn restore_to(database: &Path, at: DateTime<Utc>, clock: Clock) -> Result<St
             ),
         });
     }
-    if let Some(before) = before {
-        said.push_str(&format!("\nTo undo it: --restore-to '{}'", precise(before)));
+    said
+}
+
+/// Why `database` can't be restored in place: it's missing, empty, or damaged. `None`: it can.
+/// One that can't be read for another reason (no permission to) is an error, not a damaged one.
+fn unusable(database: &Path) -> Result<Option<String>> {
+    if !there(database) {
+        return Ok(Some("it was missing".into()));
+    }
+    if fs::metadata(database)?.len() == 0 {
+        return Ok(Some("it was empty".into()));
+    }
+    let checked = (|| {
+        let connection = rusqlite::Connection::open(database)?;
+        // Its log is left as it is, too.
+        crate::store::never_checkpoint_on_close(&connection)?;
+        let said = connection.query_row("PRAGMA quick_check(1)", [], |row| row.get::<_, String>(0));
+        Ok::<_, anyhow::Error>(said?)
+    })();
+    match checked {
+        Ok(said) if said == "ok" => Ok(None),
+        Ok(said) => Ok(Some(format!("it was damaged ({said})"))),
+        Err(error) => {
+            use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+            let code =
+                (error.downcast_ref::<rusqlite::Error>()).and_then(|it| it.sqlite_error_code());
+            match code {
+                Some(DatabaseCorrupt | NotADatabase) => {
+                    Ok(Some(format!("it was damaged ({error})")))
+                }
+                _ => Err(error.context(format!("reading {}", database.display()))),
+            }
+        }
+    }
+}
+
+/// `restore_to` where the database can't be used, `why` said: what's there is moved aside, and
+/// the one built takes its place, with its account and its queue. What was sent since, and what
+/// the server had, are read from the last state the archive has, in place of the database's. A
+/// last second may be missing from that, so whatever's queued is looked for on the server first.
+fn restore_over(
+    database: &Path,
+    why: &str,
+    at: DateTime<Utc>,
+    lock: File,
+    clock: Clock,
+) -> Result<String> {
+    let _archiving = Archiving::new();
+    let archive = Archive::of(database);
+    let building = archive.restoring();
+    let latest = archive.dir.join("latest.sqlite");
+    let clear = || {
+        restore::remove_built(&building);
+        restore::remove_built(&latest);
+    };
+    clear();
+    let result = (|| {
+        let built = restore::build(&archive, at.timestamp_millis(), &building)?;
+        restore::check(&building, Check::Whole)?;
+        let end = restore::spans(&archive)?
+            .last()
+            .map_or(built.time, |span| span.end);
+        let last = restore::build(&archive, end, &latest)
+            .and_then(|last| restore::check(&latest, Check::Whole).map(|()| last));
+        if let Err(error) = &last {
+            log::warn!("recovery: the archive's last state can't be built: {error:#}");
+            restore::remove_built(&latest);
+            fs::copy(&building, &latest)?;
+        }
+        let unsent = restore::reconcile(&building, &latest, &archive, at.timestamp_millis())?;
+        restore::look_first(&building)?;
+        Ok::<_, anyhow::Error>((built, unsent, last.ok()))
+    })();
+    let placed = result.and_then(|(built, unsent, last)| {
+        let aside = set_aside(database, (clock)())?;
+        let placed = (|| {
+            fs::rename(&building, database)?;
+            let mut archiver = Archiver::open(database, lock, clock, Thresholds::default(), None)?;
+            archiver.flush()
+        })();
+        if let Err(error) = placed {
+            // As it was found: nothing's lost, and nothing's half there.
+            restore::remove_built(database);
+            if let Some(aside) = &aside {
+                aside.put_back()?;
+            }
+            return Err(error);
+        }
+        Ok((built, unsent, last, aside))
+    });
+    clear();
+    let (built, unsent, last, aside) = placed?;
+    log::info!(
+        "recovery: built {} as it was at {}: {why}",
+        database.display(),
+        local(built.time)
+    );
+    let mut said = restored(database, built.time, at, unsent);
+    said.push_str(&match aside {
+        Some(aside) => format!(
+            "\nThe one there couldn't be used, as {why}. It's kept as {}.",
+            aside.to.display()
+        ),
+        None => format!("\nIt was built anew, as {why}."),
+    });
+    if let Some(last) = last.filter(|last| last.time > built.time) {
+        said.push_str(&format!(
+            "\nThe last the archive has of it: --restore-to '{}'",
+            precise(last.time)
+        ));
     }
     Ok(said)
+}
+
+/// A database moved aside, with what SQLite had beside it.
+struct Aside {
+    to: PathBuf,
+    /// Each file moved: where it was, and where it is.
+    moved: Vec<(PathBuf, PathBuf)>,
+}
+
+impl Aside {
+    fn put_back(&self) -> Result<()> {
+        for (from, to) in &self.moved {
+            fs::rename(to, from).with_context(|| format!("putting back {}", from.display()))?;
+        }
+        Ok(())
+    }
+}
+
+/// Moves `database`, and its log, aside as of `now` (`mail.sqlite.damaged-20261231-150405`), under
+/// a name nothing has. `None`: there was nothing.
+fn set_aside(database: &Path, now: DateTime<Utc>) -> Result<Option<Aside>> {
+    let named = |path: &Path, suffix: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        PathBuf::from(name)
+    };
+    let stamp = now.with_timezone(&Local).format("%Y%m%d-%H%M%S");
+    let mut to = named(database, &format!(".damaged-{stamp}"));
+    while there(&to) {
+        to = named(&to, "-again");
+    }
+    let mut aside = Aside {
+        to: to.clone(),
+        moved: Vec::new(),
+    };
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let (from, to) = (named(database, suffix), named(&to, suffix));
+        if !there(&from) {
+            continue;
+        }
+        if let Err(error) = fs::rename(&from, &to) {
+            aside.put_back()?;
+            return Err(error).with_context(|| format!("moving {} aside", from.display()));
+        }
+        aside.moved.push((from, to));
+    }
+    Ok((!aside.moved.is_empty()).then_some(aside))
 }
 
 /// `--restore-to TIME --into PATH`: how the database was then, written to a new file to look at.

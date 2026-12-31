@@ -1586,3 +1586,194 @@ fn a_restore_sends_what_never_went_and_nothing_that_did() {
     assert!(said.contains("2 messages waiting to be sent"), "{said}");
     assert_eq!(sends(&path), [(gone.0, 1), (tried.0, 1)]);
 }
+
+/// What a folder holds, by name.
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+/// A database that's gone, or can't be read, is built again where it was, with its account and
+/// what it had to send: only what never went, by the last the archive has of it.
+#[test]
+fn a_missing_or_damaged_database_is_built_again_with_its_account_and_queue() {
+    use crate::store::{Change, Store, SyncAccount};
+
+    for damaged in [None, Some("header"), Some("page"), Some("emptied")] {
+        let dir = tempfile::tempdir().unwrap();
+        let _archiving = Archiving::new();
+        let path = dir.path().join("mail.sqlite");
+        let store = Store::open(&path).unwrap();
+        let account = SyncAccount::new("https://jmap.example.com", "me@example.com");
+        store.set_sync_account(&account).unwrap();
+        for n in 0..200 {
+            mail_from(&store, &format!("sender{n}@example.com"));
+        }
+        let [sent, waiting] =
+            ["a", "b"].map(|name| sent_offline(&store, &format!("{name}@example.com")));
+        let clock = TestClock::new(START);
+        let mut archiver = archiver(&path, &clock, Thresholds::default());
+        archiver.flush().unwrap();
+        clock.advance(60_000);
+        let at = Utc.timestamp_millis_opt(clock.now()).unwrap();
+        clock.advance(60_000);
+        // One of the two is sent since.
+        let send = (store.due_changes(Utc::now(), 1000).unwrap().into_iter())
+            .find(|it| it.email == sent && it.change == Change::Send)
+            .unwrap();
+        store
+            .in_transaction(|store| {
+                let jmap_id = "m1".parse().unwrap();
+                store.adopt_server_copy(sent, &jmap_id, &["sent".into()], &["$seen".into()])?;
+                store.acknowledge(send.id)
+            })
+            .unwrap();
+        archiver.flush().unwrap();
+        let last = clock.now();
+        clock.advance(60_000);
+        if damaged.is_none() {
+            // Not while Wavelope has it open, gone or not.
+            std::fs::remove_file(&path).unwrap();
+            let refused = restore_to(&path, at, clock.clock()).unwrap_err();
+            assert!(refused.to_string().contains("quit it first"), "{refused}");
+        }
+        drop((archiver, store));
+        let whole = std::fs::read(&path).unwrap_or_default();
+        let as_found = match damaged {
+            None => {
+                for suffix in ["-wal", "-shm"] {
+                    std::fs::remove_file(dir.path().join(format!("mail.sqlite{suffix}"))).ok();
+                }
+                None
+            }
+            Some("header") => Some([&[b'x'; 200][..], &whole[200..]].concat()),
+            Some("page") => {
+                let mut bytes = whole.clone();
+                let middle = bytes.len() / 4096 / 2 * 4096;
+                bytes[middle..middle + 3 * 4096].fill(0xa5);
+                Some(bytes)
+            }
+            _ => Some(Vec::new()),
+        };
+        if let Some(bytes) = &as_found {
+            std::fs::write(&path, bytes).unwrap();
+        }
+        // To before there's anything: refused, and all's left as it was.
+        let before = names(dir.path());
+        let too_early = Utc.timestamp_millis_opt(START - 60_000).unwrap();
+        restore_to(&path, too_early, clock.clock()).unwrap_err();
+        assert_eq!(names(dir.path()), before, "{damaged:?}");
+        assert_eq!(std::fs::read(&path).ok(), as_found);
+
+        let said = restore_to(&path, at, clock.clock()).unwrap();
+        let expected = match damaged {
+            None => "as it was missing",
+            Some("emptied") => "as it was empty",
+            _ => "as it was damaged",
+        };
+        assert!(said.contains(expected), "{damaged:?}: {said}");
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.sync_account().unwrap(), Some(account));
+        assert!(store.email(sent).unwrap().is_some());
+        // Looked for on the server before it's sent, as it may have gone in the last second.
+        assert_eq!(sends(&path), [(waiting.0, 1)]);
+        drop(store);
+        // What was there is kept beside it, as it was.
+        let aside = names(dir.path())
+            .into_iter()
+            .find(|name| name.starts_with("mail.sqlite.damaged-") && !name.ends_with("-wal"));
+        let kept = aside.map(|name| std::fs::read(dir.path().join(name)).unwrap());
+        assert_eq!(kept, as_found, "{damaged:?}");
+        // Its last state can still be gone back to, as the command says.
+        let undo = said.rsplit_once("--restore-to '").unwrap().1;
+        let undo = parse_time(undo.trim_end_matches('\'')).unwrap();
+        assert!(undo.timestamp_millis() <= last);
+        let _ = std::fs::remove_file(dir.path().join("copy.sqlite"));
+        restore_copy(&path, undo, &dir.path().join("copy.sqlite")).unwrap();
+        // And it's archived from here on.
+        let archive = Archive::of(&path);
+        assert_eq!(archive.generations().unwrap().len(), 2);
+        assert!(!archive.restoring().exists());
+        assert!(!archive.dir.join("latest.sqlite").exists());
+    }
+}
+
+#[test]
+fn a_restore_of_a_database_that_never_was_makes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = TestClock::new(START);
+    let at = Utc.timestamp_millis_opt(START).unwrap();
+    let path = dir.path().join("mail.sqlite");
+    let error = restore_to(&path, at, clock.clock()).unwrap_err();
+    assert!(error.to_string().contains("there's no database"), "{error}");
+    assert_eq!(names(dir.path()), Vec::<String>::new());
+}
+
+/// A draft made since the moment restored to is gone, and its file isn't: undone, it's whole. An
+/// AI agent isn't asked again what it was being asked then.
+#[test]
+fn a_restore_keeps_drafts_files_for_a_day_and_asks_no_agent_again() {
+    use crate::store::Store;
+
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let path = dir.path().join("mail.sqlite");
+    let store = Store::open(&path).unwrap();
+    mail_from(&store, "ivan@example.com");
+    let ask = || {
+        let connection = crate::store::connect(&path).unwrap();
+        connection
+            .execute(
+                "INSERT OR REPLACE INTO agent_questions (email_id, agent)
+                 SELECT max(id), 'claude' FROM emails",
+                [],
+            )
+            .unwrap();
+    };
+    ask();
+    let clock = TestClock::new(START);
+    let mut archiver = archiver(&path, &clock, Thresholds::default());
+    archiver.flush().unwrap();
+    clock.advance(60_000);
+    let at = Utc.timestamp_millis_opt(clock.now()).unwrap();
+    // Since then: a file in the folder no message in the restored database names.
+    let folder = store.attachments_dir().join("7-abc");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("plan.pdf"), b"the plan").unwrap();
+    drop(archiver);
+    restore_to(&path, at, clock.clock()).unwrap();
+    assert_eq!(store.agent_questions().unwrap(), []);
+    assert_eq!(store.sweep_attachments().unwrap(), 0);
+    assert!(folder.join("plan.pdf").exists());
+    // A day on, it's cleared as ever.
+    let long_ago = (Utc::now() - TimeDelta::hours(25)).to_rfc3339();
+    store
+        .set_setting(crate::store::RESTORED_AT, &long_ago)
+        .unwrap();
+    assert_eq!(store.sweep_attachments().unwrap(), 1);
+    assert!(!folder.exists());
+}
+
+#[test]
+fn whats_deleted_for_good_isnt_left_in_the_files_free_pages() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, connection) = database(dir.path());
+    let text = "a secret kept in a row ".repeat(1000);
+    connection
+        .execute("INSERT INTO t (v) VALUES (?1)", [&text])
+        .unwrap();
+    let holds = || {
+        connection
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .unwrap();
+        let file = std::fs::read(&path).unwrap();
+        file.windows(8).any(|bytes| bytes == b"a secret")
+    };
+    assert!(holds());
+    connection.execute("DELETE FROM t", []).unwrap();
+    assert!(!holds());
+}

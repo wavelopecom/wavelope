@@ -308,6 +308,8 @@ Wavelope --records                           # print the records kept on the ser
 
 - A restore is refused while Wavelope has the database open. It's checked first, written in one transaction and archived as a change of its own, so it can be undone: it prints the time to restore to for that, with its UTC offset.
 - After a restore the sync goes on from there. Mail comes back as the server has it. Contacts, signatures and the other records are written to the server as they were then. Another account connected since leaves the restored one's alone. Nothing already sent is sent again, and no id is used twice. A message that waited to be sent then and never was (deleted for good before it went, or another account connected) is sent after all, and the command says so.
+- A database that's missing or damaged can be restored too. What's there is moved aside, as `mail.sqlite.damaged-…`, and the restored one takes its place, with its account and what it had to send. Whatever was waiting is looked for on the server before it's sent. The command also says the last moment the archive has.
+- For a day after a restore, files no message names stay in `Attachments/`, so undoing it brings drafts back with theirs. What an AI agent was being asked then isn't asked again.
 - A copy made with `--into` has no account and nothing queued, for a server or an AI agent, so it never syncs. Only you can read the file.
 - Part of the archive that can't be read is left as it is and listed by `--restore-points`. Archiving goes on in a new part, and the rest can still be restored to. A restore to a time only the damaged part has is refused.
 - `--records` only reads, with Wavelope open or not, and refuses a database of another version.

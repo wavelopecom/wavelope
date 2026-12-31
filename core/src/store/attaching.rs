@@ -20,7 +20,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use rusqlite::params;
 use tempfile::TempDir;
 
-use super::{Attachment, Change, EmailId, Store, cache::file_name};
+use super::{Attachment, Change, EmailId, RESTORED_AT, Store, cache::file_name};
 
 /// How the folder of a file copied starts, till it's an attachment's (`<id>-…`).
 const UNATTACHED: &str = "0-";
@@ -213,14 +213,23 @@ impl Store {
         Ok(())
     }
 
-    /// Clears what's left in `Attachments/` that no row names any more: a discarded draft's
-    /// copies once its undo is gone (the app quit), a download whose message went without
-    /// taking it along. Before anything else uses the folder, as the app starts. Only a folder
-    /// named as Wavelope names them (`<id>-…`), and the files in it: nothing else, and nothing
-    /// deeper. Folders go by their names, as the rows' paths are another folder's once the
-    /// database has been moved. Returns how many went.
+    /// Clears what's left in `Attachments/` that no row names any more: a discarded draft's copies
+    /// once its undo is gone (the app quit), a download whose message went without taking it along.
+    /// Not for a day after the database was restored to an earlier moment (`RESTORED_AT`): undone,
+    /// that brings back drafts whose files are here alone. Before anything else uses the folder, as
+    /// the app starts. Only a folder named as Wavelope names them (`<id>-…`), and the files in it:
+    /// nothing else, and nothing deeper. Folders go by their names, as the rows' paths are another
+    /// folder's once the database has been moved. Returns how many went.
     pub fn sweep_attachments(&self) -> Result<usize> {
         if self.path.is_none() {
+            return Ok(0);
+        }
+        let restored = (self.setting(RESTORED_AT)?)
+            .and_then(|at| chrono::DateTime::parse_from_rfc3339(&at).ok());
+        let since = restored.map(|at| chrono::Utc::now().signed_duration_since(at));
+        // In the future: the clock has been set back since.
+        if since.is_some_and(|since| since < chrono::TimeDelta::days(1)) {
+            log::info!("restored within the last day: the files no message names are kept");
             return Ok(0);
         }
         let root = self.attachments_dir();
