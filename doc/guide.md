@@ -20,10 +20,10 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 - **Contacts:** Approved (where it opens), New senders, Blocked, Agents and Spammers.
 - Blocked, Spam and the Trash are the same from any tab, with all their mail. They open under the tab you're in, its drawers still along the bottom.
 - Sort through, Get back to, Latest news, Read later and New senders show a count, or a green check when empty. Drafts, Approved, Blocked and Agents show a count, 0 included. The others show none. Drawers count threads, and Approved leaves me out.
-- **Dots** after a tab's name, in its drawers' colors, say there's something in them. Inbox has a yellow one while anything is in Sort through and a red one while anything is in Get back to, read or not. News has a turquoise one while anything is in Read later, and a blue one for an unread issue that came since Latest news was last open for 3 seconds. Meanwhile the blue one is wiped away clockwise. Leaving sooner keeps it on, and it fills up again. Spam's drawer, in the Inbox and in News, has a brown one that works the same way, for unread mail that came to Spam since it was last open for 3 seconds. What `x` moves there doesn't put it on. Of a tab's two dots, the first lies a little over the second, which is cut out around it. Each Mac remembers for itself what it has shown.
+- **Dots** after a tab's name, in its drawers' colors, say there's something in them, read or not: Inbox's yellow one in Sort through and red one in Get back to, News's turquoise one in Read later. News's blue one is for an unread issue that came since Latest news was last open for 3 seconds, and is wiped away clockwise meanwhile. Spam's drawer has a brown one that works the same way, though what `x` moves there doesn't put it on. Each Mac remembers for itself what it has shown.
 - Archiving or moving is the only way out of Sort through: a message read stays where it is.
-- Mail that's moved flies into its drawer. If the page doesn't show that drawer, it comes up alone, stays 3 seconds after the mail arrives and goes back down.
-- An empty mailbox or drawer is a drawing with one line under it, in the middle of the window, without the name over it. Approved with only me in it keeps its name and my card, the drawing under them.
+- Mail that's moved flies into its drawer, which comes up for it if the page doesn't show it.
+- An empty mailbox or drawer is a drawing with one line under it.
 - The Dock's badge is the number of unread messages in Sort through, new senders' among them unless Settings' Dock leaves them out, on this Mac alone. It counts messages, where the drawer counts threads.
 
 ### Lists
@@ -37,7 +37,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 ### Reading
 
 - A thread shows every message in full, oldest first, each on its own sheet under the thread's subject. The gold dot marks the current message, which the keys act on. Moving the mouse over a sheet makes it current.
-- **The subject** goes up into the toolbar as the page scrolls, getting smaller by as much as it's scrolled, and stays there in place of the tabs. The mouse on the toolbar brings the tabs back. A subject of more than one line is on one there, cut off if it's too long. While finding in a thread, the find's field is there instead. In a message's own window the toolbar is empty until then, and a click on the subject goes back to the top.
+- **The subject** goes up into the toolbar as the page scrolls and stays there, on one line, in place of the tabs. The mouse on the toolbar brings the tabs back, and finding in the thread puts its field there. In a message's own window, a click on it goes back to the top.
 - **A question** about the thread (Trash, Spam, deleting it for good) points at its subject. One about the sender (Block, News) points at who wrote the message, or at the subject with them off the page.
 - A message is marked read 3 seconds after the bottom of its sheet is on the page, with a countdown on its edge. While its pictures, or those above it, are still loading and could push it down, it waits. Leaving sooner keeps it unread, and the 3 seconds start over on coming back.
 - Who wrote it is beside the sheet, theirs on the left and mine on the right, with "3 hours ago". A click on that shows full dates everywhere until clicked again.
@@ -84,9 +84,9 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 - Sorting from an open message goes on to the one under it in the list, or to the first, or back to an empty list. Not spam (`q` in Spam) stays with it instead.
 - A move to where the thread already is, or can't go, does nothing and the message shakes. A draft can't be archived. A blocked sender's mail can only go to the Trash or be let in.
 - `s` takes a thread out of the archive, Spam, Blocked or the Trash to Sort through, and a newsletter out of News archive or Read later to Latest news.
-- `⌘Z` in the main window undoes the last action, on mail or contacts, one after another. In a message's own window it undoes only what's typed there. Rows marked and moved together are undone together: their envelopes (contacts' pictures) gather into one that flies to the drawer, and undone it comes back out, splits, and each row unfolds in its place.
-- What `⌘Z` puts back and the page doesn't show, the page goes to: the list a message is back in or a contact's drawer, with it selected. On the page already, the page stays. A message discarded while writing opens again, to go on with. `⇧⌘Z` goes to what it did again in the same way.
-- `⇧⌘Z` does what `⌘Z` undid again, back and forth as often as you like, without asking again. What goes to the Trash again keeps the date it first went there. Doing something else, writing a draft or editing a contact, leaves nothing to redo.
+- `⌘Z` in the main window undoes the last action, on mail or contacts, one after another. In a message's own window it undoes only what's typed there. Rows marked and moved together are undone together.
+- What `⌘Z` or `⇧⌘Z` moved and the page doesn't show, the page goes to, with it selected. A message discarded while writing opens again, to go on with.
+- `⇧⌘Z` does again what `⌘Z` undid, back and forth as often as you like, without asking again. Doing something else, such as writing a draft or editing a contact, leaves nothing to redo.
 - **What asks first:** moving an approved sender's mail to Spam, blocking an approved sender, moving a sender into or out of the news, moving anything to the Trash, deleting for good, blocking or merging contacts, and replacing the mail with another account's. Return answers yes, Escape or a click elsewhere no. The answer is red when something is lost.
 
 ### Senders
@@ -109,7 +109,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 
 - The Trash and Spam keep a thread 30 days, then delete it for good, as the app starts and every hour. Each says so under its name. Spam counts from when the thread came there or last had a message come in. Undoing a move out of the Trash keeps the original date.
 - `s` takes a thread out of the Trash, and one of only mine goes back where it was. A reply sent into a thread there brings it back. Either way, a blocked sender's messages in someone else's thread stay there. `s` on one of theirs lets them in.
-- "Permanently delete all" empties it, but for what goes there while it asks, and a thread open there has its own button. The server destroys the mail too, and `⌘Z` can't bring it back.
+- "Permanently delete all" empties it, but for what goes there while it asks, and a thread open there has its own button. The server destroys the mail too, and `⌘Z` can't bring it back. A recovery copy stays on this Mac for up to 37 days ([Going back to an earlier state](#going-back-to-an-earlier-state)).
 - Mail of mine not sent yet isn't sent from the Trash. Out of it, it's tried again.
 - A draft never goes to the Trash. `t` in Drafts, or discarding while writing, asks and deletes it, and `⌘Z` brings it back. With nothing written, it doesn't ask.
 - `t` in Spam deletes the thread for good, after asking, and doesn't move it to the Trash: `⌘Z` can't bring it back. That goes for a thread in Spam wherever it's open or listed, a search's results too. Mine in it stays in Sent. A thread a message comes in to while it asks stays. Marked with mail that isn't in Spam, the question covers both, and the rest goes to the Trash.
