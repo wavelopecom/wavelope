@@ -29,8 +29,9 @@ pub const CONTACTS: &str = "urn:ietf:params:jmap:contacts";
 /// whole request that names one it doesn't (`unknownCapability`, RFC 8620 §3.6.1).
 const ALWAYS: [&str; 2] = [CORE, MAIL];
 
-/// How long a request may take before it's given up (and tried again later: the sync goes
-/// offline). A download or an upload may take longer, as long as its bytes keep coming.
+/// How long a request's answer may take to begin before it's given up (and tried again later: the
+/// sync goes offline). It may go on for longer, as a download or an upload may, as long as its
+/// bytes keep coming: a batch of messages on a slow network would never come in otherwise.
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// The most a download may be: a message's attachments together, at most, on Fastmail.
 const LARGEST_DOWNLOAD: u64 = 100 * 1024 * 1024;
@@ -303,8 +304,9 @@ impl Session {
 
 pub struct Client {
     agent: ureq::Agent,
-    /// For the push stream, downloads and uploads: a timeout for each read and write, none for the
-    /// whole. The stream goes on for as long as the app runs, and a large file takes what it takes.
+    /// For the push stream, downloads and uploads: a timeout for each read and write, none for
+    /// the answer to begin. The stream says nothing till something changes, and a large file
+    /// takes what it takes.
     stream: ureq::Agent,
     authorization: String,
     pub session: Session,
@@ -403,7 +405,9 @@ fn session_endpoint(base: &str, endpoint: &str) -> Result<String> {
     Ok(url)
 }
 
-fn agent(server: &str, timeout: Option<Duration>) -> ureq::Agent {
+/// What sends requests to `server`: each answer is to begin within `begins`, if it says, and
+/// nothing goes quiet for long.
+fn agent(server: &str, begins: Option<Duration>) -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder()
         .provider(ureq::tls::TlsProvider::NativeTls)
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
@@ -415,10 +419,11 @@ fn agent(server: &str, timeout: Option<Duration>) -> ureq::Agent {
     }
     config
         .tls_config(tls)
-        .timeout_global(timeout)
+        .timeout_resolve(Some(Duration::from_secs(15)))
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_recv_response(begins)
         .timeout_per_read(Some(Duration::from_secs(90)))
         .timeout_per_write(Some(TIMEOUT))
-        .timeout_connect(Some(Duration::from_secs(15)))
         // Statuses are read here: 401 says the token's wrong, which isn't worth retrying.
         .http_status_as_error(false)
         // Followed here, keeping the token for the same server only.
@@ -487,6 +492,10 @@ impl Client {
         for _ in 0..=REDIRECTS {
             let mut response = agent
                 .get(&url)
+                // Settings waits for it, and it's short: a limit for all of it.
+                .config()
+                .timeout_global(Some(TIMEOUT))
+                .build()
                 .header("Authorization", &authorization)
                 .header("Accept", "application/json")
                 .call()
@@ -1139,6 +1148,14 @@ impl Client {
         }
     }
 
+    /// The same, its answers to begin within `begins`.
+    pub fn answered_within(self, begins: Duration) -> Self {
+        Client {
+            agent: agent("http://127.0.0.1:9", Some(begins)),
+            ..self
+        }
+    }
+
     /// The same, reading no more of an answer than `limit` bytes.
     pub fn answers_up_to(self, limit: u64) -> Self {
         Client {
@@ -1158,6 +1175,8 @@ impl Responses {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
+
     use super::*;
 
     #[test]
@@ -1336,6 +1355,37 @@ mod tests {
         let change = events.next().unwrap().unwrap().unwrap();
         assert_eq!(change.changed["c"]["Email"], "s2");
         assert!(events.next().unwrap().is_none(), "the end");
+    }
+
+    #[test]
+    fn an_answer_may_take_longer_than_it_may_to_begin() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut session = test_session(&[CORE, MAIL], false);
+        session.api_url = format!("http://{}/api", listener.local_addr().unwrap());
+        let client = Client::offline(session).answered_within(Duration::from_secs(1));
+        std::thread::spawn(move || {
+            let asked = |answers: bool| {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0; 4096];
+                let _ = stream.read(&mut request).unwrap();
+                if !answers {
+                    return stream;
+                }
+                let body = br#"{"methodResponses": [["Core/echo", {"slow": true}, "0"]]}"#;
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+                stream.write_all(head.as_bytes()).unwrap();
+                for piece in body.chunks(body.len() / 5) {
+                    std::thread::sleep(Duration::from_millis(300));
+                    stream.write_all(piece).unwrap();
+                }
+                stream
+            };
+            let _open = (asked(true), asked(false));
+            std::thread::sleep(Duration::from_secs(30));
+        });
+        let echo = || client.request(vec![call("Core/echo", json!({}), "0")]);
+        assert_eq!(echo().unwrap().value("0").unwrap()["slow"], true);
+        assert!(not_reached(&echo().err().expect("no answer")));
     }
 
     #[test]
