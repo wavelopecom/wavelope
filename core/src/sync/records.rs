@@ -356,7 +356,9 @@ impl Engine {
             file.revision
         );
         match verdict {
-            Verdict::Superseded if !store.record_agrees(&file)? => {
+            Verdict::Superseded
+                if !store.record_agrees(&file)? && store.merged_record(&file)?.is_none() =>
+            {
                 log::info!(
                     "sync: record {} rev {} goes after a change here",
                     header.uid,

@@ -951,6 +951,14 @@ pub(super) const MIGRATIONS: &[&str] = &[
     // for the inbox (`Store::came_from_spammer`). It goes to Sort through once they're no
     // spammer, but it's new in Spam, as what was moved there isn't (`store/dots.rs`).
     "ALTER TABLE threads ADD COLUMN spam_came INTEGER NOT NULL DEFAULT 0;",
+    // 40: when what a record is made of was last changed, here or on the Mac that wrote it: of
+    // what two Macs changed on one contact, the later is kept (`records/merging.rs`).
+    "ALTER TABLE records ADD COLUMN changed_at TEXT;
+     CREATE TRIGGER records_changed_at AFTER UPDATE OF changed ON records
+     WHEN NEW.changed > OLD.changed BEGIN
+         UPDATE records SET changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE uid = NEW.uid;
+     END;",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

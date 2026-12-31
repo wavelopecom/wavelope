@@ -2347,6 +2347,7 @@ fn starting_over_reads_the_records_again() {
         uid: "urn:uuid:nina".into(),
         revision: 3,
         updated: Utc::now(),
+        changed: None,
         database: "another".into(),
         fields: json!({"name": "Nina", "addresses": ["nina@example.org"], "approved": true}),
     };
@@ -2410,6 +2411,7 @@ fn ninas(revision: i64, changed: Value) -> crate::store::records::RecordFile {
         uid: "urn:uuid:nina".into(),
         revision,
         updated: DateTime::from_timestamp(1_800_000_000 + revision, 0).unwrap(),
+        changed: None,
         database: "another".into(),
         fields,
     }
@@ -2501,6 +2503,40 @@ fn a_contact_blocked_on_another_mac_is_blocked_here_though_their_card_is_gone_to
         assert!(set["create"].is_null(), "no record");
     }
     assert_eq!(fake.asked("ContactCard/set"), Vec::<Value>::new());
+}
+
+#[test]
+fn a_contact_changed_here_and_on_another_mac_is_merged_and_written_after_it() {
+    let blocked = ninas(2, json!({"approved": false, "blocked": true}));
+    let (_dir, store, mut engine, fake) = changed_elsewhere(blocked, None, |_, _| None);
+    // Named here, and not written yet.
+    let as_it_was = nina(&store);
+    store
+        .save_contact(&crate::store::ContactEdit {
+            id: Some(as_it_was.id),
+            opened: Some(as_it_was.clone()),
+            name: "Nina Novak".into(),
+            company: String::new(),
+            addresses: as_it_was.addresses,
+            picture: crate::store::PictureEdit::Keep,
+            logo: None,
+            language: None,
+            signatures: Vec::new(),
+        })
+        .unwrap();
+    engine.pass(&engine.client.clone().unwrap()).unwrap();
+    let nina = nina(&store);
+    assert!(nina.blocked && !nina.approved);
+    assert_eq!(nina.name, "Nina Novak");
+    let written: Vec<Value> = (fake.asked("Email/set").iter())
+        .filter_map(|set| set["create"].as_object().cloned())
+        .flat_map(|created| created.into_iter().map(|(_, email)| email))
+        .collect();
+    let header = "contact urn:uuid:nina; rev=3";
+    assert!(
+        (written.iter()).any(|email| email.to_string().contains(header)),
+        "{written:?}"
+    );
 }
 
 #[test]
@@ -3176,6 +3212,7 @@ fn mail_delivered_with_a_records_header_is_mail_and_changes_nothing() {
         uid: uid.into(),
         revision: 100,
         updated: Utc::now() + chrono::Duration::days(365),
+        changed: None,
         database: "zzz".into(),
         fields,
     };

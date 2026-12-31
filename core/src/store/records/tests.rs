@@ -693,6 +693,7 @@ fn the_headers_and_the_file_read_back_as_written() {
         uid: "urn:uuid:abc".into(),
         revision: 7,
         updated: at(0),
+        changed: None,
         database: "d".into(),
         fields: json!({"name": "Jana Nováková"}),
     };
@@ -718,6 +719,7 @@ fn the_trashs_dates_go_with_the_threads_on_the_server() {
         uid: "trash".into(),
         revision: 5,
         updated: at(0),
+        changed: None,
         database: "other".into(),
         fields,
     };
@@ -917,4 +919,137 @@ fn a_record_destroyed_elsewhere_is_written_again_unless_another_mac_replaced_it(
     store.apply_record(&theirs, "m-2", None, None).unwrap();
     assert_eq!(store.signature(Language::EnglishUs).unwrap(), "Theirs");
     assert!(store.records_to_write(&database, at(2)).unwrap().is_empty());
+}
+
+/// Two databases with the same account: Jana approved on one, the other having read it. The
+/// server has her record as message `m1`.
+fn two_macs() -> (Store, Store, String) {
+    let (here, there) = (
+        Store::open_in_memory().unwrap(),
+        Store::open_in_memory().unwrap(),
+    );
+    let jana = mail_from(&here, "jana@example.com", 0);
+    mail_from(&there, "jana@example.com", 0);
+    here.set_sender_approved(jana, true).unwrap();
+    let uid = uid_of(&here, jana);
+    let write = write_of(&here, &uid, at(1));
+    here.record_written(&write, "m1", None).unwrap();
+    there.apply_record(&write.file, "m1", None, None).unwrap();
+    assert_eq!(there.record_row(&uid).unwrap().unwrap().changed, 0);
+    (here, there, uid)
+}
+
+/// What `store` has to write of record `uid`.
+fn write_of(store: &Store, uid: &str, now: DateTime<Utc>) -> ToWrite {
+    let database = store.database_id().unwrap();
+    let writes = store.records_to_write(&database, now).unwrap();
+    (writes.into_iter())
+        .find(|write| write.row.uid == uid)
+        .expect("to write")
+}
+
+/// Names Jana `name` in `store`, `at` then.
+fn rename(store: &Store, name: &str, at: DateTime<Utc>) {
+    (store.connection)
+        .execute(
+            "UPDATE contacts SET name = ?1 WHERE id =
+                 (SELECT contact_id FROM contact_addresses WHERE address = 'jana@example.com')",
+            [name],
+        )
+        .unwrap();
+    changed_at(store, at);
+}
+
+/// What was changed in `store` last was changed at `at`.
+fn changed_at(store: &Store, at: DateTime<Utc>) {
+    (store.connection)
+        .execute(
+            "UPDATE records SET changed_at = ?1 WHERE changed > 0",
+            [timestamp(at)],
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_name_corrected_offline_leaves_a_block_made_elsewhere_since() {
+    let (here, there, uid) = two_macs();
+    let jana = |store: &Store| {
+        let id = store.contact_of("jana@example.com").unwrap().unwrap();
+        store.contact(id).unwrap().unwrap()
+    };
+    // Named here, offline; blocked there since, and written.
+    rename(&here, "Jana Nováková", at(2));
+    there.set_sender_blocked(jana(&there).id, true).unwrap();
+    changed_at(&there, at(10));
+    let theirs = write_of(&there, &uid, at(11));
+    assert_eq!(theirs.file.changed, Some(at(10)));
+    there.record_written(&theirs, "m2", None).unwrap();
+    // Read here: a change isn't written yet, and the two are merged.
+    let header = theirs.file.header().unwrap();
+    assert_eq!(
+        here.judge_record(&header, "m2").unwrap(),
+        Verdict::Superseded
+    );
+    assert!(here.merged_record(&theirs.file).unwrap().is_some());
+    here.apply_record(&theirs.file, "m2", None, None).unwrap();
+    assert!(jana(&here).blocked && !jana(&here).approved);
+    assert_eq!(jana(&here).name, "Jana Nováková");
+    // Merged, it's the next revision, in place of theirs.
+    let merged = write_of(&here, &uid, at(12));
+    assert_eq!(merged.file.revision, theirs.file.revision + 1);
+    assert_eq!(merged.row.jmap_id.as_deref(), Some("m2"));
+    assert_eq!(merged.file.changed, Some(at(10)), "the last change in it");
+    here.record_written(&merged, "m3", None).unwrap();
+    assert_eq!(here.stale_records().unwrap(), ["m1", "m2"]);
+    // Which has nothing for the other Mac to change but the name, and then there's no more.
+    there.apply_record(&merged.file, "m3", None, None).unwrap();
+    assert!(jana(&there).blocked);
+    assert_eq!(jana(&there).name, "Jana Nováková");
+    let database = there.database_id().unwrap();
+    let left = there.records_to_write(&database, at(13)).unwrap();
+    assert!(!left.iter().any(|write| write.row.uid == uid));
+}
+
+#[test]
+fn of_what_two_macs_changed_on_a_contact_the_later_change_is_kept() {
+    // When it's changed counts, not when it's written: named there first, and written last.
+    for (theirs_at, kept) in [(at(2), "Here"), (at(4), "There")] {
+        let (here, there, uid) = two_macs();
+        rename(&here, "Here", at(3));
+        rename(&there, "There", theirs_at);
+        let mut theirs = write_of(&there, &uid, at(20)).file;
+        here.apply_record(&theirs, "m2", None, None).unwrap();
+        let current = here.record_row(&uid).unwrap().unwrap();
+        let fields = here.current_record(&current).unwrap().fields;
+        assert_eq!(fields["name"], kept);
+        // Written by an older Wavelope, it was changed as it was written.
+        let (here, _, _) = {
+            let macs = two_macs();
+            rename(&macs.0, "Here", at(3));
+            macs
+        };
+        theirs.changed = None;
+        theirs.uid = uid_of(&here, here.contact_of("jana@example.com").unwrap().unwrap());
+        here.apply_record(&theirs, "m2", None, None).unwrap();
+        let id = here.contact_of("jana@example.com").unwrap().unwrap();
+        assert_eq!(here.contact(id).unwrap().unwrap().name, "There");
+    }
+}
+
+#[test]
+fn a_version_39_database_says_when_its_records_change_from_now_on() {
+    use super::super::schema::{MIGRATIONS, SCHEMA};
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 39;",
+            MIGRATIONS[..38].join(" ")
+        ))
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let row = || store.record_row("signatures").unwrap().unwrap();
+    assert_eq!(row().changed_at, None);
+    let before = Utc::now() - Duration::seconds(1);
+    store.set_signature(Language::EnglishUs, "Me").unwrap();
+    assert!(row().changed_at.is_some_and(|at| at > before));
 }

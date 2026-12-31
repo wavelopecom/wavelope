@@ -12,7 +12,8 @@
 //! otherwise, the next revision replacing the last. A record from the server
 //! (`Store::judge_record`) is current, stale, the next one, or loses to a change here not written
 //! yet; one that's the next is applied (`Store::apply_record`), changing what it's made of here
-//! and nothing else: the mail it filed comes as another app's moves do.
+//! and nothing else: the mail it filed comes as another app's moves do. A contact changed both
+//! there and here is merged field by field (`merging.rs`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read as _, Write as _};
@@ -22,6 +23,8 @@ use chrono::{DateTime, Duration, SubsecRound as _, Utc};
 use rusqlite::{OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+mod merging;
 
 use super::cards::CARD_STATE;
 use super::rows::{parse_timestamp, timestamp};
@@ -184,6 +187,10 @@ pub struct RecordFile {
     pub revision: i64,
     /// When it was written.
     pub updated: DateTime<Utc>,
+    /// When what's in it was last changed, which may be long before, offline (`None`: written by
+    /// a Wavelope that didn't say).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<DateTime<Utc>>,
     /// Which database wrote it (`settings`, `database_id`).
     pub database: String,
     pub fields: Value,
@@ -293,6 +300,8 @@ pub struct RecordRow {
     /// How many changes were made to it here since it was last written or read: none, nothing
     /// to look at.
     pub changed: i64,
+    /// When it was last changed, here or on the Mac that wrote it.
+    pub changed_at: Option<DateTime<Utc>>,
     pub merged_into: Option<String>,
     pub gone_at: Option<DateTime<Utc>>,
 }
@@ -305,7 +314,7 @@ impl RecordRow {
 }
 
 const ROW_COLUMNS: &str = "uid, kind, contact_id, revision, jmap_id, updated_at, fields, picture,
-     changed, merged_into, gone_at";
+     changed, changed_at, merged_into, gone_at";
 
 fn record_row(row: &Row) -> rusqlite::Result<RecordRow> {
     let kind: String = row.get("kind")?;
@@ -329,6 +338,7 @@ fn record_row(row: &Row) -> rusqlite::Result<RecordRow> {
             Some((digest.to_string(), blob.to_string()))
         }),
         changed: row.get("changed")?,
+        changed_at: time("changed_at")?,
         merged_into: row.get("merged_into")?,
         gone_at: time("gone_at")?,
     })
@@ -825,6 +835,7 @@ impl Store {
             revision,
             // As exactly as the database keeps it, so every Mac compares the same two times.
             updated: now.trunc_subsecs(3),
+            changed: row.changed_at,
             database: database.to_string(),
             fields,
         }
@@ -919,6 +930,28 @@ impl Store {
         })
     }
 
+    /// A contact's fields as `file`, a later revision than the one here, and the changes made here
+    /// that aren't written yet come out together (`merging.rs`). `None`: nothing to merge, as it's
+    /// no contact's on both sides, or nothing's changed here since what both started from.
+    pub fn merged_record(&self, file: &RecordFile) -> Result<Option<Value>> {
+        let Some(row) = self.record_row(&file.uid)? else {
+            return Ok(None);
+        };
+        let contacts = row.kind == RecordKind::Contact && file.kind() == Some(RecordKind::Contact);
+        let base: Option<Value> =
+            (row.fields.as_deref()).and_then(|text| serde_json::from_str(text).ok());
+        let Some(base) = base.filter(|_| contacts && row.changed > 0) else {
+            return Ok(None);
+        };
+        let ours = self.current_record(&row)?.fields;
+        if ours == base {
+            return Ok(None);
+        }
+        let ours_later = row.changed_at > Some(file.changed.unwrap_or(file.updated));
+        let merged = merging::merge(&base, &ours, &file.fields, ours_later);
+        Ok(Some(merged))
+    }
+
     /// Record `file`, the server's message `jmap_id` with a contact's picture as `picture_blob`,
     /// is a later revision than the one here, which has a change not written yet: that's written
     /// as the revision after it, replacing it (the message here, superseded, to destroy). It's
@@ -981,7 +1014,8 @@ impl Store {
     /// Applies record `file`, the server's message `jmap_id` (a contact's picture beside it,
     /// `picture`, downloaded if it isn't the one here, as `picture_blob`): what it's made of here
     /// is as it says, and it's the one this database has. Where it couldn't all be (an address
-    /// another record has under a lower `uid`), what's here is the next revision to write.
+    /// another record has under a lower `uid`), what's here is the next revision to write; and so
+    /// is a contact's merged with the changes made to it here (`merged_record`).
     pub fn apply_record(
         &self,
         file: &RecordFile,
@@ -999,8 +1033,23 @@ impl Store {
             store.replaces_unread(&file.uid, file.revision)?;
             store.no_longer_unread(jmap_id)?;
             let before = store.record_row(&file.uid)?;
+            let merged = store.merged_record(file)?;
+            let changed_at = [
+                Some(file.changed.unwrap_or(file.updated)),
+                (before.as_ref())
+                    .filter(|_| merged.is_some())
+                    .and_then(|row| row.changed_at),
+            ];
+            let changed_at = changed_at.into_iter().flatten().max();
             let applied = match kind {
-                RecordKind::Contact => store.apply_contact(file, picture)?,
+                RecordKind::Contact => {
+                    let fields = merged.unwrap_or_else(|| file.fields.clone());
+                    let file = RecordFile {
+                        fields,
+                        ..file.clone()
+                    };
+                    store.apply_contact(&file, picture)?
+                }
                 RecordKind::Tombstone => store.apply_tombstone(file)?,
                 RecordKind::Signatures => store.apply_signatures(&file.fields)?,
                 RecordKind::LanguageRules => store.apply_rules(&file.fields)?,
@@ -1028,6 +1077,7 @@ impl Store {
                 fields: None,
                 picture: None,
                 changed: 0,
+                changed_at: None,
                 merged_into: None,
                 gone_at: None,
             });
@@ -1058,14 +1108,14 @@ impl Store {
             let picture = picture_of(&file.fields, picture_blob);
             store.connection.execute(
                 "INSERT INTO records (uid, kind, contact_id, revision, jmap_id, updated_at, fields,
-                                      picture, changed, merged_into, gone_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                                      picture, changed, merged_into, gone_at, changed_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
                  ON CONFLICT (uid) DO UPDATE SET kind = excluded.kind,
                      contact_id = excluded.contact_id, revision = excluded.revision,
                      jmap_id = excluded.jmap_id, updated_at = excluded.updated_at,
                      fields = excluded.fields, picture = excluded.picture,
                      changed = excluded.changed, merged_into = excluded.merged_into,
-                     gone_at = excluded.gone_at",
+                     gone_at = excluded.gone_at, changed_at = excluded.changed_at",
                 params![
                     row.uid,
                     row.kind.code(),
@@ -1078,6 +1128,7 @@ impl Store {
                     i64::from(!same),
                     row.merged_into,
                     row.gone_at.map(timestamp),
+                    changed_at.map(timestamp),
                 ],
             )?;
             Ok(())

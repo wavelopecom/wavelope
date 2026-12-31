@@ -35,7 +35,8 @@ The theme and the window's place belong to the Mac and stay there.
 ### Rules
 
 - **Replaced, not edited.** A change writes revision n+1, reusing the picture's blob, and destroys n once the server has n+1: refused, it would leave the record nowhere. If both are found, the higher counts and the other is destroyed.
-- **Two Macs at once.** The later `updated` wins, then the database's id. A change here not written yet goes after the server's, as the next revision, unless they agree. There's no merge field by field.
+- **Two Macs at once.** The later `updated` wins, then the database's id. A change here not written yet goes after the server's, as the next revision, unless they agree. That replaces the server's, but for a contact, which is merged field by field.
+- **One contact changed on two Macs** is merged from what both started from, the fields as last written or read (`records/merging.rs`). What only one changed is kept from both. Of what both changed, the later change wins, by when it was made (`changed` in the record), not written. Approved, blocked and spammer are one field, and blocked wins it. Addresses added and taken off are, from both. Two Macs that write the same revision within the same moment aren't merged: the later wins as a whole.
 - **A new database** takes the server's records. Its defaults never overwrite them.
 - **One address, two contacts.** The one changed later keeps it, the lower `uid` on a tie.
 - **The header alone makes no record,** since anyone can write it on mail they send. A message is one only if its id is known here already, or it's in the records' mailbox and has no field a server writes as it delivers mail (`Return-Path`, `Delivered-To`, `X-Delivered-To`, `Authentication-Results`). Anything else is mail and changes nothing.
