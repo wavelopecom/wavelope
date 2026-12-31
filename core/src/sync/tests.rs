@@ -3086,7 +3086,8 @@ fn records_go_from_one_mac_to_another_in_a_mailbox_of_their_own() {
         .set_signature(Language::EnglishUs, "Best,\nTest")
         .unwrap();
     let digest = a.email("This week in Rust: 3 new crates", "received");
-    let trashed_at = Utc::now() - chrono::Duration::days(3);
+    // As it's done: a day before the message came in wouldn't be its (`restore_origin`).
+    let trashed_at = Utc::now();
     a.store
         .set_thread_state(
             a.store.thread_of(digest).unwrap().unwrap(),
