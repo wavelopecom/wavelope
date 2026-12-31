@@ -5,20 +5,34 @@
 //! the other where it's layout; images (their alt text, for a chip where they don't load). Anything
 //! hidden is left out, and the rest of the sender's layout and look.
 
-use std::collections::HashSet;
+use std::cell::LazyCell;
+use std::collections::{HashMap, HashSet};
 
 use ego_tree::{NodeId, iter::Edge};
+use scraper::node::Element;
 use scraper::{ElementRef, Html, Node, Selector};
 
 use super::from_text::{outlook_original, strip_padding};
 use super::headers::{SUBJECT, says_forward};
+use super::parse::parsed;
 use super::{Align, Builder, Cell, Kind, Paragraph, Picture, Rich, Style, TINY_IMAGE};
 
 /// A row with a cell longer than this isn't data, but articles side by side.
 const LONGEST_CELL: usize = 300;
 
+/// `html` as rich text: all of it that's read (`read`).
 pub fn from_html(html: &str) -> Rich {
-    let document = Html::parse_document(html);
+    read(html).0
+}
+
+/// `html` as rich text, and whether that's all of it: past the limits on what a stranger's may
+/// take to read (`parse.rs`), the rest is left out.
+pub(super) fn read(html: &str) -> (Rich, bool) {
+    let (document, whole) = parsed(html);
+    (rich(&document), whole)
+}
+
+fn rich(document: &Html) -> Rich {
     // Bound both recursive walks (formatting and measuring table cells) before either starts.
     // The parser's tree traversal itself is iterative.
     let mut depth = 0;
@@ -28,11 +42,11 @@ pub fn from_html(html: &str) -> Rich {
             Edge::Close(_) => depth -= 1,
         }
         if depth > 80 {
-            return flattened(&document);
+            return flattened(document);
         }
     }
-    let hidden = hidden_by_rules(&document);
-    let outlook_forward = outlook_forward(&document);
+    let hidden = hidden_by_rules(document);
+    let outlook_forward = outlook_forward(document);
     let mut walker = Walker {
         builder: Builder::new(),
         hidden,
@@ -714,18 +728,34 @@ fn inline_styles(style: &str) -> Vec<Style> {
     styles
 }
 
-/// The most selectors looked for in a message (`hidden_by_rules`), each through all of it.
+/// The most selectors looked for in a message (`hidden_by_rules`), and the most steps taken
+/// looking for them all, some nanoseconds each: every element is held against the end of one, and
+/// those it fits against the rest, `p ~ br` going through all that's before the `br`.
 const MOST_SELECTORS: usize = 200;
+const MOST_STEPS: usize = 50_000_000;
 
 /// The elements the rules of a message's own `<style>`s hide (`.preheader { display: none }`),
 /// outside `@media` (rules for small screens) and other at-rules, and those of a `<style>` for
-/// another medium (`media="print"`). The first `MOST_SELECTORS`.
+/// another medium (`media="print"`). The first `MOST_SELECTORS`; what's left to look for past
+/// `MOST_STEPS` shows.
 fn hidden_by_rules(document: &Html) -> HashSet<NodeId> {
     let mut hidden = HashSet::new();
     let Ok(styles) = Selector::parse("style") else {
         return hidden;
     };
     let mut left = MOST_SELECTORS;
+    let mut steps_left = MOST_STEPS;
+    // Worked out as a rule that hides anything needs it: next to none goes by any attribute.
+    let by_class = LazyCell::new(|| {
+        Reach::of(document, |element| {
+            element.attr("class").map_or(0, str::len) / 8
+        })
+    });
+    let by_attribute = LazyCell::new(|| {
+        Reach::of(document, |element| {
+            element.attrs().map(|(_, value)| value.len()).sum()
+        })
+    });
     let on_screen = |media: &str| {
         media.trim().is_empty()
             || (media.split(',').map(str::trim)).any(|media| {
@@ -753,13 +783,141 @@ fn hidden_by_rules(document: &Html) -> HashSet<NodeId> {
                     return hidden;
                 }
                 left -= 1;
-                if let Ok(selector) = Selector::parse(selector) {
-                    hidden.extend(document.select(&selector).map(|element| element.id()));
+                let reach = match selector.contains('[') {
+                    true => &*by_attribute,
+                    false => &*by_class,
+                };
+                let shape = Shape::of(selector);
+                let Some(rest) = steps_left.checked_sub(reach.all.saturating_mul(shape.steps))
+                else {
+                    continue;
+                };
+                steps_left = rest;
+                let end = Selector::parse(&selector[shape.end..]);
+                let (Ok(whole), Ok(end)) = (Selector::parse(selector), end) else {
+                    continue;
+                };
+                for element in document.select(&end) {
+                    let steps = reach.around(element.id(), shape.looks);
+                    let Some(rest) = steps_left.checked_sub(steps.saturating_mul(shape.steps))
+                    else {
+                        break;
+                    };
+                    steps_left = rest;
+                    if whole.matches(&element) {
+                        hidden.insert(element.id());
+                    }
                 }
             }
         }
     }
     hidden
+}
+
+/// Where a selector looks, from an element that fits the end of it.
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+enum Looks {
+    /// Nowhere else: `p`.
+    Alone,
+    /// At what it's in: `div p`.
+    Inside,
+    /// At what's before it, too, and before what it's in: `h1 ~ p`.
+    Before,
+}
+
+/// What finding a selector's elements takes.
+struct Shape {
+    looks: Looks,
+    /// Where the end of it starts, the part an element itself is to fit.
+    end: usize,
+    /// The steps it takes for each element looked at.
+    steps: usize,
+}
+
+impl Shape {
+    fn of(selector: &str) -> Self {
+        let mut shape = Self {
+            looks: Looks::Alone,
+            end: 0,
+            steps: 1,
+        };
+        let mut in_brackets = false;
+        for (at, c) in selector.char_indices() {
+            let looks = match c {
+                '[' => {
+                    in_brackets = true;
+                    shape.steps += 1;
+                    continue;
+                }
+                ']' => {
+                    in_brackets = false;
+                    continue;
+                }
+                _ if in_brackets => continue,
+                '.' | '#' => {
+                    shape.steps += 1;
+                    continue;
+                }
+                '~' | '+' => Looks::Before,
+                '>' => Looks::Inside,
+                c if c.is_whitespace() => Looks::Inside,
+                _ => continue,
+            };
+            shape.steps += 1;
+            shape.end = at + c.len_utf8();
+            if looks > shape.looks {
+                shape.looks = looks;
+            }
+        }
+        if selector.contains("*=") {
+            // Its value is looked for from every character of an attribute.
+            shape.steps *= selector.len();
+        }
+        shape
+    }
+}
+
+/// How much there is to go through in a message: each element counts for one, and for what's
+/// read of its attributes.
+#[derive(Default)]
+struct Reach {
+    all: usize,
+    /// For each element, it and all it's in; and those with all that's before any of them.
+    around: HashMap<NodeId, (usize, usize)>,
+}
+
+impl Reach {
+    fn of(document: &Html, attributes: impl Fn(&Element) -> usize) -> Self {
+        let mut reach = Self::default();
+        // Those of what's open, and how much there's been in each so far.
+        let mut open = vec![((0, 0), 0)];
+        for edge in document.tree.root().traverse() {
+            let Edge::Open(node) = edge else {
+                open.pop();
+                continue;
+            };
+            let size = 1 + node.value().as_element().map_or(0, &attributes);
+            let Some(((inside, before), so_far)) = open.last_mut() else {
+                break;
+            };
+            *so_far += size;
+            let around = (*inside + size, *before + *so_far);
+            reach.all += size;
+            reach.around.insert(node.id(), around);
+            open.push((around, 0));
+        }
+        reach
+    }
+
+    /// How much a selector that `looks` there goes through from `element`.
+    fn around(&self, element: NodeId, looks: Looks) -> usize {
+        let (inside, before) = self.around.get(&element).copied().unwrap_or_default();
+        match looks {
+            Looks::Alone => 0,
+            Looks::Inside => inside,
+            Looks::Before => before,
+        }
+    }
 }
 
 /// A style sheet's top-level rules: their selectors and declarations. At-rules (`@media`,
@@ -828,13 +986,25 @@ fn strip_comments(css: &str) -> String {
     out.replace("<!--", "").replace("-->", "")
 }
 
+/// The most reply headers looked into (`outlook_forward`), and how far into each, in bytes: one
+/// may be in another, and all of a message in them.
+const MOST_HEADERS: usize = 50;
+const LONGEST_HEADER: usize = 64 * 1024;
+
 /// Whether what follows Outlook's reply header is forwarded: its subject says so.
 fn outlook_forward(document: &Html) -> bool {
     let Ok(header) = Selector::parse("#divRplyFwdMsg") else {
         return false;
     };
-    document.select(&header).any(|header| {
-        let text: String = header.text().collect::<Vec<_>>().join(" ");
+    document.select(&header).take(MOST_HEADERS).any(|header| {
+        let mut length = 0;
+        let text = (header.text())
+            .take_while(|text| {
+                length += text.len();
+                length <= LONGEST_HEADER
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
         let text = text.to_lowercase();
         text.split(['\n', '\r'])
             .chain(text.split("  "))

@@ -13,6 +13,7 @@ mod forward;
 mod from_html;
 mod from_text;
 mod headers;
+mod parse;
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -1444,12 +1445,20 @@ fn opens_attribution(line: &str) -> bool {
             .any(|word| word.starts_with(|c: char| c.is_ascii_digit()))
 }
 
+/// The last line of a message whose HTML is too much to read whole, and that has no text part: a
+/// sender could hide the rest otherwise.
+const NOT_WHOLE: &str = "This message is too big to show whole. The rest is in its original.";
+
 /// What the sheet of a message that came in shows, from its parts: its HTML part through our
 /// subset (`from_html`) when it has text to show; otherwise its text part, tidied (`from_text`);
-/// otherwise the HTML's images, if it has any. `None` when there's nothing to show.
+/// otherwise the HTML's images, if it has any. HTML that's too much to read whole (`parse.rs`)
+/// gives way to a text part, and says so without one. `None` when there's nothing to show.
 pub fn incoming(text: &str, html: &str, format: TextFormat) -> Option<Rich> {
-    let from_html = (!html.trim().is_empty()).then(|| from_html(html));
-    if let Some(rich) = &from_html
+    let read = (!html.trim().is_empty()).then(|| from_html::read(html));
+    let (from_html, whole) = read.unzip();
+    let whole = whole.unwrap_or(true);
+    if whole
+        && let Some(rich) = &from_html
         && rich.has_text()
     {
         return from_html;
@@ -1457,6 +1466,21 @@ pub fn incoming(text: &str, html: &str, format: TextFormat) -> Option<Rich> {
     let from_text = from_text(text, format);
     if !from_text.is_blank() {
         return Some(from_text);
+    }
+    if !whole {
+        log::warn!(
+            "a message's HTML is too much to read whole ({} bytes)",
+            html.len()
+        );
+        let note = Rich::plain(NOT_WHOLE);
+        return Some(match from_html.filter(|rich| !rich.is_blank()) {
+            Some(mut rich) => {
+                rich.append(&Rich::plain(""));
+                rich.append(&note);
+                rich
+            }
+            None => note,
+        });
     }
     from_html.filter(|rich| !rich.is_blank())
 }
@@ -1519,7 +1543,15 @@ pub(crate) struct Builder {
     next: Paragraph,
     /// The styles open, and where each started in the line written to (`None`: not yet).
     open: Vec<(Style, Option<usize>)>,
+    /// Whether any of them hasn't started.
+    waiting: bool,
+    /// The bytes left for spans (`MOST_SPANS`).
+    room: usize,
 }
+
+/// The most the spans over a message's text take, in bytes, their URLs with them: a style open
+/// over many lines has a span on each. What's over it has none.
+const MOST_SPANS: usize = 16 * 1024 * 1024;
 
 impl Builder {
     pub fn new() -> Self {
@@ -1530,6 +1562,8 @@ impl Builder {
             space: false,
             next: Paragraph::default(),
             open: Vec::new(),
+            waiting: false,
+            room: MOST_SPANS,
         }
     }
 
@@ -1574,7 +1608,7 @@ impl Builder {
                     self.rich.text.push(' ');
                 }
                 self.space = false;
-                self.mark_open();
+                self.mark_open(self.rich.text.len());
                 self.rich.text.push(c);
             }
         }
@@ -1601,9 +1635,7 @@ impl Builder {
             .text
             .push_str(&alt.split_whitespace().collect::<Vec<_>>().join(" "));
         let end = self.rich.text.len();
-        for (_, open_at) in &mut self.open {
-            open_at.get_or_insert(start);
-        }
+        self.mark_open(start);
         // A chip and what comes after it, another chip say, have a space between them.
         self.space = true;
         self.rich.spans.push(Span {
@@ -1614,6 +1646,7 @@ impl Builder {
 
     pub fn open(&mut self, style: Style) {
         self.open.push((style, None));
+        self.waiting = true;
     }
 
     /// Text with spans over it (by offsets in `text`), kept as it is.
@@ -1647,7 +1680,7 @@ impl Builder {
         if let Some(index) = self.open.iter().rposition(|(open, _)| same(open)) {
             let (style, start) = self.open.remove(index);
             if let Some(start) = start {
-                self.push_span(start, style);
+                self.push_span(start, &style);
             }
         }
     }
@@ -1707,16 +1740,24 @@ impl Builder {
 
     /// At a line's end, the spans open end there; they go on in the next line.
     fn end_line_spans(&mut self) {
-        let open = std::mem::take(&mut self.open);
-        for (style, start) in &open {
-            if let Some(start) = start {
-                self.push_span(*start, style.clone());
+        let mut open = std::mem::take(&mut self.open);
+        for (style, start) in &mut open {
+            if let Some(start) = start.take() {
+                self.push_span(start, style);
             }
         }
-        self.open = open.into_iter().map(|(style, _)| (style, None)).collect();
+        self.waiting = !open.is_empty();
+        self.open = open;
     }
 
-    fn push_span(&mut self, start: usize, style: Style) {
+    fn push_span(&mut self, start: usize, style: &Style) {
+        let url = match style {
+            Style::Link(url) => url.len(),
+            _ => 0,
+        };
+        let Some(room) = self.room.checked_sub(size_of::<Span>() + url) else {
+            return;
+        };
         let end = self.rich.text.len();
         if start < end && !self.rich.text[start..end].trim().is_empty() {
             let text = &self.rich.text[start..end];
@@ -1725,17 +1766,19 @@ impl Builder {
             let end = end - (text.len() - text.trim_end().len());
             self.rich.spans.push(Span {
                 range: start..end,
-                style,
+                style: style.clone(),
             });
+            self.room = room;
         }
     }
 
-    /// Marks where text written from here on starts, for the styles open (called before each
-    /// piece of text: a style opened before any text starts where its text does).
-    fn mark_open(&mut self) {
-        let at = self.rich.text.len();
-        for (_, open_at) in &mut self.open {
-            open_at.get_or_insert(at);
+    /// The styles open that haven't started do at `at`, where text is written (a style opened
+    /// before any text starts where its text does).
+    fn mark_open(&mut self, at: usize) {
+        if std::mem::take(&mut self.waiting) {
+            for (_, open_at) in &mut self.open {
+                open_at.get_or_insert(at);
+            }
         }
     }
 }
@@ -1841,6 +1884,73 @@ mod tests {
             (
                 "deep links",
                 Box::new(|| html("<table><tr><td><a href='https://x.sk'>a".repeat(1_000))),
+            ),
+            (
+                "formatting opened again in each paragraph",
+                Box::new(|| {
+                    let open: String = (0..600).map(|n| format!("<b a={n}>")).collect();
+                    html(format!("{open}{}", "<p>x".repeat(100_000)))
+                }),
+            ),
+            (
+                "nothing but brackets",
+                Box::new(|| html(format!("Hi{}", "><".repeat(100_000) + &">".repeat(100_000)))),
+            ),
+            (
+                "nesting",
+                Box::new(|| html(format!("Hi{}", "<div>".repeat(300_000)))),
+            ),
+            (
+                "rules for what's before",
+                Box::new(|| {
+                    let rules: String = (0..200)
+                        .map(|rule| format!("p{rule} ~ br {{ display: none }}"))
+                        .collect();
+                    html(format!("<style>{rules}</style>Hi{}", "<br>".repeat(20_000)))
+                }),
+            ),
+            (
+                "rules for what's around",
+                Box::new(|| {
+                    let rules: String = (0..200)
+                        .map(|rule| format!(".x{rule} br {{ display: none }}"))
+                        .collect();
+                    let classes: String = (0..50_000).map(|n| format!("a{n} ")).collect();
+                    html(format!(
+                        "<style>{rules}</style><div class='{classes}'>Hi{}",
+                        "<br>".repeat(20_000)
+                    ))
+                }),
+            ),
+            (
+                "a long link over many lines",
+                Box::new(|| {
+                    html(format!(
+                        "<a href='https://x.sk/{}'>{}</a>",
+                        "a".repeat(100_000),
+                        "a<br>".repeat(20_000)
+                    ))
+                }),
+            ),
+            (
+                "styles over a long line",
+                Box::new(|| {
+                    html(format!(
+                        "{}{}",
+                        "<b><i><s><tt>".repeat(18),
+                        "a".repeat(500_000)
+                    ))
+                }),
+            ),
+            (
+                "reply headers in one another",
+                Box::new(|| {
+                    html(format!(
+                        "{}{}",
+                        "<div id=divRplyFwdMsg>".repeat(70),
+                        "a b\n".repeat(100_000)
+                    ))
+                }),
             ),
         ];
         for (name, read) in cases {
