@@ -2,14 +2,7 @@
 
 Built in December 2026. [guide.md](guide.md#attachments) says how attachments behave; this keeps why, what the RFCs allow and what's left. Opening, saving and scanning files safely is [attachment-security.md](attachment-security.md), not built.
 
-## What started it
-
-"Test attachment", a message from HEY with two iPhone photos in its text, showed four faults:
-
-- **The photos weren't drawn.** They were 24.5 megapixels, and decoding refused anything over 16.
-- **A reply's quote showed as the reply's own text.** HEY ends the quote before the quoted message's photo names (`<IMG_1234.jpg>`) and starts another after them.
-- **The photos couldn't be saved.** The box left out every inline image, though HEY and Apple Mail put the sender's own photos in the text. It also depended on whether images load, and an image that failed was neither drawn nor listed.
-- **A forward lost them.** Its text kept `<img src="cid:…">`, but no image parts were sent.
+It started with a message from HEY with two iPhone photos in its text. They weren't drawn (24.5 megapixels, over the limit then), couldn't be saved, as the box left out every inline image, and a forward lost them. A reply's quote showed as the reply's own text, as HEY ends it before the photos' names and starts another after them.
 
 ## Decided
 

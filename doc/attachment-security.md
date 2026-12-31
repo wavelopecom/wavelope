@@ -1,41 +1,37 @@
 # Opening and saving email attachments safely
 
-Recommendations for Wavelope, December 20, 2026. The quarantine mark is built (`core/src/quarantine.rs`, 2026-12-22): every attachment downloaded and every copy saved has it. The scan and the rules about what may open are proposed.
+Recommendations of December 20, 2026. Built since: the quarantine mark (`core/src/quarantine.rs`), on every attachment downloaded and every copy saved. Not built: the scan, and the rules about what may open.
 
-Keep attachments on demand. A double-click on an ordinary PDF should download it, scan it and open it without another Wavelope confirmation. Apply the same checks to every sender, including approved contacts. Someone who trusts a sender to show pictures hasn't agreed to run code from them.
+Attachments download only when they're asked for. A double-click on an ordinary PDF should download it, scan it and open it, with no question from Wavelope. The same checks go for every sender, approved ones too: someone who trusts a sender to show pictures hasn't agreed to run code from them.
 
 ## What Wavelope should allow
 
-| Result | Open in Wavelope or another app | Save to Downloads |
+| Result | Open | Save to Downloads |
 | --- | --- | --- |
-| Ordinary document or image, scan complete with no detection | Allow | Allow |
-| Executable, script or installer, scan complete with no detection | Refuse direct launch and offer to save | Allow with macOS quarantine |
-| Malware detected | Block and discard the download | Block |
-| Unable to verify | Explain why and offer to retry | Block until verified |
+| A document or image, nothing detected | Yes | Yes |
+| A program, script or installer, nothing detected | No, offer to save it | Yes, quarantined |
+| Malware detected | No, the download is discarded | No |
+| Couldn't be checked | No, say why and offer to try again | Not until it's checked |
 
-Check the filename, declared MIME type and actual contents together. A document icon or a name like `Invoice.pdf.app` can mislead someone who intended to open an invoice. If the file might run code, keep it out of the direct-open path even when the scanner reports no detection. Let the user handle it deliberately in Finder.
-
-For Save all, save the files that pass and list each skipped file with its reason. Distinguish a detection from an incomplete scan. An unavailable scanner, stale definitions, a timeout, a scan limit or an encrypted archive whose contents can't be inspected should never silently count as a successful scan.
+- **What a file is** goes by its name, its declared type and its contents together: `Invoice.pdf.app` can wear a document's icon. What might run code never opens from Wavelope, whatever the scanner says. That's for the Finder.
+- **Save all** saves what passes and lists each file it left out, with the reason.
+- **Couldn't be checked** isn't passed: no scanner, old definitions, a timeout, a scan limit, an encrypted archive.
 
 ## Where to scan
 
-[The download worker](../src/downloads.rs) already receives the JMAP attachment as bytes in memory. Scan those bytes in the background before calling [`Store::save_download`](../core/src/store/cache.rs). The private attachment cache is the first file Wavelope writes, even when the user only wants to open the attachment. Write exactly the bytes that passed.
+[The download worker](../src/downloads.rs) has the attachment as bytes in memory. Scan those in the background before [`Store::save_download`](../core/src/store/cache.rs) writes them, the first file there is of them, and write exactly the bytes that passed. A file downloaded already skips the worker, so check it before it's used again if it has no result, has changed or needs a new scan. That covers opening, saving, Save all, and inline images in the [message](../src/email_view.rs) and in its [original](../src/original.rs).
 
-Cover single saves, Save all, double-clicks and inline attachments in both the [message view](../src/email_view.rs) and [original HTML view](../src/original.rs). Keep the existing remote-content checks. Verify previously cached files before reuse if they lack a scan result, have changed or need a fresh scan. A cache hit currently bypasses the download worker.
+Start with ClamAV's daemon on this Mac, over a Unix socket with [INSTREAM](https://docs.clamav.net/manual/Usage/ClamdProtocol.html), so no attachment leaves the Mac. [FreshClam](https://docs.clamav.net/manual/Usage/SignatureManagement.html) updates its definitions, [once or twice a day](https://docs.clamav.net/faq/faq-cvd.html): check that the daemon has loaded them. A new threat can still get past them.
 
-Start with a local ClamAV daemon over a Unix socket using [INSTREAM](https://docs.clamav.net/manual/Usage/ClamdProtocol.html). Keep private attachments on the Mac. Use [FreshClam](https://docs.clamav.net/manual/Usage/SignatureManagement.html) to update definitions automatically and check that the running daemon has loaded them. ClamAV [usually publishes updates once or twice a day](https://docs.clamav.net/faq/faq-cvd.html). Keep the engine patched separately. A current database can still miss a new threat.
+The daemon [writes the stream to a temporary file](https://github.com/Cisco-Talos/clamav/blob/main/clamd/server-th.c#L835) of its own. If that's too much, try its [memory-buffer API](https://github.com/Cisco-Talos/clamav/blob/main/libclamav/clamav.h) in a separate helper, and check what it writes as it unpacks archives.
 
-**Disk writes matter.** ClamAV's daemon [creates a temporary file](https://github.com/Cisco-Talos/clamav/blob/main/clamd/session.c#L613) and [writes the stream to it](https://github.com/Cisco-Talos/clamav/blob/main/clamd/server-th.c#L835). This design prevents Wavelope from caching or exporting an unverified download. If even scanner temporary files are unacceptable, first evaluate an isolated helper using [ClamAV's memory-buffer API](https://github.com/Cisco-Talos/clamav/blob/main/libclamav/clamav.h) and verify temporary storage behavior during archive extraction and document parsing.
+## Why quarantine isn't enough
 
-## Why keep macOS quarantine
-
-Mark every downloaded attachment with macOS quarantine before handing it to another app. Verify that copies in Downloads retain the mark. It preserves the file's external origin when someone opens it later in Finder.
-
-For downloaded software, [Gatekeeper](https://support.apple.com/guide/security/gatekeeper-and-runtime-protection-sec5599b66df/web) checks signing, notarization and integrity. A first launch can prompt for approval, but macOS can also [block software or move known malware to the Trash](https://support.apple.com/en-us/102445). An ordinary PDF generally opens without a software-launch prompt. Quarantine offers little assurance against a PDF that exploits a bug in its reader, so keep the content scan too.
+The mark stays with the file, so macOS checks it whenever it's opened. For a program, [Gatekeeper](https://support.apple.com/guide/security/gatekeeper-and-runtime-protection-sec5599b66df/web) checks its signature and notarization, may ask, and can [refuse it or move it to the Trash](https://support.apple.com/en-us/102445). An ordinary PDF opens without any of that, so the mark does little against one that exploits a bug in its reader.
 
 ## How to verify
 
-- Open a clean PDF and save a copy. Check quarantine on both the cache file and the exported copy, and verify that Wavelope adds no confirmation.
-- Try a harmless script disguised as a document. Verify that a clean scan still cannot trigger direct execution.
-- Simulate detections, timeouts, an offline scanner, stale definitions and incomplete archive scans. Verify that no new blocked file reaches the cache, Downloads or a renderer.
-- Exercise a mixed Save all, a previously cached file and inline images in both views. Confirm that each path respects the same verdict.
+- A clean PDF opens and saves with no question, and both the cached file and the copy are quarantined.
+- A harmless script disguised as a document doesn't run, though the scan is clean.
+- With a detection, a timeout, no scanner, old definitions or an archive half scanned, no new file reaches the cache, Downloads or the page.
+- A mixed Save all, a file downloaded earlier, and inline images in both views each go by the same result.
