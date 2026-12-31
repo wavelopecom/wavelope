@@ -14,6 +14,8 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Sync and Fastmail
 
+- [ ] Don't raise a record's `FORMAT` before every Mac has 1.4.0: an older version writes its own content over a record it can't read.
+- [ ] A message sent right after a save whose answer was lost can leave that saved copy in the server's Drafts: sending gives the message a new Message-ID, so the two aren't matched.
 - [ ] A refused token is tried again every 5 minutes, and nothing but Settings says so.
 - [ ] A draft whose attached file is gone from the disk is saved on the server without it.
 - [ ] A record of a kind this version doesn't know comes in as mail, on a Mac not updated yet.
@@ -77,7 +79,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### 2026-12-31 — The review's twenty-three questions, decided as recommended
 
-- [x] The operator took every recommendation in [doc/open-questions.md](doc/open-questions.md). Each is a commit, or part of one, from 3b1bebc on. What was decided:
+- [x] The operator took every recommendation. Each is a commit, or part of one, from 3b1bebc on. The questions themselves, `doc/open-questions.md`, are left to Git. What was decided:
   - **Spam:** as someone stops being a spammer, what `x` took to Spam goes back where it was, with what came for the inbox since. What the server's filter put there stays. Mail of a spammer's from before this release can't be told from the filter's, so it stays too.
   - **`⌘Z`** leaves a thread that mail came in to since, and says so.
   - **Drafts:** one that's gone as it's written is said over the band, and the first `⌘Return` only points at that. One edited on two Macs is kept twice.
