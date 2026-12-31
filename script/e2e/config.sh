@@ -5,6 +5,6 @@ project=wavelope # its folder in the VM, ~/wavelope, and its files there (~/e2e-
 app_bundle=target/release/bundle.noindex/Wavelope.app
 build_command=script/bundle
 log_prefix='[wavelope]' # the app's debug log lines (crate::debug_log), its input lines too
-# Not copied into the VM: the builds (the app is copied in on its own), the operator's mail, and
-# the proof of concept in Rune.
-sync_exclude=(/target /references /ios/target /rune-poc)
+# Not copied into the VM: the builds (the app is copied in on its own), the operator's mail, the
+# proof of concept in Rune, and agents' worktrees, each with a build of its own.
+sync_exclude=(/target /references /ios/target /rune-poc /.claude/worktrees)
