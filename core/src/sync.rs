@@ -47,6 +47,10 @@ use crate::store::{
 
 /// How many messages are brought in to a transaction, and a `MailEvent::Changed`.
 const BATCH: usize = 50;
+/// The most that's kept of messages read for their sheets before they're stored, in bytes: past
+/// it, those are stored first. A batch of ordinary mail takes a few megabytes; a stranger's few
+/// kilobytes may take many (`rich::Shown::size`).
+const READ_AHEAD: usize = 64 * 1024 * 1024;
 /// How many changes `Email/changes` gives at once.
 const CHANGES: usize = 256;
 /// How many times a list that changes as it's gone through is begun again (`list_all`).
@@ -247,6 +251,8 @@ struct Engine {
     /// How many ids such a page lists, and how many messages are brought in at once.
     listing: usize,
     batch: usize,
+    /// `READ_AHEAD`; less in tests.
+    read_ahead: usize,
     /// The records and cards the server refused or couldn't give, and when to try each again.
     refused: Refused,
     /// The cards of Wavelope's the server said it doesn't have as they were written (`cards.rs`).
@@ -592,6 +598,7 @@ impl Engine {
             page: None,
             listing: backfill::PAGE,
             batch: BATCH,
+            read_ahead: READ_AHEAD,
             refused: Refused::default(),
             missing_cards: BTreeSet::new(),
         };
@@ -1146,48 +1153,65 @@ impl Engine {
         // What may not be from who it says: an approved sender's loads nothing either.
         let mut doubtful = Vec::new();
         let server = &self.account.server;
-        store.in_transaction(|store| {
-            let my_addresses = store.my_addresses()?;
-            for email in &emails {
-                let jmap_id = email.jmap_id.to_string();
-                let imported = store.import_server_email(map, email);
-                let Some(imported) = or_left_out(&jmap_id, imported)? else {
-                    continue;
-                };
-                if let Imported::Added(id) | Imported::Updated(id) = &imported
-                    && (my_addresses.iter())
-                        .any(|mine| mine.eq_ignore_ascii_case(&email.from.email))
-                {
-                    let dmarc = dmarc::verdict(&email.headers, server, &email.from.email);
-                    mine.push((*id, dmarc));
-                }
-                if let Imported::Added(id) = &imported
-                    && let Word::Doubtful(why) =
-                        dmarc::theirs(&email.headers, server, &email.from.email)
-                {
-                    doubtful.push((*id, why));
-                }
-                log.push((imported, jmap_id));
+        let mut emails = emails.into_iter().peekable();
+        loop {
+            // Before the store is held for writing: what the operator does waits while it is.
+            let mut read = Vec::new();
+            let mut size = 0;
+            while size < self.read_ahead
+                && let Some(email) = emails.next()
+            {
+                let shown = email.shown();
+                size += shown.size();
+                read.push((email, shown));
             }
-            for state in &states {
-                let Ok(jmap_id) = state.id.parse::<JmapEmailId>() else {
-                    continue;
-                };
-                let Some(id) = store.email_by_jmap_id(&jmap_id)? else {
-                    continue;
-                };
-                let updated = store.update_from_server(
-                    map,
-                    id,
-                    &enabled_keys(&state.mailbox_ids),
-                    &enabled_keys(&state.keywords),
-                );
-                if or_left_out(&state.id, updated)?.is_some() {
-                    log.push((Imported::Updated(id), state.id.clone()));
+            let last = emails.peek().is_none();
+            store.in_transaction(|store| {
+                let my_addresses = store.my_addresses()?;
+                for (email, shown) in &read {
+                    let jmap_id = email.jmap_id.to_string();
+                    let imported = store.import_server_email(map, email, shown);
+                    let Some(imported) = or_left_out(&jmap_id, imported)? else {
+                        continue;
+                    };
+                    if let Imported::Added(id) | Imported::Updated(id) = &imported
+                        && (my_addresses.iter())
+                            .any(|mine| mine.eq_ignore_ascii_case(&email.from.email))
+                    {
+                        let dmarc = dmarc::verdict(&email.headers, server, &email.from.email);
+                        mine.push((*id, dmarc));
+                    }
+                    if let Imported::Added(id) = &imported
+                        && let Word::Doubtful(why) =
+                            dmarc::theirs(&email.headers, server, &email.from.email)
+                    {
+                        doubtful.push((*id, why));
+                    }
+                    log.push((imported, jmap_id));
                 }
+                for state in states.iter().filter(|_| last) {
+                    let Ok(jmap_id) = state.id.parse::<JmapEmailId>() else {
+                        continue;
+                    };
+                    let Some(id) = store.email_by_jmap_id(&jmap_id)? else {
+                        continue;
+                    };
+                    let updated = store.update_from_server(
+                        map,
+                        id,
+                        &enabled_keys(&state.mailbox_ids),
+                        &enabled_keys(&state.keywords),
+                    );
+                    if or_left_out(&state.id, updated)?.is_some() {
+                        log.push((Imported::Updated(id), state.id.clone()));
+                    }
+                }
+                Ok(())
+            })?;
+            if last {
+                break;
             }
-            Ok(())
-        })?;
+        }
         for (imported, jmap_id) in &log {
             match imported {
                 Imported::Added(id) => {

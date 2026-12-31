@@ -11,7 +11,7 @@ use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRe
 use super::Mailbox;
 use crate::address::Address;
 use crate::agents::AgentKind;
-use crate::rich::TextFormat;
+use crate::rich::{Shown, TextFormat};
 use crate::spelling::Language;
 
 /// An id of ours, an integer column: written as its number (`email 12` in the log), `Debug`
@@ -675,4 +675,11 @@ pub struct Incoming<'a> {
     pub message_id: Option<&'a str>,
     /// Its References header: the Message-IDs of what it answers, oldest first.
     pub references: &'a str,
+}
+
+impl Incoming<'_> {
+    /// It read for its sheet, which is best done before a transaction.
+    pub(crate) fn shown(&self) -> Shown {
+        Shown::of(self.text, self.html, self.format, self.subject)
+    }
 }

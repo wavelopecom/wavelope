@@ -23,7 +23,7 @@ use super::{
 };
 use crate::address::{self, Address};
 use crate::headers;
-use crate::rich::TextFormat;
+use crate::rich::{Shown, TextFormat};
 
 /// Whether the change `p` (a row of `pending_changes`) is a message's sending held while its
 /// thread is in the Trash: not tried from there, nor waited for, and it can be deleted for good
@@ -106,6 +106,13 @@ pub struct ServerEmail {
     pub attachments: Vec<ServerAttachment>,
     /// Its header section, as the server gave it (`headers.rs`).
     pub headers: String,
+}
+
+impl ServerEmail {
+    /// It read for its sheet, to be brought in with.
+    pub(crate) fn shown(&self) -> Shown {
+        Shown::of(&self.text, &self.html, self.format, &self.subject)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -556,19 +563,21 @@ impl Store {
     /// place are brought up to date (`update_from_server`). Mine written here and sent, or a draft
     /// of mine, is found by its Message-ID (after a send that timed out) and becomes the server's
     /// copy. One deleted here, with the server not told yet, is left out. `map` is
-    /// `server_mailboxes`. In one transaction.
-    pub fn import_server_email(
+    /// `server_mailboxes`, and `shown` is `email` read (`ServerEmail::shown`). In one transaction.
+    pub(crate) fn import_server_email(
         &self,
         map: &HashMap<String, Mailbox>,
         email: &ServerEmail,
+        shown: &Shown,
     ) -> Result<Imported> {
-        self.in_transaction(|store| store.import_server_email_now(map, email))
+        self.in_transaction(|store| store.import_server_email_now(map, email, shown))
     }
 
     fn import_server_email_now(
         &self,
         map: &HashMap<String, Mailbox>,
         email: &ServerEmail,
+        shown: &Shown,
     ) -> Result<Imported> {
         if let Some(id) = self.email_by_jmap_id(&email.jmap_id)? {
             self.update_from_server(map, id, &email.mailboxes, &email.keywords)?;
@@ -611,7 +620,7 @@ impl Store {
             },
         };
         let sender_was_known = self.contact_of(&email.from.email)?.is_some();
-        let id = self.insert_incoming_now(&Incoming {
+        let incoming = Incoming {
             jmap_id: Some(email.jmap_id.clone()),
             bcc: &email.bcc,
             mailbox,
@@ -629,7 +638,8 @@ impl Store {
             received_at: email.received_at,
             message_id: email.message_id.as_deref(),
             references: &email.references,
-        })?;
+        };
+        let id = self.insert_incoming_now(&incoming, shown)?;
         self.connection.execute(
             "UPDATE emails SET jmap_thread_id = ?2, server_mailboxes = ?3, keywords = ?4,
                  blob_id = ?5, sent_at = ?6, headers = ?7

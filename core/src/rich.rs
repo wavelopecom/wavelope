@@ -1488,6 +1488,41 @@ pub fn pasted(html: &str) -> Option<Rich> {
     (rich.has_text()).then(|| rich.with_images_elsewhere_as_text())
 }
 
+/// What a message that came in is kept with for its sheet, made of its parts alone: reading them
+/// takes a while for a big one, and is best done before the store is held for writing.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Shown {
+    /// As plain text: what search and quoting read.
+    pub(crate) body: String,
+    /// What the sheet shows (`Rich::to_json`): `None`, its body.
+    pub(crate) rich: Option<String>,
+    /// For its row in a list.
+    pub(crate) preview: String,
+}
+
+impl Shown {
+    /// How much memory it takes, about, in bytes.
+    pub(crate) fn size(&self) -> usize {
+        self.body.len() + self.rich.as_ref().map_or(0, String::len) + self.preview.len()
+    }
+
+    /// The message with these parts and subject, as `incoming` has it.
+    pub(crate) fn of(text: &str, html: &str, format: TextFormat, subject: &str) -> Self {
+        let Some(shown) = incoming(text, html, format) else {
+            return Self {
+                body: String::new(),
+                rich: None,
+                preview: String::new(),
+            };
+        };
+        Self {
+            body: shown.to_text(),
+            rich: Some(shown.to_json()),
+            preview: shown.message_preview(subject, crate::store::PREVIEW_CHARS),
+        }
+    }
+}
+
 /// Only these links may leave the app, even in a message cached by an older version.
 pub fn external_link(url: &str) -> bool {
     !url.chars().any(char::is_control)

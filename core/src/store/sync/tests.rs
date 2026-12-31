@@ -66,8 +66,17 @@ fn server(id: &str, thread: &str, mailboxes: &[&str], from: &str, minutes: i64) 
     }
 }
 
+/// Reads `email` and brings it in, as the sync does.
+fn brought_in(
+    store: &Store,
+    map: &HashMap<String, Mailbox>,
+    email: &ServerEmail,
+) -> Result<Imported> {
+    store.import_server_email(map, email, &email.shown())
+}
+
 fn import(store: &Store, map: &HashMap<String, Mailbox>, email: &ServerEmail) -> EmailId {
-    match store.import_server_email(map, email).unwrap() {
+    match brought_in(store, map, email).unwrap() {
         Imported::Added(id) | Imported::Updated(id) | Imported::Adopted(id) => id,
         Imported::Skipped => panic!("{} left out", email.jmap_id),
     }
@@ -200,7 +209,7 @@ fn mail_comes_in_to_its_server_threads_thread_here() {
     assert_eq!(store.pending_changes(older).unwrap(), ["mailbox=inbox"]);
     // Brought in again: brought up to date, the same.
     assert_eq!(
-        store.import_server_email(&map, &first).unwrap(),
+        brought_in(&store, &map, &first).unwrap(),
         Imported::Updated(one)
     );
 }
@@ -258,7 +267,7 @@ fn mine_sent_from_here_is_found_on_the_server_by_its_message_id() {
     let mut copy = server("S1", "X", &["S"], "me@example.com", 6);
     copy.message_id = Some(outgoing.message_id.clone());
     assert_eq!(
-        store.import_server_email(&map, &copy).unwrap(),
+        brought_in(&store, &map, &copy).unwrap(),
         Imported::Adopted(id)
     );
     assert_eq!(store.thread_of(id).unwrap(), store.thread_of(jana).unwrap());
@@ -281,7 +290,7 @@ fn mine_sent_from_here_is_found_on_the_server_by_its_message_id() {
     let mut copy = server("S2", "Y", &["S"], "me@example.com", 11);
     copy.message_id = Some(store.outgoing(mine).unwrap().unwrap().message_id);
     assert_eq!(
-        store.import_server_email(&map, &copy).unwrap(),
+        brought_in(&store, &map, &copy).unwrap(),
         Imported::Adopted(mine)
     );
     assert_eq!(
@@ -338,10 +347,10 @@ fn mine_whose_answer_was_lost_is_found_whatever_the_server_has_of_it() {
         came.headers = "Return-Path: <me@example.com>\r\n".into();
 
         tried(id, Change::Send);
-        let imported = store.import_server_email(&map, &came).unwrap();
+        let imported = brought_in(&store, &map, &came).unwrap();
         assert!(matches!(imported, Imported::Added(_)), "{jmap_id}");
         assert_eq!(
-            store.import_server_email(&map, &copy).unwrap(),
+            brought_in(&store, &map, &copy).unwrap(),
             Imported::Adopted(id),
             "{jmap_id}"
         );
@@ -359,7 +368,7 @@ fn mine_whose_answer_was_lost_is_found_whatever_the_server_has_of_it() {
     let mut copy = server("D2", "D2", &["D"], "me@example.com", 7);
     (copy.message_id, copy.keywords) = (Some(message_id), ids(&["$draft"]));
     assert_eq!(
-        store.import_server_email(&map, &copy).unwrap(),
+        brought_in(&store, &map, &copy).unwrap(),
         Imported::Adopted(id)
     );
     assert!(destroys("D1"));
@@ -396,7 +405,7 @@ fn a_draft_edited_after_a_save_whose_answer_was_lost_is_still_the_one_the_server
     let mut copy = server("D2", "D2", &["D"], "me@example.com", 2);
     (copy.message_id, copy.keywords) = (Some(message_id), ids(&["$draft"]));
     assert_eq!(
-        store.import_server_email(&map, &copy).unwrap(),
+        brought_in(&store, &map, &copy).unwrap(),
         Imported::Adopted(id),
         "not a second draft"
     );
@@ -724,9 +733,12 @@ fn mail_deleted_here_and_not_yet_on_the_server_is_left_out() {
         .unwrap();
     assert!(store.email(id).unwrap().is_none());
     assert_eq!(
-        store
-            .import_server_email(&map, &server("M1", "X", &["T"], "jana@example.sk", 0))
-            .unwrap(),
+        brought_in(
+            &store,
+            &map,
+            &server("M1", "X", &["T"], "jana@example.sk", 0)
+        )
+        .unwrap(),
         Imported::Skipped
     );
 }
@@ -1275,9 +1287,12 @@ fn mail_from_my_address_loads_remote_content_only_when_fastmail_said_it_passed_d
     assert_eq!(remote(none), RemoteContent::Blocked);
     // Brought in again, what the server says now.
     assert_eq!(
-        store
-            .import_server_email(&map, &mine("M2", "Y", fastmail_said("pass", "example.com")))
-            .unwrap(),
+        brought_in(
+            &store,
+            &map,
+            &mine("M2", "Y", fastmail_said("pass", "example.com"))
+        )
+        .unwrap(),
         Imported::Updated(failed)
     );
     assert_eq!(remote(failed), RemoteContent::Allowed);
@@ -1673,7 +1688,7 @@ fn a_message_that_cant_be_stored_isnt_the_databases_failure_and_a_full_disk_is()
     let (store, map) = store();
     let bring = |id: &str| {
         let email = server(id, id, &["inbox"], "nina@example.org", 1);
-        store.import_server_email(&map, &email).map(|_| ())
+        brought_in(&store, &map, &email).map(|_| ())
     };
     let pragma = |sql: &str| {
         store

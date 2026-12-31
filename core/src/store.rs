@@ -101,7 +101,7 @@ const FILE_SPAMMERS: &str = "file_spammers";
 const STATEMENTS_KEPT: usize = 256;
 
 /// How much of the body a list row loads for its preview.
-const PREVIEW_CHARS: usize = 300;
+pub(crate) const PREVIEW_CHARS: usize = 300;
 /// How much of the body to read for a preview: quotes are left out, so it can take more.
 const PREVIEW_SOURCE_CHARS: usize = 2000;
 
@@ -370,10 +370,12 @@ impl Store {
     /// Trash already (deleted alone), are threads of their own. Moving the thread isn't an action
     /// to undo.
     pub fn insert_incoming(&self, email: &Incoming) -> Result<EmailId> {
-        self.in_transaction(|store| store.insert_incoming_now(email))
+        let shown = email.shown();
+        self.in_transaction(|store| store.insert_incoming_now(email, &shown))
     }
 
-    fn insert_incoming_now(&self, email: &Incoming) -> Result<EmailId> {
+    /// `insert_incoming`, `email` read already (`Incoming::shown`).
+    fn insert_incoming_now(&self, email: &Incoming, shown: &rich::Shown) -> Result<EmailId> {
         if let Some(server_id) = &email.jmap_id
             && self.pending_destroy(server_id)?
         {
@@ -426,7 +428,7 @@ impl Store {
             }
         };
         let address = sender.as_ref().map(|sender| sender.address_id);
-        let id = self.insert_row(email, thread, role, address)?;
+        let id = self.insert_row(email, shown, thread, role, address)?;
         // Insert first so holding out every earlier message cannot delete the thread.
         if role == Role::Received && joins == Some(thread) {
             let approved = sender.as_ref().is_some_and(|sender| sender.approved);
@@ -443,14 +445,12 @@ impl Store {
     fn insert_row(
         &self,
         email: &Incoming,
+        shown: &rich::Shown,
         thread: ThreadId,
         role: Role,
         from: Option<AddressId>,
     ) -> Result<EmailId> {
         let html = (!email.html.is_empty()).then_some(email.html);
-        // What the sheet shows, and as plain text, what search and quoting read.
-        let shown = rich::incoming(email.text, email.html, email.format);
-        let body = shown.as_ref().map_or_default(rich::Rich::to_text);
         self.connection.execute(
             "INSERT INTO emails (thread_id, role, seen, from_name, from_address, from_address_id,
                                  reply_to, to_addresses, cc_addresses, subject, body, html, rich,
@@ -469,12 +469,10 @@ impl Store {
                 email.to,
                 email.cc,
                 email.subject,
-                body,
+                shown.body,
                 html,
-                shown.as_ref().map(rich::Rich::to_json),
-                shown
-                    .as_ref()
-                    .map_or_default(|shown| shown.message_preview(email.subject, PREVIEW_CHARS)),
+                shown.rich,
+                shown.preview,
                 email.remote_images,
                 timestamp(email.received_at),
                 email.message_id,

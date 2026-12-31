@@ -2029,6 +2029,33 @@ fn a_message_that_cant_be_read_or_stored_doesnt_hold_up_the_others() {
 }
 
 #[test]
+fn messages_that_take_a_lot_once_read_are_stored_a_few_at_a_time() {
+    let (_dir, store, mut engine, _fake) = with_fake(|_, arguments| {
+        Ok(got(arguments, |id| {
+            let mut email = fake_email(id, "Hello.");
+            if arguments["fetchTextBodyValues"].is_null() {
+                email["keywords"] = json!({"$seen": true});
+            }
+            email
+        }))
+    });
+    let client = engine.client.clone().unwrap();
+    engine.bring_in(&client, &strings(&["M1"]), &[]).unwrap();
+    // Each is over it by itself.
+    engine.read_ahead = 1;
+    let ids = strings(&["M2", "M3", "M4"]);
+    let updated = strings(&["M1"]);
+    assert_eq!(engine.bring_in(&client, &ids, &updated).unwrap(), 3);
+    let read = ["M1", "M2", "M3", "M4"].map(|id| {
+        let id = store.email_by_jmap_id(&id.parse().unwrap()).unwrap();
+        let email = store.email(id.expect("it's here")).unwrap().unwrap();
+        assert_eq!(email.body.trim(), "Hello.");
+        email.seen
+    });
+    assert_eq!(read, [true, false, false, false]);
+}
+
+#[test]
 fn a_change_that_fails_by_itself_doesnt_hold_up_the_rest() {
     let (dir, store, mut engine, fake) = with_fake(|method, arguments| match method {
         "Email/get" => Ok(got(arguments, |id| fake_email(id, "Hello."))),
