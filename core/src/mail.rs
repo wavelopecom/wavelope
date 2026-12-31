@@ -17,7 +17,7 @@ use crate::agents;
 use crate::store::{
     Contact, ContactEdit, ContactId, ContactStatus, DeletedDraft, Email, EmailId, HeldOut, Mailbox,
     MergePick, Moved, Purge, PutBack, Refiled, Role, Sender, Store, TRASH_DAYS, ThreadId,
-    ThreadState,
+    ThreadState, file_new_mail,
 };
 
 /// What's done to a message: a move is its whole thread's (`Store::set_thread_state`), from any
@@ -999,7 +999,12 @@ fn sort_through(store: &Store, email: &Email) -> Result<Option<Done>> {
         let thread = store.thread(email.id)?;
         Ok(thread.iter().all(|other| other.is_outgoing()))
     };
-    let done = if let Some(back) = put_back_in_thread(store, email, "Put back in its thread")? {
+    let done = if let Some(mut back) = put_back_in_thread(store, email, "Put back in its thread")? {
+        // Not left where `x` held it out of it (`ThreadState::spam_from`), as `q` leaves it.
+        if let Some(to) = file_new_mail(back.to, Mailbox::Inbox, true) {
+            log_moves(&store.set_thread_state(back.thread_id, ThreadState::at(to))?);
+            back.to = Some(to);
+        }
         Some(back)
     } else if email.thread_mailbox == Some(Mailbox::Trash) && only_mine()? {
         let back = ThreadState {
@@ -1176,21 +1181,18 @@ fn toggle_thread_read(store: &Store, email: &Email) -> Result<Done> {
 /// The thread to Spam (from the Trash too), remembering the drawer it was in, for `q` to take it
 /// back there (`ThreadState::spam_from`); someone else's (another sender's mail came in it), the
 /// sender's messages held out of it into Spam (`Store::hold_out`), the thread staying where it
-/// is. Not one there already, nor from my own mail.
+/// is, as it does once `q` puts them back. Not one there already, nor from my own mail.
 fn spam(store: &Store, email: &Email) -> Result<Option<Done>> {
     if email.thread_mailbox == Some(Mailbox::Junk) || email.is_outgoing() {
         return Ok(None);
     }
-    let to = ThreadState::at(Mailbox::Junk);
+    let to = ThreadState {
+        spam_from: (email.thread_mailbox).filter(|from| Mailbox::SPAM_FROM.contains(from)),
+        ..ThreadState::at(Mailbox::Junk)
+    };
     let sender = match sender_of(store, email)? {
         Some(sender) if !store.is_senders_thread(email.thread_id, sender.contact_id)? => sender,
-        _ => {
-            let spam_from = email
-                .thread_mailbox
-                .filter(|from| Mailbox::SPAM_FROM.contains(from));
-            let to = ThreadState { spam_from, ..to };
-            return move_thread(store, email, to, Some(Mailbox::Junk), "Moved to Spam");
-        }
+        _ => return move_thread(store, email, to, Some(Mailbox::Junk), "Moved to Spam"),
     };
     let emails = store.senders_emails_in(email.thread_id, sender.contact_id)?;
     let (out, _) = store.hold_out(&emails, to, None)?;
@@ -2861,6 +2863,60 @@ mod tests {
             thread_state(&store, archived),
             ThreadState::at(Mailbox::Inbox)
         );
+    }
+
+    #[test]
+    fn q_puts_a_message_x_held_out_back_in_its_thread_which_stays_where_it_is() {
+        for (thread_at, after_s) in [
+            (MailAction::Archive, Mailbox::Inbox),
+            (MailAction::GetBackTo, Mailbox::Later),
+            (MailAction::SortThrough, Mailbox::Inbox),
+        ] {
+            let store = Store::open_in_memory().unwrap();
+            let mut actions = Actions::default();
+            let his = conversation(&store, &[JANA, IVAN])[1];
+            let thread = store.thread_of(his).unwrap().unwrap();
+            apply(&store, thread_at, his).unwrap();
+            let at = thread_state(&store, his);
+            let spam = |actions: &mut Actions| {
+                let done = actions.perform(&store, MailAction::Spam, his).unwrap();
+                assert!(done.unwrap().held_out);
+                assert_eq!(thread_state(&store, his).spam_from, at.mailbox);
+                // Moved there, not come there.
+                assert!(!store.has_dot(Mailbox::Junk).unwrap());
+            };
+            let start = store.filed();
+            spam(&mut actions);
+            back_and_forth(&mut actions, &store, "x", &start);
+            spam(&mut actions);
+            for (action, to) in [
+                (MailAction::ApproveSender, at.mailbox.unwrap()),
+                (MailAction::SortThrough, after_s),
+            ] {
+                let start = store.filed();
+                let done = actions.perform(&store, action, his).unwrap().unwrap();
+                assert_eq!((done.thread_id, done.to), (thread, Some(to)), "{action:?}");
+                assert_eq!(thread_state(&store, his), ThreadState::at(to), "{action:?}");
+                back_and_forth(&mut actions, &store, &format!("{action:?}"), &start);
+            }
+            // More of his come in there since: that's new, and takes the thread along.
+            let more = store
+                .insert_incoming(&Incoming {
+                    mailbox: Mailbox::Junk,
+                    thread: Some(thread),
+                    ..incoming(IVAN, "Re: Hello", 9)
+                })
+                .unwrap();
+            assert_eq!(
+                store.thread_of(more).unwrap(),
+                store.thread_of(his).unwrap()
+            );
+            assert!(store.has_dot(Mailbox::Junk).unwrap());
+            let done = actions
+                .perform(&store, MailAction::ApproveSender, his)
+                .unwrap();
+            assert_eq!(done.unwrap().to, Some(after_s));
+        }
     }
 
     #[test]

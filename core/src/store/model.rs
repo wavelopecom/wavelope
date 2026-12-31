@@ -499,7 +499,8 @@ pub struct ThreadState {
     pub blocked_from: Option<Mailbox>,
     /// In Spam, where it goes back to as it's marked not spam (`q`): the drawer it was moved
     /// there from (`x`, `Mailbox::SPAM_FROM`); `None`, mail that came in as spam, which goes where
-    /// new mail from its sender goes. `None` anywhere else.
+    /// new mail from its sender goes. Held out of someone else's thread, where that one was, as
+    /// `blocked_from` is. `None` anywhere else.
     pub spam_from: Option<Mailbox>,
 }
 

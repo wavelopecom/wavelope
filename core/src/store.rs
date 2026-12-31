@@ -590,6 +590,17 @@ impl Store {
         Ok(())
     }
 
+    /// Mail came in to a thread in Blocked or Spam: out of there, it goes where new mail does, not
+    /// back where it was as it was moved there (`ThreadState::blocked_from`, `spam_from`).
+    pub(super) fn forget_origin(&self, thread: ThreadId) -> Result<()> {
+        self.connection
+            .prepare_cached(
+                "UPDATE threads SET blocked_from = NULL, spam_from = NULL WHERE id = ?1",
+            )?
+            .execute([thread])?;
+        Ok(())
+    }
+
     /// A new thread, in `mailbox` (`None`: in no drawer), with no messages yet: the first one
     /// gives it its time (`latest_at`, a trigger). In the Trash already, its days there count from
     /// now.

@@ -116,9 +116,7 @@ impl Store {
             .optional()?;
         if let Some(theirs) = theirs {
             // New mail in it: put back, it takes the thread where new mail goes.
-            if to == Mailbox::Blocked {
-                self.set_blocked_from(theirs, None)?;
-            }
+            self.forget_origin(theirs)?;
             return Ok(theirs);
         }
         let held = self.new_thread(Some(to))?;
@@ -178,9 +176,10 @@ impl Store {
 
     /// Puts what's on `held` back in the thread it was held out of, which goes where mail coming
     /// in to it goes (`file_new_mail`): to Sort through, as they're let in, but from Get back
-    /// to; or stays where it is, if they were there already as its sender was blocked
-    /// (`ThreadState::blocked_from`): left with only mine since, in no drawer, it goes back where
-    /// it was then. Notes for the server each message whose mailbox changed.
+    /// to; or stays where it is, if they were there already as its sender was blocked, or they were
+    /// marked spam (`ThreadState::blocked_from`, `spam_from`): left with only mine since, in no
+    /// drawer, it goes back where it was then. Notes for the server each message whose mailbox
+    /// changed.
     /// Returns what was put back, and the thread's own messages that moved with it; `None` if
     /// `held` isn't held out of a thread (or that one's gone, or in the Trash, which would delete
     /// what's put back by the thread's date there): it's filed on its own then.
@@ -205,7 +204,7 @@ impl Store {
             if before.mailbox == Some(Mailbox::Trash) || store.blocked_sender_in(into)?.is_some() {
                 return Ok(None);
             }
-            let filed = match state.blocked_from {
+            let filed = match state.blocked_from.or(state.spam_from) {
                 Some(_) if before.mailbox.is_some() => None,
                 Some(from) => Some(from),
                 None => file_new_mail(before.mailbox, Mailbox::Inbox, true),
