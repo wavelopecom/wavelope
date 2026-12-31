@@ -536,6 +536,8 @@ pub struct Moved {
 pub struct HeldOut {
     pub held: ThreadId,
     pub of: ThreadId,
+    /// Where that thread was then.
+    pub was: ThreadState,
     pub emails: Vec<EmailId>,
 }
 

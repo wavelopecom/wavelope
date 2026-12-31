@@ -422,26 +422,6 @@ impl Store {
         self.move_to_thread(id, thread)
     }
 
-    /// Where the mail that came in `thread` goes as new mail does: the latest news if its latest
-    /// sender is in the news, Sort through if not. `None` with none come in: in no drawer.
-    fn new_mails_place(&self, thread: ThreadId) -> Result<Option<Mailbox>> {
-        let news: Option<Option<bool>> = self
-            .connection
-            .query_row(
-                "SELECT (SELECT c.news FROM contact_addresses a
-                         JOIN contacts c ON c.id = a.contact_id WHERE a.id = e.from_address_id)
-                 FROM emails e WHERE e.thread_id = ?1 AND e.role = 'received'
-                 ORDER BY e.received_at DESC, e.id DESC LIMIT 1",
-                [thread],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(news.map(|news| match news {
-            Some(true) => Mailbox::News,
-            _ => Mailbox::Inbox,
-        }))
-    }
-
     /// The References of a reply to `original` (RFC 5322): its References, then its Message-ID.
     pub(super) fn references_after(&self, original: EmailId) -> Result<String> {
         let found: Option<(Option<String>, String)> = self

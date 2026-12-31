@@ -3591,6 +3591,37 @@ fn a_version_31_database_gets_its_indexes_and_forgets_dates_of_mail_out_of_the_t
     );
 }
 
+#[test]
+fn a_version_37_databases_mail_in_no_drawer_is_in_one_again() {
+    let connection = Connection::open_in_memory().unwrap();
+    // In no drawer: an answer to mine, one from a blocked sender, and only mine. And one archived.
+    connection
+        .execute_batch(&format!(
+            "{SCHEMA} {} PRAGMA user_version = 37;
+             INSERT INTO contacts (id, name, blocked) VALUES (10, 'Jana', 0), (11, 'Ads', 1);
+             INSERT INTO contact_addresses (id, address, contact_id)
+             VALUES (10, 'jana@example.com', 10), (11, 'ads@example.com', 11);
+             INSERT INTO threads (id, mailbox)
+             VALUES (10, NULL), (11, NULL), (12, NULL), (13, 'archive');
+             INSERT INTO emails (id, thread_id, role, subject, received_at, from_address_id)
+             VALUES (10, 10, 'sent', 'Lunch', '2026-01-01T09:00:00Z', NULL),
+                    (11, 10, 'received', 'Re: Lunch', '2026-01-01T10:00:00Z', 10),
+                    (12, 11, 'sent', 'Stop', '2026-01-01T09:00:00Z', NULL),
+                    (13, 11, 'received', 'Re: Stop', '2026-01-01T10:00:00Z', 11),
+                    (14, 12, 'sent', 'Hello', '2026-01-01T09:00:00Z', NULL),
+                    (15, 13, 'received', 'Receipt', '2026-01-01T09:00:00Z', 10);",
+            MIGRATIONS[..36].join(" ")
+        ))
+        .unwrap();
+    let store = Store::with_connection(connection, None).unwrap();
+    let state = |thread| store.thread_state(ThreadId(thread)).unwrap().unwrap();
+    assert_eq!(state(10), ThreadState::at(Mailbox::Inbox));
+    assert_eq!(state(11), ThreadState::at(Mailbox::Blocked));
+    assert_eq!(state(12), ThreadState::default());
+    assert_eq!(state(13), ThreadState::at(Mailbox::Archive));
+    assert_eq!(store.unread_to_sort(true).unwrap(), 1);
+}
+
 /// How SQLite goes through `sql`, a line for each step.
 fn plan(store: &Store, sql: &str) -> String {
     let mut statement = store

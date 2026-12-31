@@ -159,10 +159,11 @@ enum Revert {
     Draft(Arc<DeletedDraft>),
     /// A draft that's back in Drafts, deleted again.
     DeleteDraft(EmailId),
-    /// Messages held out, back in the thread they were held out of.
+    /// Messages held out, back in the thread they were held out of, which was at `was` then.
     Rejoin {
         emails: Vec<EmailId>,
         into: ThreadId,
+        was: ThreadState,
     },
     /// Messages put back, held out of their thread again, on the thread they were on.
     HoldOut {
@@ -1399,10 +1400,7 @@ fn move_thread(
         to,
         held_out: false,
         followed: false,
-        revert: vec![Revert::Thread {
-            id: email.thread_id,
-            state: before,
-        }],
+        revert: vec![Revert::from((email.thread_id, before))],
     }))
 }
 
@@ -1487,33 +1485,32 @@ pub fn revert(store: &Store, done: &Done) -> Result<Done> {
 fn revert_all(store: &Store, reverts: &[Revert]) -> Result<Vec<Revert>> {
     store.in_transaction(|store| {
         let mut back = Vec::new();
-        // In reverse, so the messages a sender change moved go back after the sender.
+        // In reverse, so the messages a sender change moved go back before the sender.
         for revert in reverts.iter().rev() {
-            back.extend(put_one_back(store, revert)?);
+            put_one_back(store, revert, &mut back)?;
         }
         Ok(back)
     })
 }
 
-/// Puts back one thing that changed. Returns what puts it back in turn; `None` if there was
-/// nothing to put back: deleted for good since (from the Trash), or as it was already.
-fn put_one_back(store: &Store, revert: &Revert) -> Result<Option<Revert>> {
-    Ok(match revert {
+/// Puts back one thing that changed, noting in `back` what puts it back in turn. Nothing's noted
+/// if there was nothing to put back: deleted for good since (from the Trash), or as it was already.
+fn put_one_back(store: &Store, revert: &Revert, back: &mut Vec<Revert>) -> Result<()> {
+    match revert {
         Revert::Thread { id, state } => {
-            let Some(before) = store.thread_state(*id)? else {
-                return Ok(None);
-            };
-            store.set_thread_state(*id, *state)?;
-            Some(Revert::Thread {
-                id: *id,
-                state: before,
-            })
+            if let Some(before) = store.thread_state(*id)? {
+                store.set_thread_state(*id, *state)?;
+                back.push(Revert::from((*id, before)));
+            }
         }
-        Revert::Seen { id, .. } if store.thread_of(*id)?.is_none() => None,
-        Revert::Seen { id, seen } => store.set_seen(*id, *seen)?.then_some(Revert::Seen {
-            id: *id,
-            seen: !seen,
-        }),
+        Revert::Seen { id, seen } => {
+            if store.thread_of(*id)?.is_some() && store.set_seen(*id, *seen)? {
+                back.push(Revert::Seen {
+                    id: *id,
+                    seen: !seen,
+                });
+            }
+        }
         Revert::Sender {
             contact,
             approved,
@@ -1521,62 +1518,78 @@ fn put_one_back(store: &Store, revert: &Revert) -> Result<Option<Revert>> {
             blocked,
             spam,
         } => {
-            let Some(before) = store.contact(*contact)? else {
-                return Ok(None);
-            };
-            store.set_sender_flags(*contact, *approved, *news, *blocked)?;
-            store.set_sender_spam(*contact, *spam)?;
-            Some(Revert::Sender {
-                contact: *contact,
-                approved: before.approved,
-                news: before.news,
-                blocked: before.blocked,
-                spam: before.spam,
-            })
+            if let Some(before) = store.contact(*contact)? {
+                store.set_sender_flags(*contact, *approved, *news, *blocked)?;
+                store.set_sender_spam(*contact, *spam)?;
+                back.push(Revert::Sender {
+                    contact: *contact,
+                    approved: before.approved,
+                    news: before.news,
+                    blocked: before.blocked,
+                    spam: before.spam,
+                });
+            }
         }
         Revert::Draft(gone) => {
             store.restore_draft(gone)?;
-            Some(Revert::DeleteDraft(gone.id()))
+            back.push(Revert::DeleteDraft(gone.id()));
         }
         // As it is now, with what's been written in it since. Sent since, it's no draft.
-        Revert::DeleteDraft(id) => (store.delete_draft(*id)?).map(|gone| {
-            log::info!("deleted draft {id} for good");
-            Revert::Draft(Arc::new(gone))
-        }),
-        Revert::Rejoin { into, .. } if store.thread_state(*into)?.is_none() => None,
-        Revert::Rejoin { emails, into } => {
-            let emails = still_there(store, emails)?;
-            let held = match emails.first() {
-                Some(&first) => store.thread_of(first)?.filter(|held| held != into),
-                None => None,
-            };
-            let state = match held {
-                Some(held) => store.thread_state(held)?,
-                None => None,
-            };
-            store.move_emails(&emails, *into)?;
-            held.zip(state).map(|(held, state)| Revert::HoldOut {
-                held,
-                emails,
-                state,
-            })
+        Revert::DeleteDraft(id) => {
+            if let Some(gone) = store.delete_draft(*id)? {
+                log::info!("deleted draft {id} for good");
+                back.push(Revert::Draft(Arc::new(gone)));
+            }
         }
+        Revert::Rejoin { emails, into, was } => rejoin(store, emails, *into, *was, back)?,
         Revert::HoldOut {
             held,
             emails,
             state,
         } => {
             let emails = still_there(store, emails)?;
-            if emails.is_empty() {
-                return Ok(None);
+            if !emails.is_empty() {
+                let (out, _) = store.hold_out(&emails, *state, Some(*held))?;
+                undo_refiled(Refiled::HeldOut(out), back);
             }
-            let (out, _) = store.hold_out(&emails, *state, Some(*held))?;
-            Some(Revert::Rejoin {
-                emails: out.emails,
-                into: out.of,
-            })
         }
-    })
+    }
+    Ok(())
+}
+
+/// Puts messages `emails`, held out of the thread `into` as it was at `was`, back in it
+/// (`Revert::Rejoin`), noting in `back` what puts that back in turn.
+fn rejoin(
+    store: &Store,
+    emails: &[EmailId],
+    into: ThreadId,
+    was: ThreadState,
+    back: &mut Vec<Revert>,
+) -> Result<()> {
+    let Some(now) = store.thread_state(into)? else {
+        return Ok(());
+    };
+    let emails = still_there(store, emails)?;
+    let Some(&first) = emails.first() else {
+        return Ok(());
+    };
+    let held = store.thread_of(first)?.context("the message is gone")?;
+    if held == into {
+        return Ok(());
+    }
+    let state = store.thread_state(held)?.context("the thread is gone")?;
+    // Left with only mine since, it's in no drawer: theirs take it back where it was.
+    if now.mailbox.is_none() {
+        store.set_thread_state(into, was)?;
+        back.push(Revert::from((into, now)));
+    }
+    store.move_emails(&emails, into)?;
+    back.push(Revert::HoldOut {
+        held,
+        emails,
+        state,
+    });
+    Ok(())
 }
 
 /// Those of `emails` not deleted for good since.
@@ -1624,17 +1637,15 @@ fn unblock_contact(store: &Store, id: ContactId, revert: &mut Vec<Revert>) -> Re
 /// What puts back what a sender change (or a message held out, or put back) moved.
 fn undo_refiled(refiled: Refiled, revert: &mut Vec<Revert>) {
     match refiled {
-        Refiled::Moved(id, state) => revert.push(Revert::Thread { id, state }),
+        Refiled::Moved(id, state) => revert.push(Revert::from((id, state))),
         Refiled::HeldOut(out) => revert.push(Revert::Rejoin {
             emails: out.emails,
             into: out.of,
+            was: out.was,
         }),
         // Reverted in reverse: held out again first, then the thread back where it was.
         Refiled::PutBack(back) => {
-            revert.push(Revert::Thread {
-                id: back.into,
-                state: back.before,
-            });
+            revert.push(Revert::from((back.into, back.before)));
             revert.push(Revert::HoldOut {
                 held: back.held,
                 emails: back.emails,
@@ -1671,7 +1682,7 @@ fn log_name(mailbox: Mailbox) -> &'static str {
 mod tests {
     use super::*;
     use crate::sample;
-    use crate::store::EmailSummary;
+    use crate::store::{EmailSummary, Incoming};
 
     fn store() -> Store {
         let store = Store::open_in_memory().unwrap();
@@ -1714,27 +1725,42 @@ mod tests {
             .collect()
     }
 
-    /// A message come in from `from`, `minutes` from now: where its sender's mail goes.
+    /// A message from `from`, `minutes` from now.
+    fn incoming<'a>(from: (&str, &str), subject: &'a str, minutes: i64) -> Incoming<'a> {
+        Incoming {
+            mailbox: Mailbox::Inbox,
+            thread: None,
+            seen: false,
+            from: Address::new(from.0, from.1),
+            reply_to: "",
+            to: "me@example.com",
+            cc: "",
+            subject,
+            text: "Hello.",
+            html: "",
+            format: Default::default(),
+            remote_images: 0,
+            received_at: Utc::now() + chrono::Duration::minutes(minutes),
+            jmap_id: None,
+            bcc: "",
+            message_id: None,
+            references: "",
+        }
+    }
+
+    /// `incoming` come in: where its sender's mail goes.
     fn come_in(store: &Store, from: (&str, &str), subject: &str, minutes: i64) -> EmailId {
         store
-            .insert_incoming(&crate::store::Incoming {
-                mailbox: Mailbox::Inbox,
-                thread: None,
-                seen: false,
-                from: Address::new(from.0, from.1),
-                reply_to: "",
-                to: "me@example.com",
-                cc: "",
-                subject,
-                text: "Hello.",
-                html: "",
-                format: Default::default(),
-                remote_images: 0,
-                received_at: chrono::Utc::now() + chrono::Duration::minutes(minutes),
-                jmap_id: None,
-                bcc: "",
-                message_id: None,
-                references: "",
+            .insert_incoming(&incoming(from, subject, minutes))
+            .unwrap()
+    }
+
+    /// `incoming` come in to `thread`.
+    fn answer(store: &Store, thread: ThreadId, from: (&str, &str), minutes: i64) -> EmailId {
+        store
+            .insert_incoming(&Incoming {
+                thread: Some(thread),
+                ..incoming(from, "Re: Hello", minutes)
             })
             .unwrap()
     }
@@ -3164,6 +3190,104 @@ mod tests {
                     back_and_forth(&mut actions, &store, &what, &start);
                 }
             }
+        }
+    }
+
+    /// Undoes the last thing done, with what's come in since, and does it again, over and over: as
+    /// `check` says it's undone, and as it was before that, each time. It's left undone.
+    fn undone_as(actions: &mut Actions, store: &Store, what: &str, check: impl Fn(&Store)) {
+        let after = store.filed();
+        actions.undo(store).unwrap().expect(what);
+        check(store);
+        let undone = store.filed();
+        for round in 0..2 {
+            actions.redo(store).unwrap().expect(what);
+            assert_eq!(store.filed(), after, "{what}, redone, {round}");
+            actions.undo(store).unwrap().expect(what);
+            assert_eq!(store.filed(), undone, "{what}, undone again, {round}");
+        }
+    }
+
+    #[test]
+    fn an_answer_come_in_since_is_in_a_drawer_once_what_was_done_to_mine_is_undone() {
+        let newsletter = ("Dennik Rano", "newsletter@dennikrano.sk");
+        for action in [
+            MailAction::Archive,
+            MailAction::GetBackTo,
+            MailAction::Delete,
+        ] {
+            for (from, place) in [
+                (("Jana", "jana@example.com"), Mailbox::Inbox),
+                (newsletter, Mailbox::News),
+                (("Kevin", "kevin@growthloop-mail.com"), Mailbox::Blocked),
+            ] {
+                let store = store();
+                let mut actions = Actions::default();
+                let mine = first(&store, Mailbox::Sent, |email| email.thread_size == 1);
+                let thread = store.thread_of(mine).unwrap().unwrap();
+                assert_eq!(thread_state(&store, mine), ThreadState::default());
+                let unread = store.unread_to_sort(true).unwrap();
+                actions.perform(&store, action, mine).unwrap().unwrap();
+                let answer = answer(&store, thread, from, 1);
+                let what = format!("{action:?}, answered by {}", from.0);
+                undone_as(&mut actions, &store, &what, |store| {
+                    assert_eq!(store.thread_of(answer).unwrap(), Some(thread), "{what}");
+                    assert_eq!(
+                        thread_state(store, answer),
+                        ThreadState::at(place),
+                        "{what}"
+                    );
+                    let counted = usize::from(place == Mailbox::Inbox);
+                    assert_eq!(store.unread_to_sort(true).unwrap(), unread + counted);
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn mail_held_out_goes_back_where_its_thread_was_though_only_mine_is_left_in_it() {
+        let (jana, ivan) = (("Jana", "jana@example.com"), ("Ivan", "ivan@example.com"));
+        for action in [MailAction::Spam, MailAction::Block] {
+            let store = store();
+            let mut actions = Actions::default();
+            let on_server: crate::store::JmapEmailId = "M1".parse().unwrap();
+            let theirs = store
+                .insert_incoming(&Incoming {
+                    jmap_id: Some(on_server.clone()),
+                    ..incoming(jana, "Hello", 0)
+                })
+                .unwrap();
+            let thread = store.thread_of(theirs).unwrap().unwrap();
+            store
+                .insert_incoming(&Incoming {
+                    mailbox: Mailbox::Sent,
+                    thread: Some(thread),
+                    ..incoming(("Me", "me@example.com"), "Re: Hello", 1)
+                })
+                .unwrap();
+            let his = answer(&store, thread, ivan, 2);
+            apply(&store, MailAction::Archive, his).unwrap().unwrap();
+            actions.perform(&store, action, his).unwrap().unwrap();
+            assert_ne!(store.thread_of(his).unwrap(), Some(thread));
+            // The other one's is deleted for good elsewhere: only mine is left, in no drawer.
+            assert!(store.server_destroyed(&on_server).unwrap());
+            let state = |store: &Store| store.thread_state(thread).unwrap().unwrap();
+            assert_eq!(state(&store), ThreadState::default());
+            let back = |store: &Store| {
+                assert_eq!(store.thread_of(his).unwrap(), Some(thread), "{action:?}");
+                assert_eq!(state(store), ThreadState::at(Mailbox::Archive));
+            };
+            if action == MailAction::Block {
+                // Let in again, the same.
+                let let_in = actions.perform(&store, MailAction::ApproveSender, his);
+                assert_eq!(let_in.unwrap().unwrap().to, Some(Mailbox::Archive));
+                back(&store);
+                undone_as(&mut actions, &store, "let in", |store| {
+                    assert_eq!(state(store), ThreadState::default());
+                    assert_eq!(place(store, his), Mailbox::Blocked);
+                });
+            }
+            undone_as(&mut actions, &store, &format!("{action:?}"), back);
         }
     }
 

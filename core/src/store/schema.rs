@@ -933,6 +933,20 @@ pub(super) const MIGRATIONS: &[&str] = &[
          failures   INTEGER NOT NULL DEFAULT 0
      );
      ALTER TABLE contacts ADD COLUMN logo_off INTEGER NOT NULL DEFAULT 0;",
+    // 38: undoing what was done to a thread of only mine put it back in no drawer though mail had
+    // come in to it since, where no list or count had that mail (`Store::set_thread_state` files
+    // it now). It's in Sort through again, where the server has it; a blocked sender's, in
+    // Blocked.
+    "UPDATE threads SET mailbox =
+         CASE WHEN (SELECT c.blocked FROM emails e
+                    JOIN contact_addresses a ON a.id = e.from_address_id
+                    JOIN contacts c ON c.id = a.contact_id
+                    WHERE e.thread_id = threads.id AND e.role = 'received'
+                    ORDER BY e.received_at DESC, e.id DESC LIMIT 1)
+              THEN 'blocked' ELSE 'inbox' END
+     WHERE mailbox IS NULL
+       AND EXISTS (SELECT 1 FROM emails e
+                   WHERE e.thread_id = threads.id AND e.role = 'received');",
 ];
 
 /// Takes the database to version `to` with `sql`, in one transaction, which it commits only if

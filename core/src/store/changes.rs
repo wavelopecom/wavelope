@@ -10,7 +10,7 @@ use rusqlite::{OptionalExtension, params};
 
 use super::{
     Attachment, EmailId, JmapEmailId, Mailbox, Moved, Purge, Role, SpamCount, Store, ThreadId,
-    ThreadState, timestamp,
+    ThreadState, place_from, timestamp,
 };
 
 /// A change made here that the server doesn't have yet: a row of `pending_changes`.
@@ -130,8 +130,9 @@ impl Store {
     /// to the Trash remembers where it was (`trashed_from`) and when (`trashed_at`); out of it, it
     /// has neither. In Blocked, it keeps where it goes back to (`blocked_from`, as `state` has
     /// it), and in Spam the same (`spam_from`); out of them, none. Sent and Drafts aren't places
-    /// for a thread: refused. Returns the messages whose mailbox changed, oldest first. All of
-    /// it happens, or none.
+    /// for a thread: refused. In no drawer is only for a thread of only mine: one that mail has
+    /// come in to since goes where new mail does (`new_mails_place`), as nothing would show it.
+    /// Returns the messages whose mailbox changed, oldest first. All of it happens, or none.
     pub fn set_thread_state(&self, id: ThreadId, state: ThreadState) -> Result<Vec<Moved>> {
         self.set_thread_state_except(id, state, None)
     }
@@ -150,6 +151,11 @@ impl Store {
             let Some(before) = store.thread_state(id)? else {
                 bail!("thread {id} is gone");
             };
+            let mailbox = match state.mailbox {
+                Some(mailbox) => Some(mailbox),
+                None => store.new_mails_place(id)?,
+            };
+            let state = ThreadState { mailbox, ..state };
             let trash = (state.mailbox == Some(Mailbox::Trash)).then(|| {
                 state
                     .trash
@@ -221,14 +227,37 @@ impl Store {
     /// Takes a thread left with no mail that came in out of its drawer, as one of only mine is in
     /// none (not out of the Trash, which has mine too). Nothing if it's gone.
     pub(super) fn leave_drawer(&self, thread: ThreadId) -> Result<()> {
-        let only_mine = (self.roles_in(thread)?.iter()).all(|(_, role)| *role != Role::Received);
         if let Some(state) = self.thread_state(thread)?
-            && only_mine
             && !matches!(state.mailbox, None | Some(Mailbox::Trash))
+            && self.newest_received(thread)?.is_none()
         {
             self.set_thread_state(thread, ThreadState::default())?;
         }
         Ok(())
+    }
+
+    /// The newest message that came in to `thread`; none in one of only mine.
+    pub(super) fn newest_received(&self, thread: ThreadId) -> Result<Option<EmailId>> {
+        Ok(self
+            .connection
+            .prepare_cached(
+                "SELECT id FROM emails WHERE thread_id = ?1 AND role = 'received'
+                 ORDER BY received_at DESC, id DESC LIMIT 1",
+            )?
+            .query_row([thread], |row| row.get(0))
+            .optional()?)
+    }
+
+    /// Where the mail that came in to `thread` goes as new mail does, by its latest sender
+    /// (`place_from`). `None` with none come in: in no drawer.
+    pub(super) fn new_mails_place(&self, thread: ThreadId) -> Result<Option<Mailbox>> {
+        let Some(newest) = self.newest_received(thread)? else {
+            return Ok(None);
+        };
+        let sender = self.sender_of(newest)?;
+        Ok(Some(sender.map_or(Mailbox::Inbox, |sender| {
+            place_from(&sender, Mailbox::Inbox)
+        })))
     }
 
     /// A thread's messages and what each is, oldest first.

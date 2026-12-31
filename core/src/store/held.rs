@@ -155,6 +155,7 @@ impl Store {
         let first = *emails.first().context("nothing to hold out")?;
         self.in_transaction(|store| {
             let of = store.thread_of(first)?.context("the message is gone")?;
+            let was = store.thread_state(of)?.context("the thread is gone")?;
             let held = match id {
                 Some(id) if store.thread_state(id)?.is_some() => id,
                 Some(id) => {
@@ -171,6 +172,7 @@ impl Store {
             let out = HeldOut {
                 held,
                 of,
+                was,
                 emails: emails.to_vec(),
             };
             Ok((out, moved))
@@ -180,7 +182,8 @@ impl Store {
     /// Puts what's on `held` back in the thread it was held out of, which goes where mail coming
     /// in to it goes (`file_new_mail`): to Sort through, as they're let in, but from Get back
     /// to; or stays where it is, if they were there already as its sender was blocked
-    /// (`ThreadState::blocked_from`). Notes for the server each message whose mailbox changed.
+    /// (`ThreadState::blocked_from`): left with only mine since, in no drawer, it goes back where
+    /// it was then. Notes for the server each message whose mailbox changed.
     /// Returns what was put back, and the thread's own messages that moved with it; `None` if
     /// `held` isn't held out of a thread (or that one's gone, or in the Trash, which would delete
     /// what's put back by the thread's date there): it's filed on its own then.
@@ -205,10 +208,10 @@ impl Store {
             if before.mailbox == Some(Mailbox::Trash) || store.blocked_sender_in(into)?.is_some() {
                 return Ok(None);
             }
-            let filed = if state.blocked_from.is_some() {
-                None
-            } else {
-                file_new_mail(before.mailbox, Mailbox::Inbox, true)
+            let filed = match state.blocked_from {
+                Some(_) if before.mailbox.is_some() => None,
+                Some(from) => Some(from),
+                None => file_new_mail(before.mailbox, Mailbox::Inbox, true),
             };
             let moved = match filed {
                 Some(to) => store.set_thread_state(into, ThreadState::at(to))?,
