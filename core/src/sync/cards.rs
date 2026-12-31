@@ -462,6 +462,11 @@ impl Engine {
         for id in &asked.gone {
             changed |= self.store().card_gone(id)?;
         }
+        // Those it doesn't have, and it still doesn't say they went: they were made and deleted
+        // between two answers (RFC 8620 §5.2). Their contact is given another.
+        for id in std::mem::take(&mut self.missing_cards) {
+            self.store().card_destroyed(&id)?;
+        }
         if self.store().sync_value(CARD_STATE)? == asked.since {
             self.store().set_sync_value(CARD_STATE, &asked.state)?;
         }
@@ -764,9 +769,13 @@ impl Engine {
             jmap::why_not(error)
         );
         self.refused.add(uid, what, Utc::now());
-        if let Goes::Made(_) = goes {
+        match goes {
             // The address book it was to be made in may be gone: it's asked for again.
-            self.store().delete_sync_value(ADDRESS_BOOK)?;
+            Goes::Made(_) => self.store().delete_sync_value(ADDRESS_BOOK)?,
+            Goes::Updated(id) if error.is_some_and(|error| error.kind == "notFound") => {
+                self.missing_cards.insert(id.clone());
+            }
+            _ => {}
         }
         Ok(())
     }

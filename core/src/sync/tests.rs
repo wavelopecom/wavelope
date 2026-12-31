@@ -2531,6 +2531,34 @@ fn a_card_the_server_refuses_is_left_alone_for_a_while() {
 }
 
 #[test]
+fn a_card_gone_with_no_word_of_it_is_made_again() {
+    let card = Some(ninas_card("Nina"));
+    let (_dir, store, mut engine, fake) = changed_elsewhere(
+        ninas(1, json!({})),
+        card,
+        |method, arguments| match method {
+            "Email/changes" => Some(Ok(json!({"newState": "e1"}))),
+            "ContactCard/changes" => Some(Ok(json!({"newState": "c1"}))),
+            "ContactCard/set" if arguments["update"]["C1"].is_object() => {
+                Some(Ok(json!({"notUpdated": {"C1": {"type": "notFound"}}})))
+            }
+            _ => None,
+        },
+    );
+    let client = engine.client.clone().unwrap();
+    rename_nina(&store, "Nina Novak");
+    engine.pass(&client).unwrap();
+    engine.pass(&client).unwrap();
+    engine.pass(&client).unwrap();
+    let sets = fake.asked("ContactCard/set");
+    assert_eq!(sets.len(), 2, "refused, then made");
+    let made = &sets[1]["create"]["c0"];
+    assert_eq!(made["uid"], "urn:uuid:nina");
+    assert_eq!(made["name"]["full"], "Nina Novak");
+    assert!(nina(&store).approved);
+}
+
+#[test]
 fn a_new_card_refused_asks_for_the_address_book_again() {
     let card = Some(ninas_card("Nina"));
     let (_dir, store, mut engine, fake) = changed_elsewhere(

@@ -20,7 +20,7 @@
 //! (`account.rs`). Connecting another account in Settings, or another token, stops it
 //! (`Running::stop`: its thread finishes what it's doing, and nothing after) and starts it again.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -248,6 +248,8 @@ struct Engine {
     batch: usize,
     /// The records and cards the server refused or couldn't give, and when to try each again.
     refused: Refused,
+    /// The cards of Wavelope's the server said it doesn't have as they were written (`cards.rs`).
+    missing_cards: BTreeSet<String>,
 }
 
 /// What the sync does next (`Engine::run`).
@@ -551,6 +553,7 @@ impl Engine {
             listing: backfill::PAGE,
             batch: BATCH,
             refused: Refused::default(),
+            missing_cards: BTreeSet::new(),
         };
         (engine, heard)
     }
