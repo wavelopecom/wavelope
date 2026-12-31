@@ -91,6 +91,17 @@ impl MailAction {
             MailAction::Delete => "delete",
         }
     }
+
+    /// Contacts' group its key moves a contact to (`Actions::move_contacts`): `q` Approved, `s`
+    /// New senders, `e` Blocked. `None` for the others, which move none.
+    pub fn contacts_group(self) -> Option<ContactStatus> {
+        match self {
+            MailAction::ApproveSender => Some(ContactStatus::Known),
+            MailAction::SortThrough => Some(ContactStatus::New),
+            MailAction::Block => Some(ContactStatus::Blocked),
+            _ => None,
+        }
+    }
 }
 
 /// What a message's thread says of its sender before anything else (`SenderNotice::of`), and so
@@ -3225,6 +3236,15 @@ mod tests {
         revert_all(&store, &blocked.revert).unwrap();
         assert_eq!(status(&store), ContactStatus::New);
         assert_eq!(place(&store, id), Mailbox::Inbox);
+        // By their keys.
+        for (action, group) in [
+            (MailAction::ApproveSender, Some(ContactStatus::Known)),
+            (MailAction::Block, Some(ContactStatus::Blocked)),
+            (MailAction::SortThrough, Some(ContactStatus::New)),
+            (MailAction::Spam, None),
+        ] {
+            assert_eq!(action.contacts_group(), group, "{action:?}");
+        }
 
         // An approved one a new sender again: not approved, their mail still in News.
         let news = |store: &Store| store.sender("newsletter@dennikrano.sk").unwrap().unwrap();

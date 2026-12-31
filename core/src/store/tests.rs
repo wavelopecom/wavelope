@@ -3837,6 +3837,37 @@ fn reply_to(store: &Store, to: EmailId) -> EmailId {
 }
 
 #[test]
+fn a_draft_is_shown_under_the_message_it_answers_while_thats_there() {
+    let store = Store::open_in_memory().unwrap();
+    let id = store
+        .insert_incoming(&incoming("jana@example.com", "Hello", "Hi.", 0))
+        .unwrap();
+    let draft = |in_reply_to| {
+        let draft = Draft {
+            to: "jana@example.com".into(),
+            cc: String::new(),
+            bcc: String::new(),
+            subject: "Hello".into(),
+            body: "Hello.".into(),
+            rich: None,
+            language: Language::EnglishUs,
+            in_reply_to,
+        };
+        store.save_draft(None, &draft, at(10)).unwrap()
+    };
+    let (new, reply) = (draft(None), draft(Some(id)));
+    assert_eq!(store.shown_to_answer(id).unwrap(), Some(id));
+    assert_eq!(store.shown_to_answer(new).unwrap(), None);
+    assert_eq!(store.answered_by(reply).unwrap(), Some(id));
+    assert_eq!(store.answered_by(new).unwrap(), None);
+    move_thread(&store, id, Mailbox::Trash);
+    store.destroy_trash(Purge::All).unwrap();
+    assert_eq!(store.shown_to_answer(id).unwrap(), None);
+    assert_eq!(store.answered_by(reply).unwrap(), None);
+    assert_eq!(store.answered_by(id).unwrap(), None);
+}
+
+#[test]
 fn a_reply_takes_mail_that_came_in_to_the_trash_to_sort_through_or_the_news() {
     let store = Store::open_in_memory().unwrap();
     let into_trash = |from, minutes| {

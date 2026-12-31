@@ -19,14 +19,9 @@ use crate::navigation::Drawer;
 use crate::store::{ContactId, ContactStatus, StoreContext as _};
 use crate::{LogErr, marks};
 
-/// The drawer `action`'s key moves a contact to: `q` Approved, `s` New senders, `e` Blocked.
+/// `MailAction::contacts_group`, for `Root::act`.
 pub(super) fn drawer_of(action: MailAction) -> Option<ContactStatus> {
-    match action {
-        MailAction::ApproveSender => Some(ContactStatus::Known),
-        MailAction::SortThrough => Some(ContactStatus::New),
-        MailAction::Block => Some(ContactStatus::Blocked),
-        _ => None,
-    }
+    action.contacts_group()
 }
 
 impl Root {
@@ -53,7 +48,7 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         let count = marks::take(cx);
-        if let Some(to) = drawer_of(action)
+        if let Some(to) = action.contacts_group()
             && let Some(ids) = self.contacts_to_move(count, cx)
         {
             self.move_contacts(ids, to, window, cx);

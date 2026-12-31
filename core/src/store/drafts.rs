@@ -156,6 +156,22 @@ impl Store {
         Ok((kept.iter().find(|reply| reply.answers == id)).map(|reply| reply.draft))
     }
 
+    /// The message `draft` answers, if it's there to show the draft under (`shown_to_answer`).
+    pub fn answered_by(&self, draft: EmailId) -> Result<Option<EmailId>> {
+        match self.email(draft)?.and_then(|draft| draft.in_reply_to) {
+            Some(id) => self.shown_to_answer(id),
+            None => Ok(None),
+        }
+    }
+
+    /// Message `id`, if it's there to show a reply to it under: not one that's gone, nor a draft.
+    pub fn shown_to_answer(&self, id: EmailId) -> Result<Option<EmailId>> {
+        let email = self.email(id)?;
+        Ok(email
+            .is_some_and(|email| email.role != Role::Draft)
+            .then_some(id))
+    }
+
     /// Deletes a draft for good (discarded, deleted, or emptied before it was closed), its thread
     /// (its own) with it, and what was noted for the server about it; the server's copy, if it
     /// has one, is to be destroyed (`Change::Destroy`). Not one in the Trash (from before drafts
