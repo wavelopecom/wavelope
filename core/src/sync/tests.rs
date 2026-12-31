@@ -1596,6 +1596,26 @@ fn a_failed_push_stream_waits_for_the_next_poll() {
 }
 
 #[test]
+fn a_push_stream_just_opened_has_the_server_asked_once_more() {
+    use std::io::{Read as _, Write as _};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut session = jmap::test_session(&[jmap::MAIL], false);
+    session.event_source_url = format!("http://{}/events", server.local_addr().unwrap());
+    let (_dir, _store, mut engine, _heard) = offline(session);
+    engine.listen(&engine.client.clone().unwrap());
+    let (mut stream, _) = server.accept().unwrap();
+    let _ = stream.read(&mut [0; 4096]).unwrap();
+    stream
+        .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n")
+        .unwrap();
+    // Mail that came since the last pass is told of by no stream.
+    let woken = engine.woken.recv_timeout(Duration::from_secs(10));
+    assert!(matches!(woken, Ok(Wake::Server)));
+    let push = engine.push.as_ref().unwrap();
+    assert!(push.running.load(Ordering::Relaxed), "it's open, not ended");
+}
+
+#[test]
 fn incomplete_or_unrelated_get_results_cannot_remove_mail() {
     let ids = ["M1".to_string(), "M2".to_string()];
     assert!(check_results(&ids, ids[..1].iter(), &ids[1..]).is_ok());

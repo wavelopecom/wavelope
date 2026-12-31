@@ -132,6 +132,10 @@ impl Engine {
                         return Ok(());
                     };
                     log::info!("sync: listening for the server's changes");
+                    // What came since the pass that started it, it doesn't tell of.
+                    if wake.send(Wake::Server).is_err() {
+                        return Ok(());
+                    }
                     while let Some(event) = events.next()? {
                         // Stopped, or another stream took its place: this one goes (within a
                         // ping).
