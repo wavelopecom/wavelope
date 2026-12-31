@@ -91,6 +91,22 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("in Sent", ui.mailbox_of(sent), "sent".into())?;
     ui.wait(ms(1300));
 
+    ui.step("A subject another app left a line break in is one line here, and can be sent");
+    let id = write(ui, "Two lines")?;
+    ui.key_logs("cmd-w", "⌘W closes it", "closed compose")?;
+    ui.wait(ms(1300));
+    ui.execute(&format!(
+        "update emails set subject = 'Two' || char(10) || 'lines' where id = {id}"
+    ));
+    let found = select(ui, id);
+    ui.check("in Drafts", found)?;
+    ui.key_logs("enter", "Return opens it", "opened compose")?;
+    ui.wait(ms(500));
+    ui.key_logs("cmd-enter", "⌘Return sends it", "sent email")?;
+    let subject = ui.sql(&format!("select subject from emails where id = {id}"));
+    ui.equals("its subject on one line", subject, "Two lines".into())?;
+    ui.wait(ms(1300));
+
     ui.step("A forward whose files can't be kept isn't saved or sent without them");
     let files = photo_files();
     let (photos, _) = ui.deliver_html("maria@acme-design.com", "Site photos", PHOTOS, &files);

@@ -33,7 +33,7 @@ mod movement;
 mod pictures;
 mod words;
 
-use editing::{EditKind, Snapshot};
+use editing::{EditKind, Snapshot, one_line};
 use element::TextFieldElement;
 use layout::FieldLayout;
 use links::{LinkPopup, LinkTip};
@@ -734,8 +734,13 @@ impl TextField {
         cx.notify();
     }
 
+    /// Starts over with `text`, the cursor at `cursor`: nothing to undo. In a field of one line
+    /// its line breaks are spaces, as they are typed or pasted (`edit`).
     pub fn set_text(&mut self, text: &str, cursor: usize, cx: &mut Context<Self>) {
-        self.content = text.to_owned();
+        self.content = match self.newlines || self.read_only {
+            true => text.to_owned(),
+            false => one_line(text),
+        };
         if self.rich {
             self.paragraphs = vec![Paragraph::default(); text.split('\n').count()];
             self.spans.clear();

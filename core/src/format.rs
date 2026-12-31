@@ -126,11 +126,16 @@ pub fn bare_subject(subject: &str) -> &str {
     subject
 }
 
+/// `subject` with `prefix`, if it hasn't it yet, on one line: another's may have a line break in
+/// it (from an encoded word), which a message sent can't (`Store::send_draft`).
 fn prefixed(prefix: &str, subject: &str) -> String {
-    let subject = subject.trim();
+    let subject = (subject.split(['\r', '\n', '\0']).map(str::trim))
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
     let lowercase = subject.to_lowercase();
     if lowercase.starts_with(&prefix.to_lowercase()) {
-        subject.to_string()
+        subject
     } else {
         format!("{prefix} {subject}")
     }
@@ -408,5 +413,9 @@ mod tests {
         assert_eq!(reply_subject("Hello"), "Re: Hello");
         assert_eq!(reply_subject("RE: Hello"), "RE: Hello");
         assert_eq!(forward_subject(" Hello "), "Fwd: Hello");
+        // A line break in it, which one that's sent can't have.
+        assert_eq!(reply_subject("Two\r\n lines\n"), "Re: Two lines");
+        assert_eq!(forward_subject("\nFwd: a\0b"), "Fwd: a b");
+        assert_eq!(reply_subject("Two  spaces"), "Re: Two  spaces");
     }
 }

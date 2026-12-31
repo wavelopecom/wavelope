@@ -23,10 +23,10 @@ impl TextField {
         cx: &mut Context<Self>,
     ) {
         // Line breaks as they're kept, each one character, whatever wrote them.
-        let mut new_text = new_text.replace("\r\n", "\n").replace('\r', "\n");
-        if !self.newlines {
-            new_text = new_text.replace('\n', " ");
-        }
+        let new_text = match self.newlines {
+            true => new_text.replace("\r\n", "\n").replace('\r', "\n"),
+            false => one_line(new_text),
+        };
         if kind == EditKind::Other || self.last_edit != Some(kind) {
             self.push_undo();
         }
@@ -332,6 +332,11 @@ impl TextField {
             self.edit(self.selected_range.clone(), "", EditKind::Other, window, cx)
         }
     }
+}
+
+/// `text` for a field of one line: a space for each line break.
+pub(super) fn one_line(text: &str) -> String {
+    text.replace("\r\n", " ").replace(['\r', '\n'], " ")
 }
 
 /// The text on the clipboard. Not a file's path, which `ClipboardItem::text` gives where files
