@@ -249,7 +249,7 @@ impl Engine {
                     header.uid,
                     header.revision
                 );
-                store.supersede_record(header, &email.id)?;
+                store.supersede_record(&file, &email.id, attachment(email, PICTURE_NAME))?;
                 return Ok(false);
             }
             Verdict::Tie if !store.record_wins_tie(&file)? => {

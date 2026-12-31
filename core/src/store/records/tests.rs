@@ -403,7 +403,12 @@ fn what_a_record_from_the_server_is_to_this_database() {
         store.judge_record(&header(2), "next").unwrap(),
         Verdict::Superseded
     );
-    store.supersede_record(&header(2), "next").unwrap();
+    let next = RecordFile {
+        revision: 2,
+        fields: json!({"signatures": {"en-US": "Another's"}}),
+        ..file.clone()
+    };
+    store.supersede_record(&next, "next", None).unwrap();
     assert_eq!(store.stale_records().unwrap(), vec![id.clone()]);
     let database = store.database_id().unwrap();
     let writes = store.records_to_write(&database, at(1)).unwrap();
@@ -419,6 +424,62 @@ fn what_a_record_from_the_server_is_to_this_database() {
     earlier.updated = at(-5);
     earlier.database = "z".into();
     assert!(!store.record_wins_tie(&earlier).unwrap());
+}
+
+#[test]
+fn what_was_saved_as_it_was_or_changed_back_doesnt_go_over_another_macs_change() {
+    let store = Store::open_in_memory().unwrap();
+    let jana = mail_from(&store, "jana@example.com", 0);
+    store.set_sender_approved(jana, true).unwrap();
+    let mut server = Vec::new();
+    write_all(&store, &mut server, at(1));
+    let file = the_contact(&server, &uid_of(&store, jana)).clone();
+    // Blocked and put back: counted as a change, and none.
+    store.set_sender_blocked(jana, true).unwrap();
+    store.set_sender_blocked(jana, false).unwrap();
+    store.set_sender_approved(jana, true).unwrap();
+    assert!(store.record_of(jana).unwrap().unwrap().changed > 0);
+    let judged = |file: &RecordFile| {
+        store
+            .judge_record(&file.header().unwrap(), "theirs")
+            .unwrap()
+    };
+    assert_eq!(judged(&file), Verdict::Tie, "another of the same revision");
+    let mut theirs = file.clone();
+    theirs.revision += 1;
+    theirs.fields["news"] = json!(true);
+    assert_eq!(judged(&theirs), Verdict::Apply);
+    store.apply_record(&theirs, "theirs", None, None).unwrap();
+    assert!(store.contact(jana).unwrap().unwrap().news);
+    assert_eq!(write_all(&store, &mut server, at(2)), 0);
+}
+
+#[test]
+fn a_change_that_went_after_another_macs_and_was_undone_puts_back_whats_here() {
+    let store = Store::open_in_memory().unwrap();
+    let mut server = Vec::new();
+    store
+        .set_signature(Language::EnglishUs, "As it was")
+        .unwrap();
+    write_all(&store, &mut server, at(0));
+    let (file, _) = (server.iter())
+        .find(|(file, _)| file.uid == "signatures")
+        .cloned()
+        .unwrap();
+    store.set_signature(Language::EnglishUs, "Mine").unwrap();
+    let mut theirs = file.clone();
+    theirs.revision += 1;
+    theirs.fields = json!({"signatures": {"en-US": "Another's"}});
+    store.supersede_record(&theirs, "theirs", None).unwrap();
+    // Undone here before it's written: the server has neither, so what's here is written.
+    store
+        .set_signature(Language::EnglishUs, "As it was")
+        .unwrap();
+    let database = store.database_id().unwrap();
+    let writes = store.records_to_write(&database, at(1)).unwrap();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(writes[0].file.revision, theirs.revision + 1);
+    assert_eq!(writes[0].file.fields, file.fields);
 }
 
 #[test]

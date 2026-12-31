@@ -236,6 +236,13 @@ pub fn digest(bytes: &[u8]) -> String {
     format!("{hash:016x}")
 }
 
+/// The picture `fields` name, a contact's, and its `blob` on the server, as `records.picture`
+/// keeps them.
+fn picture_of(fields: &Value, blob: Option<&str>) -> Option<String> {
+    let digest = fields.get("picture")?.as_str()?;
+    Some(format!("{digest} {}", blob?))
+}
+
 /// A record here (`records`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecordRow {
@@ -628,6 +635,14 @@ impl Store {
         Ok(Some((fields, picture)))
     }
 
+    /// Whether record `row`, `current` here, isn't as it was last written or read. Counted as
+    /// changed (`RecordRow::changed`), it may be the same: saved as it was, or changed back.
+    fn differs(row: &RecordRow, current: &Current) -> bool {
+        let theirs: Option<Value> =
+            (row.fields.as_deref()).and_then(|text| serde_json::from_str(text).ok());
+        theirs.as_ref() != Some(&current.fields)
+    }
+
     // MARK: Writing them
 
     /// The records to write to the server: each one changed here whose fields came out otherwise
@@ -664,8 +679,7 @@ impl Store {
                 continue;
             }
             let current = self.current_record(&row)?;
-            let theirs = (row.fields.as_deref()).and_then(|text| serde_json::from_str(text).ok());
-            if row.jmap_id.is_some() && theirs.as_ref() == Some(&current.fields) {
+            if row.jmap_id.is_some() && !Self::differs(&row, &current) {
                 self.connection.execute(
                     "UPDATE records SET changed = 0 WHERE uid = ?1 AND changed = ?2",
                     params![row.uid, row.changed],
@@ -724,10 +738,7 @@ impl Store {
         jmap_id: &str,
         picture_blob: Option<&str>,
     ) -> Result<()> {
-        let picture = (write.file.fields.get("picture"))
-            .and_then(Value::as_str)
-            .zip(picture_blob)
-            .map(|(digest, blob)| format!("{digest} {blob}"));
+        let picture = picture_of(&write.file.fields, picture_blob);
         let fields = write.file.fields.to_string();
         self.in_transaction(|store| {
             if write.row.kind == RecordKind::Trash {
@@ -773,6 +784,7 @@ impl Store {
         let Some(row) = self.record_row(&header.uid)? else {
             return Ok(Verdict::Apply);
         };
+        let changed = row.changed > 0 && Self::differs(&row, &self.current_record(&row)?);
         Ok(if row.jmap_id.as_deref() == Some(jmap_id) {
             Verdict::Current
         } else if !row.synced() {
@@ -781,34 +793,46 @@ impl Store {
         } else if header.revision < row.revision {
             Verdict::Stale
         } else if header.revision == row.revision {
-            if row.changed > 0 {
+            if changed {
                 // What's here goes as the next one, replacing both.
                 Verdict::Stale
             } else {
                 Verdict::Tie
             }
-        } else if row.changed > 0 {
+        } else if changed {
             Verdict::Superseded
         } else {
             Verdict::Apply
         })
     }
 
-    /// Record `header`'s message `jmap_id` is a later revision than the one here, which has a
-    /// change not written yet: that's written as the revision after it, replacing it (the
-    /// message here, superseded, to destroy).
-    pub fn supersede_record(&self, header: &RecordHeader, jmap_id: &str) -> Result<()> {
+    /// Record `file`, the server's message `jmap_id` with a contact's picture as `picture_blob`,
+    /// is a later revision than the one here, which has a change not written yet: that's written
+    /// as the revision after it, replacing it (the message here, superseded, to destroy). It's
+    /// what the server has from now on: should what's here come to be the same, nothing is.
+    pub fn supersede_record(
+        &self,
+        file: &RecordFile,
+        jmap_id: &str,
+        picture_blob: Option<&str>,
+    ) -> Result<()> {
         self.in_transaction(|store| {
-            let row = store
-                .record_row(&header.uid)?
-                .context("the record is gone")?;
+            let row = store.record_row(&file.uid)?.context("the record is gone")?;
             if let Some(old) = &row.jmap_id {
                 store.add_stale(old)?;
             }
             store.connection.execute(
-                "UPDATE records SET revision = ?2, jmap_id = ?3, changed = max(changed, 1)
+                "UPDATE records SET revision = ?2, jmap_id = ?3, updated_at = ?4, fields = ?5,
+                     picture = ?6, changed = max(changed, 1)
                  WHERE uid = ?1",
-                params![header.uid, header.revision, jmap_id],
+                params![
+                    file.uid,
+                    file.revision,
+                    jmap_id,
+                    timestamp(file.updated),
+                    file.fields.to_string(),
+                    picture_of(&file.fields, picture_blob),
+                ],
             )?;
             Ok(())
         })
@@ -914,10 +938,7 @@ impl Store {
             };
             let current = store.current_record(&row)?;
             let same = current.fields == file.fields;
-            let picture = (file.fields.get("picture"))
-                .and_then(Value::as_str)
-                .zip(picture_blob)
-                .map(|(digest, blob)| format!("{digest} {blob}"));
+            let picture = picture_of(&file.fields, picture_blob);
             store.connection.execute(
                 "INSERT INTO records (uid, kind, contact_id, revision, jmap_id, updated_at, fields,
                                       picture, changed, merged_into, gone_at)
