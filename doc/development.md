@@ -63,6 +63,7 @@ Paths are under `core/src/`.
 | `store/changes.rs` | moves, read state, deleting for good, the queue's changes |
 | `store/drafts.rs`, `store/attaching.rs` | drafts, and their files |
 | `store/cache.rs` | downloaded attachments |
+| `store/left_out.rs` | the server's messages that couldn't be brought in, counted |
 | `store/contacts.rs`, `store/merge.rs`, `store/held.rs` | contacts, merging them, messages held out of a thread |
 | `store/dots.rs` | which dots beside the toolbar's tabs and on Spam's drawer are on, and the latest news and spam seen |
 | `agents.rs`, `store/agents.rs` | the AI agents: found, asked with no tools but the web; what they're asked and told, and their answers as mail |
@@ -91,6 +92,7 @@ Paths are under `core/src/`.
 | `rich/parse.rs` | HTML parsed within bounds, whoever sent it |
 | `rich/edit.rs` | rich text kept in step with edits, its styles, lists and quotes, what's typed as a URL |
 | `rich/forward.rs` | forwards found in a message's text |
+| `rich/hosts.rs`, `domains.rs` | the real host after a link whose text says another; lookalike domains |
 | `rich/headers.rs` | header names, forward markers and subject prefixes, by language |
 | `sheet.rs` | what a message's sheet shows of it: its text, its quote, its forwards, its signature |
 | `attachments.rs` | which attachments are listed, their kinds, their names as they're shown, copies saved |
@@ -98,7 +100,7 @@ Paths are under `core/src/`.
 | `writing.rs` | what a message being written starts with, whom a reply goes to, the files it carries and the server's limits on them |
 | `find.rs` | words found in a text |
 | `images.rs` | images in mail: fetched, checked, made pixels |
-| `images/svg.rs` | SVGs drawn within bounds |
+| `images/svg.rs`, `images/public.rs` | SVGs drawn within bounds; which addresses an image may come from |
 | `original.rs` | the original as a page that runs nothing, and what it may load |
 | `spelling.rs` | spellchecking, suggestions and diacritics |
 | `languages.rs` | language rules |
@@ -116,6 +118,7 @@ Paths are under `src/`.
 | File | |
 |---|---|
 | `main.rs` | arguments, globals, menus, the main window closing and opening again, `place_window` |
+| `cant_start.rs` | the alert that says why the app can't start |
 | `keys.rs` | the mail actions, their bindings, the number row by position |
 | `mail.rs` | the core's `mail.rs` for every window: the one `Mail`, the events windows listen to, what shakes |
 | `root.rs` | the main window: the page shown, search, actions on mail |
@@ -128,7 +131,7 @@ Paths are under `src/`.
 | `root/landing.rs` | where the page goes for what was undone, redone, sent or taken out of Spam to show |
 | `root/contact_moves.rs` | contacts moved between drawers |
 | `root/drawers.rs` | the drawers along the bottom, and one coming up for a flight |
-| `root/find.rs` | the find field in the toolbar |
+| `find_bar.rs` | the find field in the toolbar, the main window's and a message's own window's |
 | `tab_pill.rs` | the open tab's pill, sliding |
 | `sender_fade.rs` | the color at the window's top with a new or blocked sender's thread open, or spam |
 | `switch.rs` | something that shows or doesn't, on its way from one to the other |
