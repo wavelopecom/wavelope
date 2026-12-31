@@ -342,6 +342,7 @@ security add-generic-password -s "Wavelope: https://api.fastmail.com" -a you@fas
 
 **Where mail is.** Drawers are mailboxes on the server: Inbox, Archive, Junk, Trash, Sent and Drafts by role, the others by name (Get back to, News, News archive, Read later, Blocked), made when first needed.
 
+- A conversation deleted whole is one thread in the Trash on a new Mac too, and comes back whole. A message deleted by itself is a thread of its own there.
 - Other folders and labels on a message are kept. Mail in a mailbox Wavelope doesn't know shows in the archive.
 - A move made by another app moves the thread here if it's the newest message that came in. Otherwise the message is put back with its thread.
 - `$seen`, `$answered`, `$junk` and `$notjunk` go both ways. `wavelope_trashed_from_…`, `wavelope_blocked_from_…` and `wavelope_spam_from_…` say where a thread was before.

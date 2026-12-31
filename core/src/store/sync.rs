@@ -503,7 +503,8 @@ impl Store {
 
     /// The thread here for the server's `thread`: the one that's its, or the one its messages
     /// here are in (not a draft's, or one held out of another: those are threads of their own).
-    /// One in the Trash only if there's no other: a message deleted alone is a thread of its own.
+    /// One in the Trash only if there's no other: a message deleted alone is a thread of its own,
+    /// and those of a thread that are all in the Trash are one there (`was_in_trash_by`).
     fn local_thread_for(&self, thread: &str) -> Result<Option<ThreadId>> {
         Ok(self
             .connection
@@ -535,6 +536,19 @@ impl Store {
                                       AND role = 'received' AND received_at > ?3))",
             )?
             .query_row(params![thread, role, timestamp(at)], |row| row.get(0))?)
+    }
+
+    /// Whether `thread` is in the Trash, and a message in the server's that came in `at` was
+    /// there to go with it: a conversation deleted is one here too. What came in after was
+    /// deleted by itself, with its own days in the Trash.
+    fn was_in_trash_by(&self, thread: ThreadId, at: DateTime<Utc>) -> Result<bool> {
+        Ok(self
+            .connection
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM threads
+                                WHERE id = ?1 AND mailbox = 'trash' AND trashed_at >= ?2)",
+            )?
+            .query_row(params![thread, timestamp(at)], |row| row.get(0))?)
     }
 
     /// `thread` is the server's `jmap_id` from now on, unless it's another's already, held out of
@@ -610,6 +624,12 @@ impl Store {
         let thread = match role {
             Role::Draft => None,
             _ => match self.local_thread_for(&email.thread)? {
+                Some(thread)
+                    if place == Mailbox::Trash
+                        && (role == Role::Received || self.in_trash(thread)?) =>
+                {
+                    (self.was_in_trash_by(thread, email.received_at)?).then_some(thread)
+                }
                 Some(thread)
                     if place != Mailbox::Trash
                         && self.stays_in_trash(thread, role, email.received_at)? =>
@@ -698,7 +718,13 @@ impl Store {
                         ..ThreadState::at(Mailbox::Trash)
                     };
                     self.set_thread_state_except(thread, trash, Some(id))?;
-                } else if place == Mailbox::Trash && state.mailbox != Some(Mailbox::Trash) {
+                } else if place == Mailbox::Trash && state.mailbox == Some(Mailbox::Trash) {
+                    // There on the server already, with the rest of its thread.
+                    self.connection.execute(
+                        "DELETE FROM pending_changes WHERE email_id = ?1 AND change = ?2",
+                        params![id, Change::Mailbox(Mailbox::Trash).code()],
+                    )?;
+                } else if place == Mailbox::Trash {
                     // In a thread with others' mail, it's put back in Sent (`reconcile`).
                     self.record_change(id, Change::Mailbox(Mailbox::Sent))?;
                 }
@@ -773,6 +799,8 @@ impl Store {
         }
         if place == Mailbox::Trash
             && let Some(at) = self.trash_date_of(&email.thread)?
+            // Come in after that: it was deleted by itself since.
+            && at >= timestamp(email.received_at)
         {
             self.connection.execute(
                 "UPDATE threads SET trashed_at = ?2 WHERE id = ?1",

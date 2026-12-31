@@ -411,14 +411,16 @@ impl Store {
         let new_spammer = sender.as_ref().filter(|sender| {
             mailbox == Mailbox::Junk && sender.status() == ContactStatus::New && !sender.me
         });
-        let joins = email
-            .thread
-            .filter(|_| role != Role::Draft && mailbox != Mailbox::Trash);
+        // What came to the Trash joins only a thread that's there, which stays as it is.
+        let deleted = mailbox == Mailbox::Trash;
+        let mut joins = email.thread.filter(|_| role != Role::Draft);
         if let Some(thread) = joins {
             self.check_join_target(thread)?;
+            let there = self.thread_state(thread)?.and_then(|state| state.mailbox);
+            joins = joins.filter(|_| !deleted || there == Some(Mailbox::Trash));
         }
         let thread = match joins {
-            Some(thread) if role == Role::Received => self.thread_for_incoming(
+            Some(thread) if role == Role::Received && !deleted => self.thread_for_incoming(
                 thread,
                 mailbox,
                 sender.as_ref().map(|sender| sender.contact_id),
@@ -435,7 +437,7 @@ impl Store {
         let address = sender.as_ref().map(|sender| sender.address_id);
         let id = self.insert_row(email, shown, thread, role, address)?;
         // Insert first so holding out every earlier message cannot delete the thread.
-        if role == Role::Received && joins == Some(thread) {
+        if role == Role::Received && joins == Some(thread) && !deleted {
             let approved = sender.as_ref().is_some_and(|sender| sender.approved);
             self.file_into(thread, id, mailbox, email.mailbox, approved)?;
         } else if mailbox == Mailbox::Junk && email.mailbox == Mailbox::Inbox {

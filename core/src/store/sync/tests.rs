@@ -86,6 +86,10 @@ fn place(store: &Store, id: EmailId) -> Mailbox {
     store.place_of(id).unwrap().unwrap()
 }
 
+fn thread_of(store: &Store, id: EmailId) -> ThreadId {
+    store.thread_of(id).unwrap().unwrap()
+}
+
 #[test]
 fn where_a_message_is_comes_from_its_mailboxes_and_keywords() {
     let (_, map) = store();
@@ -1530,6 +1534,87 @@ fn older_mail_and_mine_dont_follow_a_message_deleted_alone_to_the_trash() {
         assert_eq!(place(&store, id(&older)), Mailbox::Inbox);
         assert_eq!(place(&store, id(&gone)), Mailbox::Trash);
     }
+}
+
+#[test]
+fn a_deleted_conversation_comes_in_as_one() {
+    // The newest first, as the backfill brings them in, and the oldest first.
+    for newest_first in [true, false] {
+        let (store, map) = store();
+        let deleted = |id: &str, mailboxes: &[&str], from: &str, minutes| ServerEmail {
+            keywords: ids(&["$seen", "wavelope_trashed_from_archive"]),
+            ..server(id, "X", mailboxes, from, minutes)
+        };
+        let mut all = vec![
+            deleted("M4", &["T"], "jana@example.sk", 30),
+            deleted("M3", &["S", "T"], "me@example.com", 20),
+            deleted("M2", &["T"], "peter@example.sk", 10),
+            deleted("M1", &["T"], "jana@example.sk", 0),
+        ];
+        if !newest_first {
+            all.reverse();
+        }
+        store
+            .connection
+            .execute(
+                "INSERT INTO trash_dates (jmap_thread_id, trashed_at) VALUES ('X', ?1)",
+                [timestamp(at(60))],
+            )
+            .unwrap();
+        for email in &all {
+            import(&store, &map, email);
+        }
+        let id = |id: &str| {
+            store
+                .email_by_jmap_id(&id.parse().unwrap())
+                .unwrap()
+                .unwrap()
+        };
+        let thread = thread_of(&store, id("M1"));
+        for other in ["M2", "M3", "M4"] {
+            assert_eq!(thread_of(&store, id(other)), thread, "{other}");
+        }
+        let state = store.thread_state(thread).unwrap().unwrap();
+        assert_eq!(state.mailbox, Some(Mailbox::Trash));
+        let trash = state.trash.unwrap();
+        assert_eq!((trash.from, trash.at), (Some(Mailbox::Archive), at(60)));
+        assert_eq!(store.pending_count().unwrap(), 0);
+        // One that came in after it was deleted, deleted since: by itself, dated from now.
+        let after = import(
+            &store,
+            &map,
+            &server("M5", "X", &["T"], "jana@example.sk", 90),
+        );
+        assert_ne!(thread_of(&store, after), thread);
+        let state = store.thread_state(thread_of(&store, after)).unwrap();
+        assert!(state.unwrap().trash.unwrap().at > at(90));
+        // Back from the Trash, it's all of the conversation.
+        store
+            .set_thread_state(thread, ThreadState::at(Mailbox::Archive))
+            .unwrap();
+        assert_eq!(place(&store, id("M1")), Mailbox::Archive);
+        assert_eq!(place(&store, id("M3")), Mailbox::Sent);
+        assert_eq!(place(&store, id("M4")), Mailbox::Archive);
+        assert_eq!(place(&store, after), Mailbox::Trash);
+    }
+}
+
+#[test]
+fn messages_deleted_from_a_conversation_kept_stay_apart_from_it() {
+    let (store, map) = store();
+    let gone = server("M3", "X", &["T"], "jana@example.sk", 30);
+    let kept = server("M2", "X", &["A"], "jana@example.sk", 20);
+    let gone_too = server("M1", "X", &["T"], "jana@example.sk", 10);
+    let gone = import(&store, &map, &gone);
+    let kept = import(&store, &map, &kept);
+    let gone_too = import(&store, &map, &gone_too);
+    assert_eq!(place(&store, kept), Mailbox::Archive);
+    assert_eq!(place(&store, gone), Mailbox::Trash);
+    assert_eq!(place(&store, gone_too), Mailbox::Trash);
+    let threads = [gone, kept, gone_too].map(|id| thread_of(&store, id));
+    assert_ne!(threads[0], threads[1]);
+    assert_ne!(threads[2], threads[1]);
+    assert_eq!(store.pending_count().unwrap(), 0);
 }
 
 #[test]
