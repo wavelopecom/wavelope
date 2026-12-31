@@ -7,7 +7,7 @@ use std::ops::Range;
 use crate::LogErr;
 use crate::address::{self, Address};
 use crate::rich::{self, Forward, Rich};
-use crate::store::{Email, Mailbox, RemoteContent, Sender, Store};
+use crate::store::{Email, EmailId, Mailbox, RemoteContent, Sender, Store};
 
 /// A text on a sheet.
 #[derive(Debug, PartialEq)]
@@ -147,6 +147,19 @@ pub fn has_original(email: &Email, sender: Option<&Sender>) -> bool {
     email.has_html && !sender.is_some_and(|sender| sender.blocked)
 }
 
+/// Whether the original of message `id`, opened with what it has on the web `loaded` or not, may
+/// stay open: not once its sender is blocked, nor with that loaded once it wouldn't be (it's in
+/// Spam now, say). Nor once it's gone, or can't be read.
+pub fn original_stays(store: &Store, id: EmailId, loaded: RemoteContent) -> bool {
+    let email = store.email(id).log_err("read a message").flatten();
+    let sender = store.sender_of(id).log_err("read a message's sender");
+    let (Some(email), Some(sender)) = (email, sender) else {
+        return false;
+    };
+    has_original(&email, sender.as_ref())
+        && (loaded == RemoteContent::Blocked || images_load(store, &email))
+}
+
 /// The drawer a thread in `mailbox` is in, the Inbox's or News's. None for a thread in no drawer
 /// (mine, in Sent).
 pub fn drawer_of(mailbox: Option<Mailbox>) -> Option<Mailbox> {
@@ -254,6 +267,26 @@ mod tests {
         assert!(!has_original(&email, Some(&blocked)));
         email.has_html = false;
         assert!(!has_original(&email, Some(&sarah)));
+    }
+
+    #[test]
+    fn an_open_original_goes_once_it_wouldnt_open_as_it_is() {
+        let store = seeded();
+        let (id, sender) = (store.emails(Mailbox::Inbox, 100).unwrap().into_iter())
+            .filter_map(|row| store.email(row.id).unwrap())
+            .filter(|email| email.has_html && images_load(&store, email))
+            .find_map(|email| Some((email.id, store.sender_of(email.id).unwrap()?.contact_id)))
+            .expect("an approved sender's mail with an original");
+        let stays = |loaded| original_stays(&store, id, loaded);
+        assert!(stays(RemoteContent::Allowed) && stays(RemoteContent::Blocked));
+        // No longer approved, what's loaded wouldn't be.
+        store.set_sender_approved(sender, false).unwrap();
+        assert!(!stays(RemoteContent::Allowed) && stays(RemoteContent::Blocked));
+        // Blocked, they have none.
+        store.set_sender_blocked(sender, true).unwrap();
+        assert!(!stays(RemoteContent::Blocked));
+        // Nor has one that's gone.
+        assert!(!original_stays(&store, EmailId(0), RemoteContent::Blocked));
     }
 
     #[test]

@@ -46,7 +46,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 - **The quote at the end of a reply** is hidden, and so is Outlook's unmarked original. A round button or `⌃Q` shows it. A quote between the reply's own lines stays, and a forward is never hidden.
 - A signature is fainter than the text, and a little smaller: from a `-- ` line, or a last line that's only the sender's name.
 - **Text and HTML** show in the app's own font and colors, from a subset of HTML: paragraphs, headings, lists, quotes, links, bold, italics, data tables and images. Layout tables become paragraphs, and very deeply nested HTML falls back to its visible text, with its lines, quotes and links. A message with no text to show says so.
-- **The original** (`⇧O`) opens the HTML as it came in its own window, with no JavaScript. A blocked sender's mail has no original to open.
+- **The original** (`⇧O`) opens the HTML as it came in its own window, with no JavaScript. A blocked sender's mail has no original to open, and one that's open closes as they're blocked, or if it shows remote content it wouldn't load any more.
 - **Finding in a thread** (`⌘F`) marks every match in the subject, the messages, their forwards and hidden quotes, ignoring case and diacritics.
 - Subject, address and body text can be selected and copied.
 - Any message opens in its own window (`o`, or ⌘-click). Moving the message closes that window.
