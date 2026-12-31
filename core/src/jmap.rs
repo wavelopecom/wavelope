@@ -41,7 +41,8 @@ const LARGEST_ANSWER: u64 = 256 * 1024 * 1024;
 /// How many redirects finding the session follows.
 const REDIRECTS: usize = 5;
 
-/// The token was refused (401, 403): signing in again is what helps, not trying again.
+/// The token was refused (401, or 403 of anything but a blob): signing in again is what helps, not
+/// trying again.
 #[derive(Debug)]
 pub struct Unauthorized;
 
@@ -66,8 +67,8 @@ impl fmt::Display for NoMail {
 
 impl std::error::Error for NoMail {}
 
-/// The server answered with a status that isn't success (nor 401 or 403: `Unauthorized`), and
-/// the start of what it said.
+/// The server answered with a status that isn't success (nor `Unauthorized`), and the start of
+/// what it said.
 #[derive(Debug)]
 pub struct HttpStatus {
     pub status: u16,
@@ -437,6 +438,19 @@ fn status_error(status: u16, body: &str) -> anyhow::Error {
     if matches!(status, 401 | 403) {
         return Unauthorized.into();
     }
+    refused(status, body)
+}
+
+/// The same of a blob. One may be kept from the token by itself (403: another account's, on a card
+/// shared from there), which says nothing of the rest.
+fn blob_error(status: u16, body: &str) -> anyhow::Error {
+    match status {
+        401 => Unauthorized.into(),
+        _ => refused(status, body),
+    }
+}
+
+fn refused(status: u16, body: &str) -> anyhow::Error {
     let body: String = body.chars().take(300).collect();
     HttpStatus { status, body }.into()
 }
@@ -466,7 +480,7 @@ fn uploaded(mut response: ureq::http::Response<ureq::Body>) -> Result<String> {
     let status = response.status().as_u16();
     let text = text(&mut response, LARGEST_ANSWER)?;
     if !(200..300).contains(&status) {
-        return Err(status_error(status, &text));
+        return Err(blob_error(status, &text));
     }
     Ok(serde_json::from_str::<Uploaded>(&text)?.blob_id)
 }
@@ -639,7 +653,7 @@ impl Client {
         let status = response.status().as_u16();
         if status != 200 {
             let body = response.body_mut().read_to_string().unwrap_or_default();
-            return Err(status_error(status, &body));
+            return Err(blob_error(status, &body));
         }
         let mut bytes = Vec::new();
         let mut reader = response
@@ -1386,6 +1400,16 @@ mod tests {
         let echo = || client.request(vec![call("Core/echo", json!({}), "0")]);
         assert_eq!(echo().unwrap().value("0").unwrap()["slow"], true);
         assert!(not_reached(&echo().err().expect("no answer")));
+    }
+
+    #[test]
+    fn a_blob_refused_by_itself_isnt_the_token_refused() {
+        assert!(unreachable(&status_error(403, "")));
+        assert!(unreachable(&status_error(401, "")));
+        assert!(unreachable(&blob_error(401, "")));
+        let refused = blob_error(403, "not yours");
+        assert!(!unreachable(&refused));
+        assert_eq!(refused.to_string(), "the server answered 403: not yours");
     }
 
     #[test]
