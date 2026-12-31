@@ -38,6 +38,9 @@ data-url = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "tiff", "bmp"] }
 # Render mail SVGs with external image resolvers disabled.
 resvg = { version = "0.49", default-features = false }
+# An SVG's style sheets, looked through before it's drawn (images/svg.rs): the parser and the
+# version resvg has.
+simplecss = "0.2"
 # The JMAP account's token, in the Keychain (account.rs): the version native-tls already builds.
 security-framework = "3"
 # The sync's news for whoever shows it (`sync.rs`): no runtime of its own. gpui's own dependency.

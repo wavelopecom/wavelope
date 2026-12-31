@@ -62,7 +62,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 - Files opened or saved from a message are marked as downloaded (`com.apple.quarantine`), so macOS checks an app or a script among them, and asks, before it first runs.
 - Tracking pixels (smaller than 8 pixels either way) and decoration (no alt text) are left out.
 - Square images up to a set size are left out too, with a link around them: 32 pixels to start with, 0 to 128 in Settings' Reading. "Square" allows a shorter side of ¾ of the longer.
-- An image may be up to 25 MiB and 50 megapixels, 8,192 pixels a side. SVGs can't load anything else.
+- An image may be up to 25 MiB and 50 megapixels, 8,192 pixels a side. SVGs can't load anything else. One that uses filters, or that would take too long or too much memory to draw, shows as an image that didn't load.
 
 ### Links and images
 

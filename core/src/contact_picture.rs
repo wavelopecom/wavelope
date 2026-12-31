@@ -8,10 +8,7 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 
-use image::{
-    DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, Rgba, RgbaImage,
-    imageops::FilterType,
-};
+use image::{DynamicImage, ImageError, ImageFormat, Rgba, RgbaImage, imageops::FilterType};
 
 use crate::images;
 
@@ -42,9 +39,6 @@ pub fn load(bytes: &[u8]) -> Result<RgbaImage, String> {
         Unread::TooBig => "That picture is too big.",
     })?;
     let short = image.width().min(image.height());
-    if short == 0 {
-        return Err("That picture is empty.".into());
-    }
     let image = if short > SOURCE_SIDE {
         let scale = SOURCE_SIDE as f32 / short as f32;
         let width = ((image.width() as f32 * scale).round() as u32).max(SOURCE_SIDE);
@@ -241,7 +235,7 @@ pub fn cropped(image: &RgbaImage, crop: Crop) -> Result<(Vec<u8>, u32), String> 
 enum Unread {
     /// Not one, or not one it knows.
     Unknown,
-    /// Bigger than any image is decoded (`images::limits`).
+    /// Bigger than any image is decoded (`images::decoder`).
     TooBig,
 }
 
@@ -256,19 +250,9 @@ impl From<ImageError> for Unread {
 
 /// A picture the image crate reads, upright.
 fn decode(bytes: &[u8]) -> Result<DynamicImage, Unread> {
-    let mut reader = (ImageReader::new(Cursor::new(bytes)).with_guessed_format())
-        .map_err(|_| Unread::Unknown)?;
-    reader.limits(images::limits());
-    let mut decoder = reader.into_decoder()?;
-    let (width, height) = decoder.dimensions();
-    if width > 0 && height > 0 {
-        images::check_size(width, height).map_err(|_| Unread::TooBig)?;
-    }
-    let orientation = decoder.orientation().ok();
+    let (decoder, orientation) = images::decoder(bytes)?;
     let mut image = DynamicImage::from_decoder(decoder)?;
-    if let Some(orientation) = orientation {
-        image.apply_orientation(orientation);
-    }
+    image.apply_orientation(orientation);
     Ok(image)
 }
 

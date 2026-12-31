@@ -97,6 +97,7 @@ Paths are under `core/src/`.
 | `writing.rs` | what a message being written starts with, whom a reply goes to, the files it carries and the server's limits on them |
 | `find.rs` | words found in a text |
 | `images.rs` | images in mail: fetched, checked, made pixels |
+| `images/svg.rs` | SVGs drawn within bounds |
 | `spelling.rs` | spellchecking, suggestions and diacritics |
 | `languages.rs` | language rules |
 | `dock.rs` | what the Dock's badge counts |

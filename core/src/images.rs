@@ -11,14 +11,17 @@
 //! image's menu) are left out: a newsletter's social icons, the links around them with them
 //! (`rich::is_small_square`).
 
+mod svg;
+
 use std::borrow::Cow;
 use std::io::{Cursor, Read};
 use std::path::Path;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use image::error::{LimitError, LimitErrorKind};
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
+use image::{DynamicImage, ImageDecoder, ImageError, ImageReader, ImageResult, RgbaImage};
 
 use crate::store::Store;
 use crate::{LogErr as _, debug_log, rich};
@@ -311,8 +314,8 @@ const MAX_PIXELS: u64 = 50 * 1024 * 1024;
 const MAX_BYTES: u64 = MAX_PIXELS * 4;
 
 /// What the image crate may decode: no side longer than `MAX_SIDE`, nothing bigger than
-/// `MAX_BYTES` (`check_size` says how many pixels, once it's read them).
-pub fn limits() -> image::Limits {
+/// `MAX_BYTES` (`decoder` checks how many pixels, once it's read them).
+fn limits() -> image::Limits {
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);
@@ -321,7 +324,7 @@ pub fn limits() -> image::Limits {
 }
 
 /// Whether an image that big may be decoded: a small file can say it's a billion pixels.
-pub fn check_size(width: u32, height: u32) -> anyhow::Result<()> {
+pub(crate) fn check_size(width: u32, height: u32) -> anyhow::Result<()> {
     anyhow::ensure!(
         (1..=MAX_SIDE).contains(&width)
             && (1..=MAX_SIDE).contains(&height)
@@ -341,19 +344,40 @@ fn narrowed(width: u32, height: u32, widest: u32) -> (u32, u32) {
     (widest, (height as u32).max(1))
 }
 
+/// Reads the image in `bytes` (its first frame), its size checked first, and how it's turned
+/// upright; none too big, whoever sent it.
+pub(crate) fn decoder(bytes: &[u8]) -> ImageResult<(impl ImageDecoder + '_, Orientation)> {
+    let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+    reader.limits(limits());
+    let mut decoder = reader.into_decoder()?;
+    let (width, height) = decoder.dimensions();
+    if check_size(width, height).is_err() || decoder.total_bytes() > MAX_BYTES {
+        let kind = LimitErrorKind::DimensionError;
+        return Err(ImageError::Limits(LimitError::from_kind(kind)));
+    }
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    Ok((decoder, orientation))
+}
+
+/// Held while something big is decoded or an SVG drawn: a message may have dozens, and each can
+/// take hundreds of megabytes.
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// An image this big, decoded, waits for the others that are (`one_at_a_time`), in bytes.
+const BIG: u64 = 32 * 1024 * 1024;
+
 /// Sheets paint frame zero. Decode only that frame and bound the expanded pixel buffer.
 fn decode(bytes: &[u8], widest: u32) -> anyhow::Result<Picture> {
     let (pixels, natural) = match format_of(bytes) {
         None => anyhow::bail!("not an image"),
         Some(Format::Svg) => render_svg(bytes, widest)?,
         Some(_) => {
-            let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
-            reader.limits(limits());
-            let mut decoder = reader.into_decoder()?;
+            let (decoder, orientation) = decoder(bytes)?;
             let (width, height) = decoder.dimensions();
-            check_size(width, height)?;
-            anyhow::ensure!(decoder.total_bytes() <= MAX_BYTES, "oversized image");
-            let orientation = decoder.orientation()?;
+            let _one = (decoder.total_bytes() > BIG).then(one_at_a_time);
             let mut image = DynamicImage::from_decoder(decoder)?;
             // Its sides as it's shown, upright.
             let turned = matches!(
@@ -382,65 +406,53 @@ fn decode(bytes: &[u8], widest: u32) -> anyhow::Result<Picture> {
     Ok(Picture { pixels, natural })
 }
 
-/// An SVG drawn no wider than `widest`, and its own size.
-///
-/// The default SVG resolver reads file paths. Mail must be self-contained, including
-/// nested images, which would otherwise bypass the size checks above.
+/// An SVG drawn no wider than `widest`, and its own size (`svg.rs`: within bounds, and nothing
+/// from outside it).
 fn render_svg(bytes: &[u8], widest: u32) -> anyhow::Result<(RgbaImage, (u32, u32))> {
-    use resvg::tiny_skia;
-    let tree = svg_tree(bytes)?;
-    let size = tree.size().to_int_size();
-    let (width, height) = (size.width(), size.height());
-    check_size(width, height)?;
-    let (drawn_width, drawn_height) = narrowed(width, height, widest);
-    let mut pixmap = tiny_skia::Pixmap::new(drawn_width, drawn_height)
-        .ok_or_else(|| anyhow::anyhow!("invalid SVG size"))?;
-    resvg::render(
-        &tree,
-        tiny_skia::Transform::from_scale(
+    use resvg::tiny_skia::{Pixmap, Transform};
+    let _one = one_at_a_time();
+    svg::on_a_stack(|| {
+        let tree = svg::read(bytes)?;
+        let size = tree.size().to_int_size();
+        let (width, height) = (size.width(), size.height());
+        check_size(width, height)?;
+        let (drawn_width, drawn_height) = narrowed(width, height, widest);
+        let mut pixmap = Pixmap::new(drawn_width, drawn_height)
+            .ok_or_else(|| anyhow::anyhow!("invalid SVG size"))?;
+        let place = Transform::from_scale(
             drawn_width as f32 / width as f32,
             drawn_height as f32 / height as f32,
-        ),
-        &mut pixmap.as_mut(),
-    );
-    let mut image = RgbaImage::new(drawn_width, drawn_height);
-    for (out, pixel) in image.pixels_mut().zip(pixmap.pixels()) {
-        let color = pixel.demultiply();
-        *out = image::Rgba([color.red(), color.green(), color.blue(), color.alpha()]);
-    }
-    Ok((image, (width, height)))
-}
-
-/// The SVG in `bytes`, reaching for nothing outside itself.
-fn svg_tree(bytes: &[u8]) -> anyhow::Result<resvg::usvg::Tree> {
-    use resvg::usvg;
-    let options = usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_string: Box::new(|_, _| None),
-            resolve_data: Box::new(|_, _, _| None),
-        },
-        ..Default::default()
-    };
-    Ok(usvg::Tree::from_str(std::str::from_utf8(bytes)?, &options)?)
+        );
+        svg::draw(&tree, place, &mut pixmap)?;
+        let mut image = RgbaImage::new(drawn_width, drawn_height);
+        for (out, pixel) in image.pixels_mut().zip(pixmap.pixels()) {
+            let color = pixel.demultiply();
+            *out = image::Rgba([color.red(), color.green(), color.blue(), color.alpha()]);
+        }
+        Ok((image, (width, height)))
+    })
 }
 
 /// The SVG in `bytes` in the middle of a white square `side` pixels across, as big as fits: a
 /// company's logo (`logos.rs`), drawn at that size whatever its own is, which many don't say.
 pub(crate) fn svg_on_white(bytes: &[u8], side: u32) -> anyhow::Result<RgbaImage> {
     use resvg::tiny_skia::{Color, Pixmap, Transform};
-    let tree = svg_tree(bytes)?;
-    let (width, height) = (tree.size().width(), tree.size().height());
-    let mut pixmap = Pixmap::new(side, side).ok_or_else(|| anyhow::anyhow!("no size"))?;
-    pixmap.fill(Color::WHITE);
-    let across = side as f32;
-    let scale = across / width.max(height);
-    let place = Transform::from_scale(scale, scale).post_translate(
-        (across - width * scale) / 2.,
-        (across - height * scale) / 2.,
-    );
-    resvg::render(&tree, place, &mut pixmap.as_mut());
-    // On white, no pixel is see-through: as they are, they're straight colors.
-    RgbaImage::from_raw(side, side, pixmap.take()).ok_or_else(|| anyhow::anyhow!("no pixels"))
+    let _one = one_at_a_time();
+    svg::on_a_stack(|| {
+        let tree = svg::read(bytes)?;
+        let (width, height) = (tree.size().width(), tree.size().height());
+        let mut pixmap = Pixmap::new(side, side).ok_or_else(|| anyhow::anyhow!("no size"))?;
+        pixmap.fill(Color::WHITE);
+        let across = side as f32;
+        let scale = across / width.max(height);
+        let place = Transform::from_scale(scale, scale).post_translate(
+            (across - width * scale) / 2.,
+            (across - height * scale) / 2.,
+        );
+        svg::draw(&tree, place, &mut pixmap)?;
+        // On white, no pixel is see-through: as they are, they're straight colors.
+        RgbaImage::from_raw(side, side, pixmap.take()).ok_or_else(|| anyhow::anyhow!("no pixels"))
+    })
 }
 
 /// What kind of image `bytes` are, by how they start (a server's Content-Type is often wrong).
@@ -613,6 +625,222 @@ mod tests {
         assert_eq!((pixels.dimensions(), natural), ((1584, 50), (3168, 100)));
         assert_eq!(pixels.get_pixel(780, 25).0, [255, 0, 0, 255]);
         assert_eq!(pixels.get_pixel(800, 25).0[3], 0);
+    }
+
+    #[test]
+    fn an_svg_that_would_take_too_much_is_not_drawn() {
+        let svg = |inside: &str| {
+            format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' width='800' height='800'>{inside}</svg>"
+            )
+        };
+        // Each `<tag>` uses the one before it ten times.
+        let doubling = |tag: &str, link: &str| -> String {
+            (1..9)
+                .map(|n| {
+                    let link = link.replace("ID", &format!("d{}", n - 1));
+                    let each = format!("<path d='M0 0h9v9z' {link}/>").repeat(10);
+                    format!("<{tag} id='d{n}' width='9' height='9'>{each}</{tag}>")
+                })
+                .collect()
+        };
+        let many = |count: usize, each: &dyn Fn(usize) -> String| -> String {
+            (0..count).map(each).collect()
+        };
+        let square = "<path d='M0 0h800v800z'/>";
+        let hostile = [
+            // Overflowed the stack as it was read, or as it was drawn.
+            "<g opacity='.9'>".repeat(1_000) + square + &"</g>".repeat(1_000),
+            "<g>".repeat(90_000) + &"</g>".repeat(90_000),
+            // Never ended.
+            format!(
+                "<filter id='f'><feTurbulence numOctaves='4000000000'/></filter>\
+                 <g filter='url(#f)'>{square}</g>"
+            ),
+            format!("<g style='filter: blur(99px)'>{square}</g>"),
+            // A canvas each, all at once.
+            "<g opacity='.9'>".repeat(400) + square + &"</g>".repeat(400),
+            // One in another in another.
+            doubling("mask", "mask='url(#ID)'"),
+            doubling("clipPath", "clip-path='url(#ID)'"),
+            doubling("pattern", "fill='url(#ID)'"),
+            doubling("pattern", "style='stroke: url(\"#ID\")'"),
+            many(9, &|n| {
+                format!(
+                    "<g id='u{}'>{}</g>",
+                    n + 1,
+                    format!("<use href='#u{n}'/>").repeat(10)
+                )
+            }),
+            "<g id='a'><use href='#a'/></g>".to_string(),
+            // What every element in it inherits.
+            format!(
+                "<pattern id='p' width='9' height='9'>{0}</pattern>\
+                 <g fill='url(#p)'>{0}</g>",
+                square.repeat(100)
+            ),
+            format!(
+                "<g mask='url(#m)'>{}</g><mask id='m'>{square}</mask>",
+                "<g mask='inherit'/>".repeat(1_000)
+            ),
+            // The first of an id is used in some places, and the last in others.
+            format!(
+                "<path id='u'/><g id='u'>{square}</g>\
+                 <pattern id='u' width='9' height='9'>{}</pattern>{}",
+                "<use href='#x'/>".repeat(400),
+                "<g id='x'><path fill='url(#u)'/></g>".repeat(400)
+            ),
+            // By a rule for all of them, however it's written.
+            format!(
+                "<style>* {{ fill: url(#p) }}</style>\
+                 <pattern id='p' width='9' height='9'>{square}</pattern>"
+            ),
+            format!(
+                "<style>/* .a {{ */ .b {{ x: y; fill: url( '#p' ) }}</style>\
+                 <pattern id='p' width='9' height='9'>{square}</pattern><g class='b'>{square}</g>"
+            ),
+            // Rules, each held against each element, or all it's in, again and again.
+            format!(
+                "<style>x g g g g g g g g g g {{ fill: red }}</style>{}{square}{}",
+                "<g>".repeat(100),
+                "</g>".repeat(100)
+            ),
+            format!(
+                "<style>{}b {{ {} }}</style>",
+                "a,".repeat(100_000),
+                "x:y;".repeat(100_000)
+            ),
+            format!(
+                "<style>{}</style>{}",
+                many(20_000, &|n| format!(".a{n}{{x:y}}")),
+                "<g/>".repeat(20_000)
+            ),
+            // A long list read again for each line in it.
+            format!(
+                "<g stroke-dasharray='{}'>{}</g>",
+                "1 ".repeat(200_000),
+                "<path stroke='red' d='M0 0h9'/>".repeat(10_000)
+            ),
+            format!("<g style='{}'/>", "x:y;".repeat(100_000)),
+            // Attributes, each compared with all before it.
+            format!("<g {}/>", many(60_000, &|n| format!("a{n}='' "))),
+            // Names, each noted again on all the elements in it.
+            many(20_000, &|n| format!("<g xmlns:a{n}='a{n}'>")) + &"</g>".repeat(20_000),
+            // Drawn for each point of a path.
+            format!(
+                "<marker id='m' markerWidth='9' markerHeight='9'>{}</marker>\
+                 <path marker-mid='url(#m)' d='M0 0{}'/>",
+                square.repeat(100),
+                "L1 1".repeat(10_000)
+            ),
+            // A pattern of billions of pixels, and dashes by the million.
+            format!(
+                "<pattern id='p' width='90000' height='90000' patternUnits='userSpaceOnUse'>\
+                 {square}</pattern><path d='M0 0h9v9z' fill='url(#p)'/>"
+            ),
+            "<path stroke='red' stroke-dasharray='.001' d='M0 0L800 800'/>".repeat(100),
+        ];
+        #[allow(clippy::disallowed_methods)] // Real time: how long the work takes.
+        let began = std::time::Instant::now();
+        for inside in &hostile {
+            let start = &inside[..inside.len().min(60)];
+            assert!(decode(svg(inside).as_bytes(), WIDEST).is_err(), "{start}");
+            // As a logo, some are small enough.
+            let _ = svg_on_white(svg(inside).as_bytes(), 256);
+        }
+        #[allow(clippy::disallowed_methods)] // The same.
+        let took = began.elapsed();
+        assert!(took < Duration::from_secs(10), "{took:?}");
+
+        // Text put in place of its name, a thousand times a thousand.
+        let entities = format!(
+            "<!DOCTYPE svg [<!ENTITY a '{}'>]>{}",
+            "x".repeat(10_000),
+            svg(&format!("<text>{}</text>", "&a;".repeat(10_000)))
+        );
+        assert!(decode(entities.as_bytes(), WIDEST).is_err());
+    }
+
+    #[test]
+    fn an_svg_as_programs_write_them_is_drawn() {
+        // On the smallest stack the app loads images on, Grand Central Dispatch's.
+        let drawn = |svg: String| {
+            std::thread::Builder::new()
+                .stack_size(512 * 1024)
+                .spawn(move || decode(svg.as_bytes(), WIDEST).map(|drawn| drawn.pixels))
+                .unwrap()
+                .join()
+                .unwrap()
+                .unwrap()
+        };
+        let red = [255, 0, 0, 255];
+        // Groups that only move things, as deep as programs nest them and deeper.
+        let deep = drawn(format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='800' height='10'>{}\
+             <rect width='9' height='9' fill='red'/>{}</svg>",
+            "<g transform='translate(1)'>".repeat(300),
+            "</g>".repeat(300)
+        ));
+        assert_eq!(deep.get_pixel(304, 4).0, red);
+        assert_eq!(deep.get_pixel(299, 4).0, [0; 4]);
+        // As deep as one goes, faint, and in patterns in patterns: more than fits on that stack.
+        drawn(format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>{}{}</svg>",
+            "<g opacity='.9'>".repeat(500),
+            "</g>".repeat(500)
+        ));
+        let patterns: String = (1..10)
+            .map(|n| {
+                format!(
+                    "<pattern id='p{n}' width='9' height='9' patternUnits='userSpaceOnUse'>\
+                     {}<path d='M0 0h9v9H0z' fill='url(#p{}) red'/>{}</pattern>",
+                    "<g opacity='.999'>".repeat(50),
+                    n - 1,
+                    "</g>".repeat(50)
+                )
+            })
+            .collect();
+        let deep = drawn(format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>{patterns}\
+             <path d='M0 0h9v9H0z' fill='url(#p9)'/></svg>"
+        ));
+        assert!(
+            deep.get_pixel(4, 4).0[0] > 100,
+            "{:?}",
+            deep.get_pixel(4, 4)
+        );
+        // An illustrator's: entities, a style sheet, a symbol, a mask in a faint group, a clip
+        // path, a gradient, and a pattern.
+        let illustrated = drawn(
+            r##"<?xml version="1.0"?>
+            <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/svg11.dtd" [
+              <!ENTITY ns_svg "http://www.w3.org/2000/svg">
+              <!ENTITY ns_xlink "http://www.w3.org/1999/xlink">
+            ]>
+            <svg xmlns="&ns_svg;" xmlns:xlink="&ns_xlink;" viewBox="0 0 60 10" width="60"
+                height="10">
+              <style type="text/css"> .st0{fill:red;} .st1{fill:url(#g);} .st2 .st0, g > .x {}
+                .st3{clip-path:url(#c);}</style>
+              <defs>
+                <symbol id="dot"><rect class="st0" width="10" height="10"/></symbol>
+                <linearGradient id="g"><stop stop-color="red"/></linearGradient>
+                <clipPath id="c"><rect x="30" width="10" height="10"/></clipPath>
+                <mask id="m"><rect x="20" width="10" height="10" fill="white"/></mask>
+                <pattern id="p" width="2" height="2" patternUnits="userSpaceOnUse">
+                  <rect class="st0" width="2" height="2"/></pattern>
+              </defs>
+              <use xlink:href="#dot"/>
+              <rect class="st1" x="10" width="10" height="10"/>
+              <g mask="url(#m)"><rect class="st0" width="60" height="10"/></g>
+              <g class="st3"><rect class="st0" width="60" height="10"/></g>
+              <rect x="40" width="10" height="10" fill="url('#p')"/>
+            </svg>"##
+                .to_string(),
+        );
+        for x in [5, 15, 25, 35, 45] {
+            assert_eq!(illustrated.get_pixel(x, 5).0, red, "{x}");
+        }
+        assert_eq!(illustrated.get_pixel(55, 5).0, [0; 4]);
     }
 
     #[test]
