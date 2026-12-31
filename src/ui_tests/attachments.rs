@@ -173,8 +173,13 @@ fn disguised(ui: &mut Ui) -> Checked {
     ui.shot("disguised-attachment");
     ui.log_mark();
     ui.double_click(ui.at(&format!("attachment {}", ids[0])).unwrap());
+    let shown = ui.log_since(&format!("attachment {} could run: shown in", ids[0]));
+    ui.check("a double-click on its row shows it in the Finder", shown)?;
     let opened = ui.log_since(&format!("opened attachment {}", ids[0]));
-    ui.check("a double-click on its row opens it, as any file", opened)
+    ui.check("it isn't opened, which would run it", !opened)?;
+    ui.wait(Duration::from_millis(100));
+    ui.shot("program-in-the-finder");
+    Ok(())
 }
 
 /// The attachments of draft `id`: their names, in order.

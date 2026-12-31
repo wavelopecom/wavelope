@@ -10,7 +10,7 @@ use std::rc::Rc;
 use gpui::{App, AppContext, Entity, Subscription};
 
 use crate::LogErr;
-use crate::attachments;
+use crate::attachments::{self, Opened};
 use crate::debug_log;
 use crate::images::ImageRequest;
 use crate::memo::ForwardMemo;
@@ -554,10 +554,14 @@ pub(super) fn open_inline(
     }
     let notice = notice.clone();
     attachments::open(attachment, cx, move |opened, cx| {
-        if let Err(error) = opened {
-            log::error!("failed to open {name}: {error:#}");
-            let what = format!("Couldn't open {name}: {error:#}.");
-            image_menu::say(field, &notice, what, cx);
-        }
+        let what = match opened {
+            Ok(Opened::InItsApp) => return,
+            Ok(Opened::InTheFinder) => attachments::not_opened(&name),
+            Err(error) => {
+                log::error!("failed to open {name}: {error:#}");
+                format!("Couldn't open {name}: {error:#}.")
+            }
+        };
+        image_menu::say(field, &notice, what, cx);
     });
 }

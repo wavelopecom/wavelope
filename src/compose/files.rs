@@ -425,12 +425,16 @@ impl ComposeView {
         let view = cx.entity().downgrade();
         let name = attachments::shown_name(&file.name);
         attachments::open(file, cx, move |opened, cx| {
-            let Err(error) = opened else {
-                return;
+            let notice = match opened {
+                Ok(attachments::Opened::InItsApp) => return,
+                Ok(attachments::Opened::InTheFinder) => attachments::not_opened(&name),
+                Err(error) => {
+                    log::error!("failed to open {name}: {error:#}");
+                    format!("Couldn't open {name}: {error:#}.")
+                }
             };
-            log::error!("failed to open {name}: {error:#}");
             view.update(cx, |this, cx| {
-                this.files_notice = Some(format!("Couldn't open {name}: {error:#}.").into());
+                this.files_notice = Some(notice.into());
                 cx.notify();
             })
             .ok();

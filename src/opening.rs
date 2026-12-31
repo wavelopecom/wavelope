@@ -38,6 +38,16 @@ pub fn file(path: &Path, app: Option<&Path>, cx: &App) -> Task<Result<()>> {
     cx.background_executor().spawn(async move { run(command) })
 }
 
+/// Shows the file at `path` (absolute) in the Finder, selected in its folder.
+pub fn in_the_finder(path: &Path, cx: &App) -> Task<Result<()>> {
+    if crate::off_screen() {
+        return Task::ready(Ok(()));
+    }
+    let mut command = command();
+    command.arg("-R").arg(path);
+    cx.background_executor().spawn(async move { run(command) })
+}
+
 fn command() -> Command {
     let mut command = Command::new("/usr/bin/open");
     if std::env::var_os("WAVELOPE_OPEN_IN_BACKGROUND").is_some() {

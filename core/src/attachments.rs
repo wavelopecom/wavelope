@@ -42,6 +42,87 @@ pub fn is_picture(attachment: &Attachment) -> bool {
         && (extension.is_empty() || (extension != "svg" && is_image_extension(&extension)))
 }
 
+/// What macOS runs, or has a program of its own run, when a file of that name is opened: apps,
+/// installers, scripts Terminal runs, those of languages with a launcher of their own, what adds
+/// itself to the system (a screen saver, a profile), and the shortcuts that may lead to any of
+/// them on a disk.
+const RUNS: [&str; 41] = [
+    "app",
+    "command",
+    "tool",
+    "terminal",
+    "term",
+    "pkg",
+    "mpkg",
+    "dist",
+    "sh",
+    "bash",
+    "zsh",
+    "csh",
+    "tcsh",
+    "ksh",
+    "fish",
+    "py",
+    "pyc",
+    "pyw",
+    "rb",
+    "pl",
+    "php",
+    "tcl",
+    "jar",
+    "jnlp",
+    "scpt",
+    "scptd",
+    "applescript",
+    "workflow",
+    "action",
+    "shortcut",
+    "prefpane",
+    "saver",
+    "mobileconfig",
+    "bundle",
+    "plugin",
+    "kext",
+    "osax",
+    "inetloc",
+    "fileloc",
+    "webloc",
+    "url",
+];
+
+/// Whether opening the file at `path` might run something: by its name, which is what macOS
+/// goes by, or with no extension by what it starts with (a script's `#!`, a program's own mark).
+/// Such a file is shown in the Finder, never opened from mail (doc/attachment-security.md). One
+/// that can't be read is taken for one.
+pub fn runs(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    match extension(name.trim_end_matches([' ', '.'])).as_str() {
+        "" => starts_a_program(path).unwrap_or(true),
+        extension => RUNS.contains(&extension.trim()),
+    }
+}
+
+/// Whether the file at `path` starts as a script or a Mac's program does.
+fn starts_a_program(path: &Path) -> io::Result<bool> {
+    use std::io::Read as _;
+
+    let mut start = Vec::new();
+    fs::File::open(path)?.take(4).read_to_end(&mut start)?;
+    Ok(start.starts_with(b"#!")
+        || matches!(
+            start[..],
+            // Mach-O, 32 and 64 bits, either way around, and one for several processors.
+            [0xfe, 0xed, 0xfa, 0xce | 0xcf]
+                | [0xce | 0xcf, 0xfa, 0xed, 0xfe]
+                | [0xca, 0xfe, 0xba, 0xbe | 0xbf]
+        ))
+}
+
+/// Said under a message's files once one was shown in the Finder: `name`, as it's shown.
+pub fn not_opened(name: &str) -> String {
+    format!("{name} could run on this Mac, so it wasn't opened. It's in the Finder.")
+}
+
 /// A file name's extension, in lowercase; empty without one.
 fn extension(name: &str) -> String {
     let extension = Path::new(name).extension().and_then(|e| e.to_str());
@@ -226,6 +307,45 @@ mod tests {
         let stored = store.attachment(attachment.id).unwrap().unwrap();
         assert_eq!(stored.path.as_deref(), Some(path.as_path()));
         assert_eq!(store.download(&stored).unwrap(), path);
+    }
+
+    #[test]
+    fn what_macos_would_run_isnt_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let runs = |name: &str, bytes: &[u8]| {
+            let path = dir.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            runs(&path)
+        };
+        for name in [
+            "Invoice.pdf.app",
+            "photo.command",
+            "Setup.PKG",
+            "colors.terminal",
+            "notes.sh",
+            "Office.fileloc",
+            "Wi-Fi.mobileconfig",
+            "photo.command ",
+        ] {
+            assert!(runs(name, b"x"), "{name}");
+        }
+        for name in [
+            "Invoice.pdf",
+            "photo.jpg",
+            "notes.txt",
+            "Plan.app.pdf",
+            "a.zip",
+            "b.dmg",
+        ] {
+            // By its name alone: a text editor opens a script called a text file.
+            assert!(!runs(name, b"#!/bin/sh"), "{name}");
+        }
+        // With no extension, by what's in it.
+        assert!(runs("install", b"#!/bin/sh\n"));
+        assert!(runs("tool", &[0xcf, 0xfa, 0xed, 0xfe, 7]));
+        assert!(!runs("README", b"Read me first."));
+        assert!(!runs("empty", b""));
+        assert!(super::runs(&dir.path().join("gone")));
     }
 
     fn attachment(name: &str, mime_type: &str) -> Attachment {

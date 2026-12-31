@@ -16,12 +16,20 @@ use gpui::App;
 use crate::store::{Attachment, StoreContext as _};
 pub use wavelope_core::attachments::*;
 
+/// What became of a file to open.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Opened {
+    InItsApp,
+    /// It could run (`runs`), so it's shown in the Finder.
+    InTheFinder,
+}
+
 /// Opens `attachment` in its app, downloaded first if it isn't, then tells `done` what came of
-/// it.
+/// it. What macOS would run is shown in the Finder, never opened.
 pub fn open(
     attachment: Attachment,
     cx: &mut App,
-    done: impl FnOnce(Result<()>, &mut App) + 'static,
+    done: impl FnOnce(Result<Opened>, &mut App) + 'static,
 ) {
     crate::downloads::fetch(&attachment.clone(), cx, move |fetched, cx| {
         let opening = (fetched.clone())
@@ -29,14 +37,27 @@ pub fn open(
             .and_then(|path| Ok(path.canonicalize()?))
             // Downloaded by an older Wavelope, it isn't marked yet.
             .and_then(|path| crate::quarantine::mark(&path).map(|()| path))
-            .map(|path| crate::opening::file(&path, None, cx));
+            .map(|path| match runs(&path) {
+                true => (
+                    Opened::InTheFinder,
+                    crate::opening::in_the_finder(&path, cx),
+                ),
+                false => (Opened::InItsApp, crate::opening::file(&path, None, cx)),
+            });
         cx.spawn(async move |cx| {
             let opened = match opening {
-                Ok(opening) => opening.await,
+                Ok((how, opening)) => opening.await.map(|()| how),
                 Err(error) => Err(error),
             };
-            if opened.is_ok() {
-                log::info!("opened attachment {}", attachment.id);
+            match &opened {
+                Ok(Opened::InItsApp) => log::info!("opened attachment {}", attachment.id),
+                Ok(Opened::InTheFinder) => {
+                    log::info!(
+                        "attachment {} could run: shown in the Finder",
+                        attachment.id
+                    )
+                }
+                Err(_) => {}
             }
             cx.update(|cx| done(opened, cx));
         })

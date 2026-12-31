@@ -1,6 +1,6 @@
 # Opening and saving email attachments safely
 
-Recommendations of December 20, 2026. Built since: the quarantine mark (`core/src/quarantine.rs`), on every attachment downloaded and every copy saved, before there's anything in it; and names shown as their files are called (`attachments::shown_name`), without the invisible characters that make `fdp.app` read as `ppa.pdf`, a long one without its middle, never its extension. Not built: the scan, and the rules about what may open.
+Recommendations of December 20, 2026. Built since: the quarantine mark (`core/src/quarantine.rs`), on every attachment downloaded and every copy saved, before there's anything in it; and names shown as their files are called (`attachments::shown_name`), without the invisible characters that make `fdp.app` read as `ppa.pdf`, a long one without its middle, never its extension; and what macOS would run shown in the Finder, not opened (`attachments::runs`: by its extension, or without one by what it starts with). Not built: the scan, and what goes by a file's contents against its name.
 
 Attachments download only when they're asked for. A double-click on an ordinary PDF should download it, scan it and open it, with no question from Wavelope. The same checks go for every sender, approved ones too: someone who trusts a sender to show pictures hasn't agreed to run code from them.
 

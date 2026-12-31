@@ -9,7 +9,7 @@ use gpui::{
     relative,
 };
 
-use crate::attachments;
+use crate::attachments::{self, Opened};
 use crate::debug_log;
 use crate::downloads::Fetched;
 use crate::format;
@@ -111,20 +111,26 @@ impl EmailView {
     }
 
     /// What became of opening the attachment `name` of message `email_id`: a notice if it
-    /// failed, and its row as it is now (downloaded).
+    /// failed or was only shown in the Finder, and its row as it is now (downloaded).
     pub(super) fn opened_attachment(
         &mut self,
         email_id: EmailId,
         name: &str,
-        opened: Result<()>,
+        opened: Result<Opened>,
         cx: &mut Context<Self>,
     ) {
         let Some(message) = self.message_mut(email_id) else {
             return;
         };
-        if let Err(error) = opened {
-            log::error!("failed to open {name}: {error:#}");
-            message.notice = Some(format!("Couldn't open {name}: {error:#}.").into());
+        match opened {
+            Ok(Opened::InItsApp) => {}
+            Ok(Opened::InTheFinder) => {
+                message.notice = Some(attachments::not_opened(name).into());
+            }
+            Err(error) => {
+                log::error!("failed to open {name}: {error:#}");
+                message.notice = Some(format!("Couldn't open {name}: {error:#}.").into());
+            }
         }
         message.read_attachments(cx);
         cx.notify();
