@@ -142,7 +142,7 @@ fn split(rich: &Rich, says_forward: bool) -> (Rich, Option<Forward>) {
         start,
         header,
         depth,
-    }) = find_marked(&lines).or_else(|| find_outlook(&lines).filter(|_| says_forward))
+    }) = find_marked(&lines).or_else(|| says_forward.then(|| find_outlook(&lines)).flatten())
     else {
         return (rich.clone(), None);
     };
@@ -255,31 +255,38 @@ fn find_marked(lines: &[(u8, String)]) -> Option<Found> {
 /// `From:`, under a rule (a line of underscores, or `-----Original Message-----`) or starting a
 /// quote (`from_html` and `from_text` make it one).
 fn find_outlook(lines: &[(u8, String)]) -> Option<Found> {
-    (0..lines.len()).find_map(|index| {
-        let (depth, line) = &lines[index];
-        if !matches!(field(line), Some((Field::From, _))) {
-            return None;
+    // The last line with something on it, and the deepest in quotes one has been, so far.
+    let mut above: Option<usize> = None;
+    let mut deepest = 0;
+    for (index, (depth, line)) in lines.iter().enumerate() {
+        if line.is_empty() {
+            continue;
         }
-        let above = (0..index).rev().find(|&above| !lines[above].1.is_empty());
-        let start = match above {
-            Some(above) if is_rule(&lines[above].1) => above,
-            _ if *depth > 0 => {
+        if matches!(field(line), Some((Field::From, _))) {
+            let start = match above {
+                Some(above) if is_rule(&lines[above].1) => Some(above),
                 // The first line of its quote.
-                if (0..index).any(|above| lines[above].0 >= *depth && !lines[above].1.is_empty()) {
-                    return None;
-                }
-                index
+                _ => (*depth > deepest).then_some(index),
+            };
+            if let Some(start) = start
+                && let Some(header) = header(lines, index, *depth)
+            {
+                return Some(Found {
+                    start,
+                    header,
+                    depth: *depth,
+                });
             }
-            _ => return None,
-        };
-        let header = header(lines, index, *depth)?;
-        Some(Found {
-            start,
-            header,
-            depth: *depth,
-        })
-    })
+        }
+        above = Some(index);
+        deepest = deepest.max(*depth);
+    }
+    None
 }
+
+/// The most lines a forward's header has: its fields, each maybe wrapped, are a dozen. Mail made
+/// of nothing else would be gone through again from each line otherwise.
+const LONGEST_HEADER: usize = 60;
 
 /// A forward's header from line `first`: its fields, one a line (a long one maybe wrapped over
 /// two), as deep in quotes as the line over it, up to a blank line or a line that isn't one.
@@ -287,7 +294,8 @@ fn find_outlook(lines: &[(u8, String)]) -> Option<Found> {
 fn header(lines: &[(u8, String)], first: usize, depth: u8) -> Option<Range<usize>> {
     let mut end = first;
     let mut fields = Vec::new();
-    while end < lines.len() && lines[end].0 == depth && !lines[end].1.is_empty() {
+    let most = lines.len().min(first + LONGEST_HEADER);
+    while end < most && lines[end].0 == depth && !lines[end].1.is_empty() {
         let line = &lines[end].1;
         if let Some((field, _)) = field(line) {
             fields.push(field);

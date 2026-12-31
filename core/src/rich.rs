@@ -1952,6 +1952,23 @@ mod tests {
                     ))
                 }),
             ),
+            (
+                "senders in a quote",
+                Box::new(|| {
+                    text(format!(
+                        "{}{}",
+                        "a\n".repeat(30_000),
+                        ">From: x\n".repeat(30_000)
+                    ))
+                }),
+            ),
+            (
+                "headers with no end",
+                Box::new(|| {
+                    let from = format!("From: {}\n", "a".repeat(60));
+                    text(format!("{from}---- Forwarded message ----\n").repeat(3_000))
+                }),
+            ),
         ];
         for (name, read) in cases {
             let start = std::time::Instant::now();
