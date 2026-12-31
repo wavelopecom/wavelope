@@ -526,10 +526,10 @@ fn reconcile_cards(connection: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// A copy to look at, never to sync: no account, nothing queued for a server.
+/// A copy to look at, never to sync: no account, nothing queued for a server or an AI agent.
 pub fn detach(path: &Path) -> Result<()> {
     let connection = Connection::open(path)?;
-    for table in ["sync_state", "pending_changes"] {
+    for table in ["sync_state", "pending_changes", "agent_questions"] {
         if has_table(&connection, "main", table)? {
             connection.execute(&format!("DELETE FROM {table}"), [])?;
         }

@@ -538,7 +538,6 @@ fn writes_a_copy_that_never_syncs() {
             username: "me@example.com".into(),
         })
         .unwrap();
-    drop(store);
     let connection = crate::store::connect(&path).unwrap();
     connection
         .execute(
@@ -546,6 +545,16 @@ fn writes_a_copy_that_never_syncs() {
             [],
         )
         .unwrap();
+    // A question an AI agent was being asked.
+    mail_from(&store, "ivan@example.com");
+    connection
+        .execute(
+            "INSERT INTO agent_questions (email_id, agent) SELECT max(id), 'claude' FROM emails",
+            [],
+        )
+        .unwrap();
+    assert_eq!(store.agent_questions().unwrap().len(), 1);
+    drop(store);
     let clock = TestClock::new(START);
     let mut archiver = archiver(&path, &clock, Thresholds::default());
     archiver.flush().unwrap();
@@ -557,6 +566,7 @@ fn writes_a_copy_that_never_syncs() {
     let copy = crate::store::Store::open(&into).unwrap();
     assert!(copy.sync_account().unwrap().is_none());
     assert_eq!(queue(&into), Vec::<i64>::new());
+    assert_eq!(copy.agent_questions().unwrap(), []);
     assert!(restore_copy(&path, at, &into).is_err(), "not over a file");
 }
 
