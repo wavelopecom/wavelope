@@ -5,7 +5,8 @@
 use std::ops::Range;
 
 use super::headers::{Field, field, is_forward_marker, is_rule, says_forward};
-use super::{Builder, Kind, Paragraph, Rich, Style};
+use super::{Builder, IMAGE, Kind, Paragraph, Rich, Style};
+use crate::invisible::{is_padding, is_pictographic};
 
 /// How a text part is written (`Content-Type: text/plain; format=flowed; delsp=yes`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -225,9 +226,10 @@ pub(crate) fn strip_padding(text: &str) -> String {
     let mut previous = ' ';
     for c in text.chars() {
         let padding = match c {
-            '\u{034f}' | '\u{200b}' | '\u{200c}' | '\u{2060}' | '\u{feff}' | '\u{ad}' => true,
+            // An image's place in our text: the sender's own would be a gap.
+            IMAGE | '\u{200c}' => true,
             '\u{200d}' => !is_pictographic(previous),
-            _ => false,
+            c => is_padding(c),
         };
         if !padding {
             out.push(c);
@@ -235,10 +237,6 @@ pub(crate) fn strip_padding(text: &str) -> String {
         }
     }
     out
-}
-
-fn is_pictographic(c: char) -> bool {
-    matches!(c, '\u{1f000}'..='\u{1faff}' | '\u{2600}'..='\u{27bf}' | '\u{fe0f}')
 }
 
 /// A long URL shown as a link's text: its start, without the scheme, cut short, but never in its

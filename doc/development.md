@@ -80,6 +80,7 @@ Paths are under `core/src/`.
 | `account.rs`, `config.rs` | the account, its token in the Keychain, connecting; `config.toml` |
 | `headers.rs`, `dmarc.rs` | a message's header section; whether it's from who it says |
 | `address.rs`, `query.rs` | addresses parsed and written, a search's words parsed |
+| `invisible.rs` | characters that can't be seen, in names, addresses, files' names and text |
 | `contacts.rs` | contacts in order, found and suggested |
 | `contact_picture.rs` | a contact's picture read, cropped and kept |
 | `faces.rs` | the faces drawn for contacts with no picture |

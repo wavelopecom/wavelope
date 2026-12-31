@@ -4,6 +4,8 @@
 
 use std::ops::Range;
 
+use crate::invisible;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Address {
     pub name: String,
@@ -174,29 +176,17 @@ pub fn domain(email: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Characters that show as nothing, or turn the text around them the other way (`gro.knab` read
-/// as `bank.org`): in a name or an address they only hide what it is. Not the joiners.
-pub fn is_invisible(c: char) -> bool {
-    matches!(c, '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}'
-        | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
-}
-
-/// The zero-width joiner and non-joiner: nothing in an address, but part of a name in Persian or
-/// Hindi, and of an emoji (`👩‍💻`).
-fn is_joiner(c: char) -> bool {
-    matches!(c, '\u{200c}' | '\u{200d}')
-}
-
-/// A name that came with mail, without what's invisible in it.
+/// A name that came with mail, without what's invisible in it. A line break is a space.
 pub fn visible(name: &str) -> String {
-    name.chars().filter(|&c| !is_invisible(c)).collect()
+    let name = name.replace(['\t', '\r', '\n'], " ");
+    (invisible::shows(&name))
+        .filter_map(|(c, shows)| shows.then_some(c))
+        .collect()
 }
 
 /// Whether an address has something in it that can't be seen: it isn't the one it looks like.
 pub fn hides_something(email: &str) -> bool {
-    email
-        .chars()
-        .any(|c| is_invisible(c) || is_joiner(c) || c.is_control())
+    invisible::hides_something(email)
 }
 
 /// The unquoted addresses the composer supports, including international names.

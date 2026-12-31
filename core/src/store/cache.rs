@@ -10,7 +10,7 @@ use anyhow::{Context as _, Result, ensure};
 use rusqlite::params;
 
 use super::{Attachment, Store};
-use crate::address::is_invisible;
+use crate::invisible;
 
 impl Store {
     /// The attachment's file, downloaded now if it wasn't, from the sample's blobs
@@ -135,14 +135,11 @@ const LONGEST_NAME: usize = 240;
 /// hidden, no invisible marks that turn it around, and not too long to be written (cut before its
 /// extension, which says what opens it).
 pub fn file_name(name: &str) -> String {
-    let name: String = name
-        .chars()
-        .map(|c| {
-            if c.is_control() || is_invisible(c) || matches!(c, '/' | ':' | '\\') {
-                '_'
-            } else {
-                c
-            }
+    let name: String = invisible::shows(name)
+        .map(|(c, shows)| match c {
+            '/' | ':' | '\\' => '_',
+            _ if !shows => '_',
+            c => c,
         })
         .collect();
     let name = name.trim().trim_start_matches('.');

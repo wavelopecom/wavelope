@@ -25,6 +25,7 @@ pub mod format;
 mod headers;
 pub mod images;
 mod import;
+mod invisible;
 pub mod jmap;
 pub mod languages;
 pub mod logos;
