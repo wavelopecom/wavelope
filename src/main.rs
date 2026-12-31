@@ -585,6 +585,8 @@ fn main() {
                 main.update(cx, |_, window, cx| window_state::save_now(window, cx))
                     .log_err("save the window's place");
             }
+            // What an AI agent was asked is asked again at the next launch.
+            wavelope_core::agents::stop();
             recovery::stop();
             async {}
         })
