@@ -872,7 +872,6 @@ impl ContactEditor {
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.next_language(cx)))
                     .child(icon("icons/languages.svg", 15., theme.icon))
                     .child(language.label())
-                    .child(icon("icons/chevron-down.svg", 13., theme.icon))
                     .children(layout::logged("contact language")),
             )
             .child(

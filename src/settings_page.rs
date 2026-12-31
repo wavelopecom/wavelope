@@ -676,11 +676,7 @@ fn switch(name: &'static str, on: bool, theme: &Theme) -> impl IntoElement {
 
 /// Shows a language; a click switches to the next one.
 fn language_button(id: String, language: Language, theme: &Theme) -> gpui::Stateful<gpui::Div> {
-    ui::pill_button(SharedString::from(id), ButtonKind::Plain, true, theme)
-        .gap(px(5.))
-        .pr(px(12.))
-        .child(language.label())
-        .child(icon("icons/chevron-down.svg", 13., theme.icon))
+    ui::pill_button(SharedString::from(id), ButtonKind::Plain, true, theme).child(language.label())
 }
 
 /// A section's heading, and what it's for under it.
