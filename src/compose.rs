@@ -208,8 +208,8 @@ pub enum ComposeKind {
 }
 
 /// Who a reply to `email` goes to, `mine` (my addresses) aside: everyone, as there's no other
-/// reply. In To, whoever it's answered to (its Reply-To, or its sender); in Cc, everyone else it
-/// was to or copied to, once each. Mine (a follow-up) goes to whom it went, its To and its Cc;
+/// reply. In To, whoever it's answered to (its Reply-To, unless that's only me on someone else's
+/// message; or its sender); in Cc, everyone else it was to or copied to, once each. Mine (a follow-up) goes to whom it went, its To and its Cc;
 /// its Bcc stays out of it. Taking someone out of To or Cc narrows it. Anyone `blocked` is left
 /// out: nothing's sent to them (`Store::blocked_recipients`). A message to myself (every address
 /// on it mine, one address to another) goes back to whom it's answered to after all: its
@@ -225,7 +225,11 @@ fn reply_recipients(
             address::parse_list(&email.cc),
         )
     } else {
-        let reply_to = address::parse_list(&email.reply_to);
+        let is_mine = |address: &str| mine.iter().any(|mine| mine.eq_ignore_ascii_case(address));
+        let mut reply_to = address::parse_list(&email.reply_to);
+        if !is_mine(&email.from.email) && reply_to.iter().all(|to| is_mine(&to.email)) {
+            reply_to.clear();
+        }
         let to = if reply_to.is_empty() {
             // A malformed From must never expand into several recipients on save.
             address::is_valid(&email.from.email)
@@ -243,33 +247,29 @@ fn reply_recipients(
                 .collect(),
         )
     };
-    let mut taken: Vec<String> = mine.iter().map(|mine| mine.to_lowercase()).collect();
-    let mut once = |addresses: Vec<Address>| -> Vec<Address> {
-        addresses
-            .into_iter()
-            .filter(|address| {
-                let email = address.email.to_lowercase();
-                let new = !taken.contains(&email);
-                taken.push(email);
-                new && !blocked(&address.email)
-            })
-            .collect()
-    };
     let answered = to.clone();
-    let mut to = once(to);
-    let cc = once(others);
+    let mut taken: Vec<String> = mine.iter().map(|mine| mine.to_lowercase()).collect();
+    let mut to = once(to, &mut taken, &blocked);
+    let cc = once(others, &mut taken, &blocked);
     if to.is_empty() && cc.is_empty() {
-        let mut taken: Vec<String> = Vec::new();
-        to = (answered.into_iter())
-            .filter(|address| {
-                let email = address.email.to_lowercase();
-                let new = !taken.contains(&email);
-                taken.push(email);
-                new && !blocked(&address.email)
-            })
-            .collect();
+        to = once(answered, &mut Vec::new(), &blocked);
     }
     (to, cc)
+}
+
+/// Those of `addresses` not `taken` yet (in lowercase), each taken then, but for anyone `blocked`.
+fn once(
+    mut addresses: Vec<Address>,
+    taken: &mut Vec<String>,
+    blocked: &impl Fn(&str) -> bool,
+) -> Vec<Address> {
+    addresses.retain(|address| {
+        let email = address.email.to_lowercase();
+        let new = !taken.contains(&email);
+        taken.push(email);
+        new && !blocked(&address.email)
+    });
+    addresses
 }
 
 /// Why a message to `blocked` isn't sent: "You blocked Sarah Miller: take them out, or unblock
@@ -2817,6 +2817,29 @@ mod tests {
         );
         assert_eq!(answer.draft.language, Language::Slovak);
         assert!(!answer.language_fixed);
+    }
+
+    #[test]
+    fn a_reply_to_that_names_only_me_isnt_where_theirs_is_answered() {
+        // A form, say, that asks for replies at the address it wrote to.
+        let (store, id) = store_with_message("Me <ME@example.com>");
+        let answer = start(&store, Language::EnglishUs, ComposeKind::Reply(id)).unwrap();
+        assert_eq!(answer.draft.to, "Jana <jana@example.com>");
+        assert_eq!(
+            answer.draft.cc,
+            "Peter <peter@example.com>, Eva <eva@example.com>"
+        );
+        // To me alone: hers still, not one to myself.
+        let mut email = store.email(id).unwrap().unwrap();
+        (email.to, email.cc) = ("Me <me@example.com>".into(), String::new());
+        let mine = store.my_addresses().unwrap();
+        let (to, cc) = reply_recipients(&email, &mine, |_| false);
+        assert_eq!(to, [Address::new("Jana", "jana@example.com")]);
+        assert!(cc.is_empty());
+        // One that names someone else too is where she asked for it.
+        email.reply_to = "Me <me@example.com>, List <list@example.com>".into();
+        let (to, _) = reply_recipients(&email, &mine, |_| false);
+        assert_eq!(to, [Address::new("List", "list@example.com")]);
     }
 
     #[test]
