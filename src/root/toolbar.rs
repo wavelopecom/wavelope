@@ -16,6 +16,7 @@ use super::{Anchor, Anchors, Back, Page, Root, ToolbarMenu, more_menu};
 use crate::confirm::Asks;
 use crate::debug_log;
 use crate::email_view::{Rising, tabs_gone};
+use crate::find_bar::FindsInThread as _;
 use crate::help;
 use crate::keys::*;
 use crate::layout;

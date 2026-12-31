@@ -22,6 +22,7 @@ mod email_view;
 mod email_window;
 mod empty;
 mod feather;
+mod find_bar;
 mod flight;
 mod fold;
 mod fonts;

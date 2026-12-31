@@ -1,101 +1,113 @@
 //! Finding words in the thread open (⌘F; `email_view/finding.rs` finds and marks them): a field
-//! in the toolbar in the tabs' place, as Search's is, saying which match is gone to of how many,
-//! with ˄ and ˅ for the one before and the next, and × to close it. Return, ↓ and ⌘G go to the
-//! next, ⇧Return, ↑ and ⇧⌘G to the one before; Escape closes it (the marks go, the message gone to
-//! stays the current one). ⌘F with it open selects its words, to type over; ⌘G with it closed
-//! opens it again, with the words looked for last. On any other page ⌘F searches, as `/` does.
+//! in the toolbar (in the main window in the tabs' place, as Search's is), saying which match is
+//! gone to of how many, with ˄ and ˅ for the one before and the next, and × to close it. Return, ↓
+//! and ⌘G go to the next, ⇧Return, ↑ and ⇧⌘G to the one before; Escape closes it (the marks go,
+//! the message gone to stays the current one). ⌘F with it open selects its words, to type over;
+//! ⌘G with it closed opens it again, with the words looked for last. The main window has one, and
+//! so does a message's own (`FindsInThread`), each with words of its own. On any other page of the
+//! main window ⌘F searches, as `/` does (`Root::find_or_search`).
 
 use gpui::{
-    AnyElement, ClickEvent, Context, Entity, Focusable, MouseButton, Transformation, Window, div,
-    prelude::*, px, radians, svg, transparent_black,
+    AnyElement, ClickEvent, Context, Entity, Focusable, MouseButton, Transformation, WeakEntity,
+    Window, div, prelude::*, px, radians, svg, transparent_black,
 };
 
-use super::{Page, Root};
 use crate::confirm::Asks;
 use crate::debug_log;
 use crate::email_view::EmailView;
-use crate::keys::{Find, FindHere, FindNext, FindPrevious};
+use crate::keys::{FindHere, FindNext, FindPrevious};
 use crate::layout;
 use crate::mail_list::COLUMN_WIDTH;
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{Theme, ui_px};
 use crate::ui::{self, icon};
 
-impl Root {
-    /// The toolbar's field for finding in a thread, and what it does as it's typed in.
-    pub(super) fn new_find(window: &mut Window, cx: &mut Context<Self>) -> Entity<TextField> {
-        let find = cx.new(|cx| TextField::new("Find in this thread", window, cx).on_toolbar());
-        cx.subscribe_in(&find, window, |this, find, event, window, cx| match event {
-            TextFieldEvent::Changed => {
-                if let Some(view) = this.finding_view() {
-                    let query = find.read(cx).text().to_string();
-                    view.update(cx, |view, cx| view.find(&query, cx));
-                    cx.notify();
-                }
-            }
-            TextFieldEvent::ExitDown => this.find_step(true, window, cx),
-            TextFieldEvent::ExitUp => this.find_step(false, window, cx),
-            TextFieldEvent::SpellingResolved { .. }
-            | TextFieldEvent::OpenLink(_)
-            | TextFieldEvent::OpenPicture(_)
-            | TextFieldEvent::PictureFailed(_)
-            | TextFieldEvent::ImageChosen { .. } => {}
-        })
-        .detach();
-        find
-    }
+/// A window's find: its field, and the thread it's open on.
+pub struct FindBar {
+    field: Entity<TextField>,
+    /// None: closed.
+    finding: Option<WeakEntity<EmailView>>,
+}
 
-    /// The thread the find is open on: the page's, while its field is in the toolbar.
-    pub(super) fn finding_view(&self) -> Option<Entity<EmailView>> {
-        match &self.page {
-            Page::Email(view) if self.finds_in(view) => Some(view.clone()),
-            _ => None,
+impl FindBar {
+    /// The field for finding in a thread of `T`'s window, and what it does as it's typed in.
+    pub fn new<T: FindsInThread>(window: &mut Window, cx: &mut Context<T>) -> Self {
+        let field = cx.new(|cx| TextField::new("Find in this thread", window, cx).on_toolbar());
+        cx.subscribe_in(
+            &field,
+            window,
+            |this, field, event, window, cx| match event {
+                TextFieldEvent::Changed => {
+                    if let Some(view) = this.finding_view() {
+                        let query = field.read(cx).text().to_string();
+                        view.update(cx, |view, cx| view.find(&query, cx));
+                        cx.notify();
+                    }
+                }
+                TextFieldEvent::ExitDown => this.find_step(true, window, cx),
+                TextFieldEvent::ExitUp => this.find_step(false, window, cx),
+                TextFieldEvent::SpellingResolved { .. }
+                | TextFieldEvent::OpenLink(_)
+                | TextFieldEvent::OpenPicture(_)
+                | TextFieldEvent::PictureFailed(_)
+                | TextFieldEvent::ImageChosen { .. } => {}
+            },
+        )
+        .detach();
+        Self {
+            field,
+            finding: None,
         }
     }
+}
 
-    fn finds_in(&self, view: &Entity<EmailView>) -> bool {
-        (self.finding.as_ref()).is_some_and(|finding| *finding == view.downgrade())
+/// A window whose threads can be looked through: the main one, and a message's own.
+pub trait FindsInThread: Asks {
+    fn find_bar(&self) -> &FindBar;
+    fn find_bar_mut(&mut self) -> &mut FindBar;
+    /// The thread on its page, if it's on one.
+    fn thread_shown(&self) -> Option<Entity<EmailView>>;
+
+    /// The thread the find is open on: the page's, while its field is in the toolbar.
+    fn finding_view(&self) -> Option<Entity<EmailView>> {
+        let view = self.thread_shown()?;
+        let finding = self.find_bar().finding.as_ref()?;
+        (*finding == view.downgrade()).then_some(view)
     }
 
-    /// ⌘F: on a thread, its find, opened with the words looked for last (found again at once)
-    /// and selected, to type over; open, its words selected. Elsewhere, the search.
-    pub(super) fn find_here(&mut self, _: &FindHere, window: &mut Window, cx: &mut Context<Self>) {
-        let Page::Email(view) = &self.page else {
-            return self.find(&Find, window, cx);
+    /// ⌘F on a thread: its find, opened with the words looked for last (found again at once) and
+    /// selected, to type over; open, its words selected.
+    fn find_here(&mut self, _: &FindHere, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.thread_shown() else {
+            return;
         };
-        let view = view.clone();
         let open = self.finding_view().is_some();
-        self.open_menu = None;
         // Left open on another thread: it ends there, or its marks would stay with no field to
         // close them from.
-        if let Some(other) = self.finding.replace(view.downgrade())
+        let bar = self.find_bar_mut();
+        let field = bar.field.clone();
+        if let Some(other) = bar.finding.replace(view.downgrade())
             && other != view.downgrade()
         {
             other.update(cx, |other, cx| other.end_find(cx)).ok();
         }
-        window.focus(&self.find.focus_handle(cx), cx);
-        self.find
-            .update(cx, |find, cx| find.select_all_text(window, cx));
+        window.focus(&field.focus_handle(cx), cx);
+        field.update(cx, |field, cx| field.select_all_text(window, cx));
         if open {
             debug_log(format_args!("selected the words to find"));
         } else {
             debug_log(format_args!("showed find in the thread"));
-            let query = self.find.read(cx).text().to_string();
+            let query = field.read(cx).text().to_string();
             view.update(cx, |view, cx| view.find(&query, cx));
         }
         cx.notify();
     }
 
-    pub(super) fn find_next(&mut self, _: &FindNext, window: &mut Window, cx: &mut Context<Self>) {
+    fn find_next(&mut self, _: &FindNext, window: &mut Window, cx: &mut Context<Self>) {
         self.find_step(true, window, cx);
     }
 
-    pub(super) fn find_previous(
-        &mut self,
-        _: &FindPrevious,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn find_previous(&mut self, _: &FindPrevious, window: &mut Window, cx: &mut Context<Self>) {
         self.find_step(false, window, cx);
     }
 
@@ -105,36 +117,35 @@ impl Root {
         if let Some(view) = self.finding_view() {
             view.update(cx, |view, cx| view.find_step(forward, cx));
             cx.notify();
-        } else if matches!(self.page, Page::Email(_))
-            && !self.find.read(cx).text().trim().is_empty()
-        {
+        } else if !self.find_bar().field.read(cx).text().trim().is_empty() {
             self.find_here(&FindHere, window, cx);
         }
     }
 
     /// Escape or ×: the field closes and the marks go; the keyboard goes back to the thread, on
     /// the message gone to.
-    pub(super) fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.finding_view() else {
             return;
         };
-        self.finding = None;
+        self.find_bar_mut().finding = None;
         view.update(cx, |view, cx| view.end_find(cx));
         self.focus_page(window, cx);
         cx.notify();
     }
 
-    /// The find's field, in the tabs' place: what's looked for, which match is gone to of how
+    /// The find's field, for the toolbar: what's looked for, which match is gone to of how
     /// many (or that there's none), ˄, ˅ and ×.
-    pub(super) fn render_find(
+    fn render_find(
         &self,
         view: &Entity<EmailView>,
         theme: &Theme,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let focused = self.find.focus_handle(cx).is_focused(window);
-        let typed = !self.find.read(cx).text().trim().is_empty();
+        let field = self.find_bar().field.clone();
+        let focused = field.focus_handle(cx).is_focused(window);
+        let typed = !field.read(cx).text().trim().is_empty();
         let status = view.read(cx).find_status().filter(|_| typed);
         let count = status.map(|status| match status.current {
             Some(current) => {
@@ -154,6 +165,7 @@ impl Root {
             .id("find")
             .key_context("FindInThread")
             .flex_1()
+            .min_w_0()
             .max_w(px(COLUMN_WIDTH - 160.))
             .h(px(38.))
             .flex()
@@ -174,7 +186,7 @@ impl Root {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
-                    window.focus(&this.find.focus_handle(cx), cx);
+                    window.focus(&this.find_bar().field.focus_handle(cx), cx);
                     cx.stop_propagation();
                 }),
             )
@@ -189,7 +201,7 @@ impl Root {
                     .text_size(ui_px(ui::TOOLBAR_TEXT))
                     .line_height(ui_px(21.))
                     .text_color(theme.toolbar_text)
-                    .child(self.find.clone()),
+                    .child(field),
             )
             .children(count.map(|(what, color)| {
                 div()

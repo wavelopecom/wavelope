@@ -176,6 +176,45 @@ pub fn run(ui: &mut Ui) -> Checked {
         "showed list",
     )?;
 
+    ui.step("In a message's own window ⌘F finds in its thread, in a field of its own; a thread has one window");
+    ui.log_mark();
+    ui.open_window(contract);
+    let opened = ui.log_since(&format!("opened email {contract} in a new window"));
+    ui.check("the contract in a window of its own", opened)?;
+    ui.key_logs("cmd-f", "⌘F there", "showed find in the thread")?;
+    ui.type_text("phases");
+    ui.wait(ms(600));
+    let found = ui.log_since("found 3 in the thread for \"phases\"");
+    ui.check("phases: 3, as in the main window", found)?;
+    let searched = ui.log_since("showed search");
+    ui.check("the main window doesn't search", !searched)?;
+    ui.shot("find-in-own-window");
+    ui.key_logs("enter", "Return: the next", "went to match")?;
+    ui.main_window();
+    ui.log_mark();
+    ui.open_window(contract);
+    let forward = ui.log_since(&format!(
+        "the thread of email {contract} has a window: brought forward"
+    ));
+    ui.check("opened again, its window comes forward", forward)?;
+    let windows = ui.windows();
+    ui.equals("no other", windows, 2)?;
+    ui.key_logs(
+        "escape",
+        "Escape closes the find first",
+        "closed find in the thread",
+    )?;
+    let windows = ui.windows();
+    ui.equals("the window's still there", windows, 2)?;
+    ui.key_logs("cmd-g", "⌘G opens it again", "showed find in the thread")?;
+    ui.key("escape");
+    ui.key_logs(
+        "escape",
+        "Escape closes the window",
+        &format!("closed the window of email {contract}"),
+    )?;
+    ui.main_window();
+
     ui.step("In the dark: the one gone to's words dark on its gold");
     ui.key_logs("0 j j", "the ⋮ menu's Dark row", "more menu: dark")?;
     ui.key_logs("enter", "Return switches to dark", "appearance: dark")?;

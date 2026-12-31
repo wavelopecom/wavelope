@@ -2,25 +2,28 @@
 //! news alongside the inbox. The same keys work in it (on the current message of its thread);
 //! archiving the message, deleting it, or anything else that moves it, closes the window (not
 //! taking it out of Spam).
-//! Escape closes it too. As in the main window, it's marked read once it's been open a while.
+//! Escape closes it too. ⌘F finds in its thread, in a field in the toolbar (`find_bar.rs`), which
+//! Escape closes first. A thread has one such window: opened again, that comes forward. As in the
+//! main window, it's marked read once it's been open a while.
 //! A reply is written at the bottom of the thread, here; a forward in the main window. ⌘Z undoes
 //! only what's typed here: what was done to mail, in any window, is the main window's to undo.
 
 use gpui::{
     App, AppContext, Context, Entity, Focusable, KeyDownEvent, Subscription, Window, WindowBounds,
-    WindowOptions, div, prelude::*, px, size,
+    WindowHandle, WindowOptions, div, prelude::*, px, size,
 };
 
 use crate::LogErr;
 use crate::compose::{ComposeKind, save_before_leaving};
 use crate::confirm::{self, About, Asking, Asks};
 use crate::email_view::{EmailView, Rising};
+use crate::find_bar::{FindBar, FindsInThread};
 use crate::hover_card::HoverCard;
 use crate::keys::*;
 use crate::mail::{self, MailAction, MailEvent, SpamDeletion};
 use crate::root;
 use crate::sender_fade::SenderFade;
-use crate::store::EmailId;
+use crate::store::{EmailId, StoreContext as _};
 use crate::text_field;
 use crate::theme::{self, theme};
 use crate::ui;
@@ -30,8 +33,20 @@ use crate::wheel::Wheel;
 /// it by their keys only (`layout::Layout`).
 pub const SIZE: (f32, f32) = (1000., 820.);
 
-/// Opens message `id` in a window of its own; gone, nothing.
+/// Opens message `id` in a window of its own; gone, nothing. Its thread in one already, that comes
+/// forward, as it was left.
 pub fn open(id: EmailId, cx: &mut App) {
+    if let Some(window) = window_of(id, cx) {
+        let result = window.update(cx, |_, window, _| {
+            if !crate::off_screen() {
+                window.activate_window();
+            }
+        });
+        if result.log_err("bring a window forward").is_some() {
+            log::debug!("the thread of email {id} has a window: brought forward");
+        }
+        return;
+    }
     let Some(view) = EmailView::open(id, cx) else {
         return;
     };
@@ -52,6 +67,20 @@ pub fn open(id: EmailId, cx: &mut App) {
     }
 }
 
+/// The window message `id`'s thread is open in.
+fn window_of(id: EmailId, cx: &App) -> Option<WindowHandle<EmailWindow>> {
+    let thread = (cx.store().thread_of(id))
+        .log_err("read a message's thread")
+        .flatten()?;
+    (cx.windows().into_iter())
+        .filter_map(|window| window.downcast::<EmailWindow>())
+        .find(|window| {
+            window
+                .read(cx)
+                .is_ok_and(|window| window.view.read(cx).thread_id() == thread)
+        })
+}
+
 pub struct EmailWindow {
     id: EmailId,
     view: Entity<EmailView>,
@@ -60,6 +89,8 @@ pub struct EmailWindow {
     sender_fade: SenderFade,
     /// A question over the page (`confirm.rs`: before something that lasts), with the keyboard.
     asking: Option<Asking>,
+    /// Finding in the thread (⌘F).
+    find: FindBar,
     /// Someone's card over the page, as the mouse rests on their name (`hover_card.rs`).
     hover_card: Entity<HoverCard>,
     /// The mouse wheel's notches, scrolled smoothly (`wheel.rs`).
@@ -100,6 +131,7 @@ impl EmailWindow {
             title_bar: ui::TitleBar::default(),
             sender_fade: SenderFade::default(),
             asking: None,
+            find: FindBar::new(window, cx),
             hover_card: cx.new(|cx| HoverCard::new(window, cx)),
             wheel: Wheel::default(),
             _subscriptions: subscriptions,
@@ -146,6 +178,20 @@ impl EmailWindow {
             return;
         }
         root::write_in_main_window(kind, cx);
+    }
+}
+
+impl FindsInThread for EmailWindow {
+    fn find_bar(&self) -> &FindBar {
+        &self.find
+    }
+
+    fn find_bar_mut(&mut self) -> &mut FindBar {
+        &mut self.find
+    }
+
+    fn thread_shown(&self) -> Option<Entity<EmailView>> {
+        Some(self.view.clone())
     }
 }
 
@@ -207,15 +253,22 @@ impl Render for EmailWindow {
         let theme = theme(cx).clone();
         let notice = self.view.read(cx).sender_notice();
         let fade = self.sender_fade.frame(notice, window, cx);
+        let find = (self.finding_view()).map(|view| self.render_find(&view, &theme, window, cx));
         self.wheel
             .on(div())
             .key_context("Mail EmailWindow")
             .on_action(cx.listener(Self::close))
             .on_action(
                 cx.listener(|this, _: &text_field::DismissMenu, window, cx| {
-                    this.close(&CloseWindow, window, cx)
+                    match this.finding_view() {
+                        Some(_) => this.close_find(window, cx),
+                        None => this.close(&CloseWindow, window, cx),
+                    }
                 }),
             )
+            .on_action(cx.listener(Self::find_here))
+            .on_action(cx.listener(Self::find_next))
+            .on_action(cx.listener(Self::find_previous))
             .on_action(
                 cx.listener(|this, _: &GoBack, window, cx| this.close(&CloseWindow, window, cx)),
             )
@@ -251,7 +304,11 @@ impl Render for EmailWindow {
                     .flex_none()
                     .h(px(ui::TOOLBAR_HEIGHT))
                     .flex()
-                    .map(|toolbar| self.title_bar.on(toolbar)),
+                    .items_center()
+                    .justify_center()
+                    .px(px(ui::TRAFFIC_LIGHTS_WIDTH))
+                    .map(|toolbar| self.title_bar.on(toolbar))
+                    .children(find),
             )
             .child(
                 div()
@@ -266,7 +323,7 @@ impl Render for EmailWindow {
                     .children(self.asking.as_ref().map(Asking::render))
                     .child(self.hover_card.clone()),
             )
-            // The toolbar's empty till the thread's subject goes up into it.
+            // The toolbar's empty till the thread's subject goes up into it, but for the find.
             .child(Rising {
                 view: self.view.clone(),
                 sides: px(ui::TRAFFIC_LIGHTS_WIDTH),

@@ -314,12 +314,16 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", text_field::DismissMenu, any),
         KeyBinding::new("cmd-n", NewMessage, None),
         KeyBinding::new("w", NewMessage, plain),
-        // ⌘F finds in the thread open (`Root::find_here`), and elsewhere searches, as `/` does
-        // everywhere. ⌘G and ⇧⌘G go from match to match, as Return and ⇧Return do in its field.
-        KeyBinding::new("cmd-f", FindHere, Some("MainWindow")),
+        // ⌘F finds in the thread open (`FindsInThread::find_here`), and elsewhere searches, as `/`
+        // does everywhere. ⌘G and ⇧⌘G go from match to match, as Return and ⇧Return do in its field.
+        KeyBinding::new("cmd-f", FindHere, Some("MainWindow || EmailWindow")),
         KeyBinding::new("/", Find, tabs),
-        KeyBinding::new("cmd-g", FindNext, Some("MainWindow")),
-        KeyBinding::new("cmd-shift-g", FindPrevious, Some("MainWindow")),
+        KeyBinding::new("cmd-g", FindNext, Some("MainWindow || EmailWindow")),
+        KeyBinding::new(
+            "cmd-shift-g",
+            FindPrevious,
+            Some("MainWindow || EmailWindow"),
+        ),
         KeyBinding::new("shift-enter", FindPrevious, Some("FindInThread")),
         KeyBinding::new("cmd-,", ShowSettings, None),
         KeyBinding::new("cmd-/", ToggleHelp, Some("MainWindow")),

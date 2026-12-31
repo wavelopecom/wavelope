@@ -41,6 +41,7 @@ use crate::contact_list::{ContactList, ContactListEvent};
 use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::email_window;
+use crate::find_bar::{FindBar, FindsInThread};
 use crate::flight::{self, Flight, Landing};
 use crate::hover_card::HoverCard;
 use crate::images::ImageRequest;
@@ -66,7 +67,6 @@ use crate::wheel::Wheel;
 mod contact_moves;
 mod dots;
 mod drawers;
-mod find;
 mod flights;
 mod history;
 mod landing;
@@ -215,7 +215,9 @@ pub fn bind_menu_items(cx: &mut App) {
         in_main_window(cx, |root, window, cx| root.show_contacts(window, cx))
     });
     cx.on_action(|_: &FindHere, cx| {
-        in_main_window(cx, |root, window, cx| root.find_here(&FindHere, window, cx))
+        in_main_window(cx, |root, window, cx| {
+            root.find_or_search(&FindHere, window, cx)
+        })
     });
     cx.on_action(|_: &ToggleHelp, cx| {
         in_main_window(cx, |root, window, cx| {
@@ -406,10 +408,9 @@ pub struct Root {
     /// One of the search's results, `/` pressed on its page: Escape from the field goes back to
     /// it, the search's words as they were then, until the results take the keyboard.
     result_over: Option<Back>,
-    /// The field for finding words in the thread open (⌘F, `find.rs`), and the thread it's open
-    /// on (its view's): shown in the toolbar while that's the page.
-    find: Entity<TextField>,
-    finding: Option<WeakEntity<EmailView>>,
+    /// Finding words in the thread open (⌘F, `find_bar.rs`): its field's shown in the toolbar while
+    /// that's the page.
+    find: FindBar,
     /// The counts on the drawers: what's in Sort through and Get back to, the drafts, and each of
     /// Contacts' groups. (The tabs have none, but dots, as Spam's drawer has.)
     counts: HashMap<Drawer, usize>,
@@ -474,7 +475,7 @@ impl Root {
         let list = cx.new(|cx| MailList::new(ListMode::Mailbox(Mailbox::Inbox), cx));
         let contacts = cx.new(ContactList::new);
         let search = cx.new(|cx| TextField::new("Search all mail", window, cx).on_toolbar());
-        let find = Self::new_find(window, cx);
+        let find = FindBar::new(window, cx);
         let subscriptions = vec![
             cx.subscribe_in(&list, window, |this, _, event, window, cx| match event {
                 MailListEvent::Open(id) => this.open_email(*id, window, cx),
@@ -548,7 +549,6 @@ impl Root {
             search_over: None,
             result_over: None,
             find,
-            finding: None,
             counts: HashMap::new(),
             dots: dots::Dots::default(),
             open_menu: None,
@@ -1382,6 +1382,17 @@ impl Root {
         cx.notify();
     }
 
+    /// ⌘F: finds in the thread open (`find_bar.rs`); on any other page, the search.
+    fn find_or_search(&mut self, _: &FindHere, window: &mut Window, cx: &mut Context<Self>) {
+        match self.page {
+            Page::Email(_) => {
+                self.open_menu = None;
+                self.find_here(&FindHere, window, cx);
+            }
+            _ => self.find(&Find, window, cx),
+        }
+    }
+
     /// The search's field says what it searches.
     fn name_search(&self, cx: &mut Context<Self>) {
         let placeholder = match self.in_contacts {
@@ -1637,6 +1648,23 @@ impl Root {
         if digit == 0 {
             cx.stop_propagation();
             self.toggle_more_menu(&ToggleMoreMenu, window, cx);
+        }
+    }
+}
+
+impl FindsInThread for Root {
+    fn find_bar(&self) -> &FindBar {
+        &self.find
+    }
+
+    fn find_bar_mut(&mut self) -> &mut FindBar {
+        &mut self.find
+    }
+
+    fn thread_shown(&self) -> Option<Entity<EmailView>> {
+        match &self.page {
+            Page::Email(view) => Some(view.clone()),
+            _ => None,
         }
     }
 }
@@ -2116,7 +2144,7 @@ impl Render for Root {
                 this.go_through_history(true, window, cx)
             }))
             .on_action(cx.listener(Self::find))
-            .on_action(cx.listener(Self::find_here))
+            .on_action(cx.listener(Self::find_or_search))
             .on_action(cx.listener(Self::find_next))
             .on_action(cx.listener(Self::find_previous))
             .on_action(cx.listener(Self::toggle_help))

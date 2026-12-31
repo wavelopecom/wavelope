@@ -478,6 +478,8 @@ pub type Checked = Result<(), Failed>;
 pub struct Ui {
     cx: VisualTestAppContext,
     window: AnyWindowHandle,
+    /// A message's own window in front of the main one (`open_window`), which has the keys.
+    front: Option<AnyWindowHandle>,
     dir: PathBuf,
     db: PathBuf,
     /// Where the log was at `log_mark`.
@@ -535,6 +537,7 @@ impl Ui {
         let mut ui = Self {
             cx,
             window,
+            front: None,
             dir: dir.to_path_buf(),
             db,
             mark: 0,
@@ -567,7 +570,8 @@ impl Ui {
     /// A frame, as the display's would be: what was asked of it first (`Window::on_next_frame`:
     /// the wheel's steps, `wheel.rs`), then the window drawn.
     /// With the main window closed (⌘W), nothing is drawn; opened again, the new one is.
-    /// Before that, the window showing the vacuum (`vacuuming.rs`).
+    /// Before that, the window showing the vacuum (`vacuuming.rs`). A message's own window in front
+    /// (`open_window`) is drawn after it.
     fn frame(&mut self) {
         let main = self.cx.update(|cx| {
             let main = crate::root::main_window_open(cx).map(AnyWindowHandle::from);
@@ -576,13 +580,17 @@ impl Ui {
         let Some(main) = main else {
             return;
         };
-        self.window = main;
-        self.cx
-            .update_window(self.window, |_, window, cx| {
-                window.simulate_next_frame(cx);
-                window.draw(cx).clear(cx)
-            })
-            .expect("draw the window");
+        let open = self.cx.update(|cx| cx.windows());
+        self.front = self.front.filter(|front| open.contains(front));
+        for window in [Some(main), self.front].into_iter().flatten() {
+            self.window = window;
+            self.cx
+                .update_window(window, |_, window, cx| {
+                    window.simulate_next_frame(cx);
+                    window.draw(cx).clear(cx)
+                })
+                .expect("draw the window");
+        }
     }
 
     /// Lets `duration` pass on gpui's clock, a frame drawn every `FRAME` as the window would, at
@@ -767,6 +775,23 @@ impl Ui {
         });
         self.settle();
         replying
+    }
+
+    /// `o` on message `id`: its thread's window, off screen too, the one there is or a new one.
+    /// The keys go to it till `main_window`.
+    pub fn open_window(&mut self, id: i64) {
+        self.cx
+            .update(|cx| crate::email_window::open(crate::store::EmailId(id), cx));
+        self.front = (self.cx.update(|cx| cx.windows()).into_iter())
+            .find(|window| (window.downcast::<crate::email_window::EmailWindow>()).is_some());
+        assert!(self.front.is_some(), "the message's window");
+        self.settle();
+    }
+
+    /// The keys to the main window again.
+    pub fn main_window(&mut self) {
+        self.front = None;
+        self.settle();
     }
 
     /// Starts what deletes the Trash's and Spam's old mail for good, as the app does on its own
