@@ -399,7 +399,7 @@ impl Engine {
 
     /// A record's message `id`, in `mailboxes` on the server: moved back to the records'
     /// mailbox if another app moved it out (archived it, or put it in the Trash).
-    pub(super) fn keep_record_in_place(
+    fn keep_record_in_place(
         &mut self,
         client: &Client,
         id: &str,

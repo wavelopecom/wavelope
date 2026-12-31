@@ -1124,13 +1124,6 @@ impl Engine {
             }
             got.list
         };
-        // A record another app moved: back where it was.
-        for state in &states {
-            if let Some(uid) = self.store().record_by_jmap_id(&state.id)? {
-                let kept = self.keep_record_in_place(client, &state.id, &state.mailbox_ids, &uid);
-                or_passed_over(kept, format_args!("record {uid} left where it is"))?;
-            }
-        }
         // Wavelope's records are never mail, nor is mail with their header a record.
         let mut mail = Vec::new();
         let mut records = Vec::new();

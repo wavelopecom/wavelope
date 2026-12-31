@@ -518,18 +518,6 @@ impl Store {
         Ok(true)
     }
 
-    /// The uid of the record whose message on the server is `jmap_id`, if one's is.
-    pub fn record_by_jmap_id(&self, jmap_id: &str) -> Result<Option<String>> {
-        Ok(self
-            .connection
-            .query_row(
-                "SELECT uid FROM records WHERE jmap_id = ?1",
-                [jmap_id],
-                |row| row.get(0),
-            )
-            .optional()?)
-    }
-
     /// Whether any record here is on the server.
     pub fn has_records_on_server(&self) -> Result<bool> {
         Ok(self.connection.query_row(
