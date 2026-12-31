@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wavelope: Power through, on</title>
+<!--
+  "Deliberate Power through mode" (TASK.md): p goes through a list from its top, toward older mail, P
+  from its bottom, toward newer. While it's on, sorting a thread goes on to the next one that way.
+  Without it, sorting goes back to the list. On an open thread, either starts from that thread. The
+  brief wants "Power through" and an arrow, down or up, in the bottom left corner while it's on.
+
+  Seven ways to say it's on (the list on the left):
+  1. Corner: the brief's. Bare in the drawers' row, at the left end, as Spam and the Trash are at the
+     right one.
+  2. On the drawer: the open drawer's pill has the arrow and a ring. No words.
+  3. Floating pill: raised over the page, in the middle above the drawers.
+  4. Floating card: over the drawers in the left margin, with what's next.
+  5. In the toolbar: a chip after the way back.
+  6. Band on top: across the window under the toolbar, a line along it filling as you go.
+  7. Rail: the list as ticks down the right edge, the arrow at the end you're going to.
+
+  It can be tried: the mode works as the brief has it, on two lists. Chosen here, where the brief
+  doesn't say, is listed under the window.
+
+  What's real: theme.rs's colors, sizes in points (the interface's x 1.05), the toolbar and the
+  drawers' row 56, the sheet and margins as layout.rs has them (the window 1280, or its narrowest,
+  900), a new sender's fade. New here: the indicator. Left out: the envelope's flight, folded corners
+  in a thread, marking as read, what the Trash asks. Made up: the mail.
+
+  Keys: 1 to 7 or left and right the ways; p, P, a, d, t, h, l, j, k, Return, Escape as in the app; z
+  undo, n the other list, r start over, c color, m "more", w width, y theme. In the link too, for
+  pictures: #way=corner&power=down&list=sort&at=2&color=gold&more=on&width=1280&theme=dark (power:
+  down, up, off; at: the thread's row, 0 the list itself; scroll: how far).
+-->
+<style>
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf'); font-weight: 400; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf'); font-weight: 500; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf'); font-weight: 600; }
+  @font-face { font-family: 'Wavelope Sans'; src: url('../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf'); font-weight: 700; }
+
+  :root {
+    color-scheme: light;
+    --bg: oklch(0.900 0 0); --ink: oklch(0.250 0 0); --muted: oklch(0.450 0 0); --card: oklch(0.995 0 0); --line: oklch(0.800 0 0); --pick: oklch(0.580 0.160 250);
+    font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  }
+  body.dark { color-scheme: dark; --bg: oklch(0.140 0 0); --ink: oklch(0.880 0 0); --muted: oklch(0.660 0 0); --card: oklch(0.200 0 0); --line: oklch(0.320 0 0); --pick: oklch(0.720 0.140 240); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap; padding: 14px 24px; font-size: 12.5px; color: var(--muted); }
+  header label { display: inline-flex; align-items: center; gap: 8px; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--card); }
+  .segmented button { border: 0; background: transparent; color: var(--ink); font: inherit; padding: 5px 11px; cursor: pointer; white-space: nowrap; }
+  .segmented button + button { border-left: 1px solid var(--line); }
+  .segmented button.on { background: var(--ink); color: var(--bg); }
+
+  main { display: flex; gap: 22px; padding: 4px 24px 48px; align-items: flex-start; }
+  nav { flex: 0 0 236px; display: flex; flex-direction: column; gap: 7px; }
+  .item { text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 11px; padding: 9px 12px 10px; cursor: pointer; }
+  .item.on { border-color: var(--pick); box-shadow: 0 0 0 2px color-mix(in oklab, var(--pick) 35%, transparent); }
+  .item b { font-size: 14px; font-weight: 600; }
+  .item i { font-style: normal; font-size: 12px; color: var(--muted); margin-right: 7px; }
+  .item p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+  #side { flex: 1; min-width: 0; }
+  #acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  #acts button { font: inherit; font-size: 12.5px; display: inline-flex; align-items: center; gap: 7px; padding: 4px 6px 4px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); color: var(--ink); cursor: pointer; }
+  #acts button:disabled { opacity: 0.4; cursor: default; }
+  #acts kbd { font: 600 11px/1 inherit; font-family: inherit; min-width: 18px; padding: 3px 4px; text-align: center; border: 1px solid var(--line); border-radius: 4px; }
+  #said { min-height: 19px; margin: 0 2px 10px; font-size: 13px; line-height: 19px; color: var(--muted); }
+  #caption { max-width: 900px; margin: 14px 2px 0; font-size: 13.5px; line-height: 1.5; }
+  #caption b { font-weight: 600; }
+  #chosen-title { max-width: 900px; margin: 14px 2px 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 600; }
+  #chosen { max-width: 900px; margin: 4px 2px 0; padding: 0 0 0 17px; font-size: 13px; line-height: 1.55; color: var(--muted); }
+
+  /* ---- The app's window ---- */
+  .win {
+    position: relative; width: var(--w); height: 820px; transform-origin: 0 0; overflow: hidden; border-radius: 12px;
+    background: var(--background); color: var(--text); font-family: 'Wavelope Sans', -apple-system, system-ui, sans-serif;
+    box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.5), 0 18px 50px oklch(0 0 0 / 0.28); user-select: none; -webkit-user-select: none;
+  }
+  .fade { position: absolute; left: 0; right: 0; top: 0; height: 340px; background: linear-gradient(in oklab, var(--new-fade), var(--background)); }
+  .bar { position: absolute; left: 0; right: 0; top: 0; height: 56px; z-index: 3; display: flex; align-items: center; justify-content: center; color: var(--heading); }
+  .lights { position: absolute; left: 20px; top: 21px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; }
+  .leading { position: absolute; left: 84px; height: 56px; display: flex; align-items: center; gap: 4px; }
+  .back { height: 32px; padding: 0 10px 0 4px; display: flex; align-items: center; gap: 2px; font-size: 16.8px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+  .back svg { width: 21px; height: 21px; }
+  .icons { position: absolute; right: 12px; display: flex; gap: 4px; }
+  .icons span { width: 34px; height: 32px; display: grid; place-items: center; }
+  .icons svg { width: 19px; height: 19px; }
+  .tabs { display: flex; gap: 4px; transition: opacity 120ms; }
+  .tab { height: 33.6px; padding: 0 13px; border-radius: 999px; display: inline-flex; align-items: center; font-size: 16.8px; font-weight: 500; cursor: pointer; }
+  .open { background: var(--button); color: var(--text); box-shadow: var(--pill-sh); }
+  .small { position: absolute; left: 50%; transform: translateX(-50%); font-size: 16.8px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; pointer-events: none; transition: opacity 120ms; }
+  .risen:not(:hover) .tabs { opacity: 0; }
+  .risen:not(:hover) .small { opacity: 1; }
+
+  .page { position: absolute; left: 0; right: 0; top: 56px; bottom: 56px; -webkit-mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 22px), transparent); }
+  .way-band.going .page { top: 88px; }
+  .scroll { height: 100%; overflow-y: auto; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .col { width: var(--sheet-w); margin: 0 auto; padding: 21px 0 61px; }
+  .title { margin: 0 0 20px; text-align: center; font-size: 31.5px; line-height: 39.9px; font-weight: 700; }
+  .title.list { font-size: 33.6px; line-height: 42px; color: var(--heading); margin-bottom: 28px; }
+  .title.list span { position: relative; display: inline-block; }
+  .title.list svg { position: absolute; left: -8px; bottom: -4px; width: calc(100% + 16px); height: 7px; transform: rotate(-0.6deg); overflow: visible; }
+  .sender { margin: -13px 0 24px; text-align: center; font-size: 18.9px; line-height: 27px; }
+  .sender b { font-weight: 600; color: var(--new-text); }
+
+  .row { position: relative; margin-bottom: 8px; padding: 16px 28px 15px; background: var(--sheet); box-shadow: var(--row-sh); white-space: nowrap; cursor: pointer; }
+  .row div { overflow: hidden; text-overflow: ellipsis; }
+  .row .subj { font-size: 19.95px; line-height: 28.35px; }
+  .row .pv { margin-top: 2px; font-size: 17.85px; line-height: 26.25px; color: var(--secondary); }
+  .row .pv b { font-weight: 400; color: var(--heading); }
+  .row .pv b::after { content: "›"; margin: 0 7px; color: var(--secondary); }
+  .row.unread { clip-path: polygon(-9px -9px, calc(100% - 20px) -9px, calc(100% - 20px) 0, 100% 20px, calc(100% + 9px) 20px, calc(100% + 9px) calc(100% + 9px), -9px calc(100% + 9px)); }
+  .row.unread .subj { font-weight: 600; }
+  .row.unread::after { content: ""; position: absolute; right: 0; top: 0; width: 20px; height: 20px; clip-path: polygon(0 0, 0 100%, 100% 100%); background: linear-gradient(225deg in oklab, var(--fold-light), var(--fold)); }
+  .row.sel::before { content: ""; position: absolute; left: 13px; top: 27px; width: 8px; height: 8px; border-radius: 50%; background: var(--selection-dot); }
+  .none { text-align: center; padding-top: 90px; font-size: 18.9px; color: var(--secondary); }
+
+  .sw { position: relative; margin-bottom: 16px; }
+  .who { position: absolute; top: 10px; right: calc(100% + 20px); width: 170px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+  .who.mine { right: auto; left: calc(100% + 20px); align-items: flex-start; text-align: left; }
+  .face { width: 52px; height: 52px; margin-bottom: 8px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; font-weight: 600; color: oklch(0.98 0.01 var(--h)); background: linear-gradient(160deg, oklch(0.72 0.09 var(--h)), oklch(0.52 0.10 var(--h))); }
+  .who b { font-size: 16.8px; line-height: 22px; font-weight: 600; }
+  .who span { font-size: 14.7px; line-height: 21px; color: var(--secondary); }
+  .narrow .who { width: 36px; right: calc(100% + 14px); }
+  .narrow .who.mine { right: auto; left: calc(100% + 14px); }
+  .narrow .face { width: 36px; height: 36px; font-size: 13px; }
+  .narrow .who b, .narrow .who span { display: none; }
+  .msg { padding: 34px 44px; background: var(--sheet); box-shadow: var(--sheet-sh); font-size: 20px; line-height: 31px; }
+  .msg p { margin: 0 0 15.5px; }
+  .msg p:last-child { margin: 0; }
+  .memo { padding-bottom: 14px; margin: -6px 0 22px; border-bottom: 1px solid var(--separator); font-size: 16.8px; line-height: 24px; }
+  .memo span { margin-right: 20px; color: var(--secondary); font-size: 14.7px; }
+
+  .drawers { position: absolute; left: 12px; right: 12px; bottom: 0; height: 56px; z-index: 4; display: flex; align-items: center; gap: 18px; color: var(--heading); }
+  .drawers > div { display: flex; gap: 4px; }
+  .drawers .left, .drawers .right { flex: 1 1 0; min-width: 0; }
+  .drawers .right { justify-content: flex-end; }
+  .dw { height: 33.6px; padding: 0 7px 0 14px; display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; font-size: 16.8px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+  .dw svg { width: 19px; height: 19px; }
+  .dw svg.check { width: 17px; height: 17px; color: var(--check); }
+  .right .dw { padding-left: 11px; }
+  .dw em { min-width: 22px; height: 22px; padding: 0 5px; display: grid; place-items: center; border-radius: 999px; font: 700 12.3px/1 'Wavelope Sans', sans-serif; }
+  .win kbd { min-width: 20px; height: 20px; padding: 0 3px; display: grid; place-items: center; border-radius: 5px; font: 600 11.55px/1 'Wavelope Sans', sans-serif; color: color-mix(in oklab, currentColor 80%, transparent); border: 1px solid color-mix(in oklab, currentColor 30%, transparent); background: color-mix(in oklab, currentColor 6%, transparent); }
+
+  /* ---- Power through ---- */
+  .go { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; overflow: hidden; background: var(--mark); color: var(--mark-ink); }
+  .go svg, .dw .go svg { width: 14px; height: 14px; }
+  .pt { height: 33.6px; display: inline-flex; align-items: center; gap: 8px; font-size: 16.8px; font-weight: 500; white-space: nowrap; cursor: pointer; border-radius: 999px; }
+  .pt .more { font-size: 14.7px; font-weight: 400; color: var(--secondary); font-variant-numeric: tabular-nums; }
+  .narrow .pt .more { display: none; }
+  .pt.corner { padding: 0 7px 0 6px; }
+  .dw.ringed { padding-left: 6px; box-shadow: 0 0 0 2px var(--mark), var(--pill-sh); }
+  .pt.float { position: absolute; z-index: 5; left: 50%; bottom: 62px; transform: translateX(-50%); height: 37px; padding: 0 9px 0 8px; background: var(--button); color: var(--text); box-shadow: var(--raised-sh); }
+  .pt.card { position: absolute; z-index: 5; left: 12px; bottom: 64px; width: 176px; height: auto; padding: 11px 12px 12px; display: block; white-space: normal; border-radius: 12px; background: var(--button); color: var(--text); box-shadow: var(--raised-sh); }
+  .card .top { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15.75px; line-height: 22px; white-space: nowrap; }
+  .card .nx { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--separator); font-size: 14.7px; line-height: 20px; font-weight: 400; color: var(--secondary); }
+  .card .nx b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 500; color: var(--text); }
+  .pt.chip { height: 30px; padding: 0 12px 0 4px; font-size: 15.75px; background: var(--tint); color: var(--tint-ink); }
+  .pt.chip .more { color: inherit; opacity: 0.8; }
+  .narrow .pt.chip { padding: 0 4px; }
+  .narrow .pt.chip .name { display: none; }
+  .pt.band { position: absolute; z-index: 3; left: 0; right: 0; top: 56px; height: 32px; justify-content: center; border-radius: 0; font-size: 15.75px; background: var(--tint); color: var(--tint-ink); }
+  .pt.band .go { width: 20px; height: 20px; }
+  .pt.band .more { color: inherit; opacity: 0.8; }
+  .pt.band::after { content: ""; position: absolute; left: 0; bottom: 0; height: 2px; width: calc(var(--done) * 100%); background: var(--mark); }
+  .pt.rail { position: absolute; z-index: 5; right: 10px; top: 50%; transform: translateY(-50%); height: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 9px; border-radius: 0; }
+  .rail u { width: 11px; height: 3px; border-radius: 2px; background: var(--heading); opacity: 0.45; }
+  .rail u.behind { opacity: 0.16; }
+  .rail u.done { opacity: 1; background: var(--mark); }
+  .rail u.now { width: 24px; height: 5px; opacity: 1; background: var(--text); }
+  .rail .end { display: flex; gap: 7px; font-size: 14.7px; line-height: 20px; text-align: right; }
+  .rail .end .name, .rail .end .more { display: block; }
+  .narrow .rail { right: 3px; }
+  .narrow .rail .end > span:first-child { display: none; }
+  .narrow .rail u.now { width: 15px; }
+
+  /* Going on: the next one in from where it was in the list, the arrow passing through its circle,
+     the drawer it went to taking it in. */
+  @keyframes on-down { from { transform: translateY(34px); opacity: 0; } }
+  @keyframes on-up { from { transform: translateY(-34px); opacity: 0; } }
+  @keyframes pass-down { from { transform: translateY(-18px); } }
+  @keyframes pass-up { from { transform: translateY(18px); } }
+  @keyframes gulp { 40% { transform: scale(1.14); } }
+  @keyframes come { from { opacity: 0; } }
+  .went.down .col { animation: on-down 240ms ease-out; }
+  .went.up .col { animation: on-up 240ms ease-out; }
+  .went.down .go svg { animation: pass-down 320ms ease-out; }
+  .went.up .go svg { animation: pass-up 320ms ease-out; }
+  .started .pt, .started .dw.ringed { animation: come 200ms ease-out; }
+  .gulp { animation: gulp 300ms ease-out; }
+  @media (prefers-reduced-motion: reduce) { .win * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="segmented" data-key="theme"><button value="light">Light</button><button value="dark">Dark</button></div>
+  <label>Color <span class="segmented" data-key="color"><button value="ink">Ink</button><button value="gold">Gold</button><button value="blue">Blue</button></span></label>
+  <label>How many more <span class="segmented" data-key="more"><button value="on">Shown</button><button value="off">Not</button></span></label>
+  <label>Window <span class="segmented" data-key="width"><button value="1280">1280</button><button value="900">900, its narrowest</button></span></label>
+  <label>List <span class="segmented" data-key="list"><button value="sort">Sort through</button><button value="news">Latest news</button></span></label>
+</header>
+<main>
+  <nav></nav>
+  <div id="side">
+    <div id="acts"></div>
+    <div id="said"></div>
+    <div id="stage"><div class="win"></div></div>
+    <p id="caption"></p>
+    <p id="chosen-title">Chosen here, where the brief doesn’t say:</p>
+    <ul id="chosen">
+      <li><b>p</b> again, or a click on the indicator, ends it and stays on the thread. Escape ends it and goes back to the list.</li>
+      <li><b>P</b> while going down turns it round, and p while going up.</li>
+      <li>After the last thread that way it ends, back on the list. It doesn’t start over with what was skipped.</li>
+      <li><b>h</b> and <b>l</b> go to the thread before and after without sorting this one, and it stays on.</li>
+      <li>Undo brings back the thread, and the mode if it was on.</li>
+      <li>It goes through every thread in the list, read or not.</li>
+    </ul>
+  </div>
+</main>
+<script>
+// MARK: The ways, and what's on the page
+
+const WAYS = {
+  corner: ['Corner', 'The brief’s: bottom left, in the drawers’ row.', 'In the same place on every page, over nothing you read, and it takes no room. It’s built as the drawers are, so its key says how to end it. Being so quiet, and far from the text, it’s the easiest to miss, and it goes with the drawers while a reply is written.'],
+  drawer: ['On the drawer', 'The open drawer gets the arrow and a ring. No words.', 'Nothing new on the page: the list being gone through says so itself. But it never says “Power through”, and search results and a contact’s page have no open drawer to put it on.'],
+  pill: ['Floating pill', 'Raised over the page, in the middle, above the drawers.', 'Hard to miss, wherever you look. But it lies over the text you’re reading, all the way through the list, and close to where a sheet’s “Marking as read” comes up.'],
+  card: ['Floating card', 'Above the corner, in the margin, with what’s next.', 'The only one that says what you’ll get after this one. It’s one more thing to read on every thread, a sender’s name scrolls under it, and in a narrow window it covers the text.'],
+  toolbar: ['In the toolbar', 'A chip after the way back.', 'Beside the name of the list, so it reads as one: Sort through, power through. The subject has less room once it’s up there, and in a narrow window only the arrow fits.'],
+  band: ['Band on top', 'Across the window, a line along it filling as you go.', 'A mode nobody misses, with how far you are. It takes 32 points from every thread, looks like the warning over mail that may be forged, and cuts through a new sender’s purple.'],
+  rail: ['Rail', 'The list as ticks down the right edge, the arrow at its end.', 'It shows which way and how far in one look, since up and down are as in the list. A long list needs another drawing, words found in a thread have their ticks on the same edge, and its label lies over my own picture as that scrolls by.'],
+};
+const LISTS = {
+  sort: { tab: 'Inbox', name: 'Sort through', a: 'archive', d: 'later', line: 'sort', drawers: [['archive', 'Archive', 'a'], ['sort', 'Sort through', 's'], ['later', 'Get back to', 'd']] },
+  news: { tab: 'News', name: 'Latest news', a: 'newsarchive', d: 'readlater', line: 'news', drawers: [['newsarchive', 'News archive', 'a'], ['news', 'Latest news', 's'], ['readlater', 'Read later', 'd']] },
+};
+const PLACES = { archive: 'Archive', later: 'Get back to', newsarchive: 'News archive', readlater: 'Read later', trash: 'the Trash' };
+const ICONS = {
+  down: '<path d="M12 4v16"/><path d="m19 13-7 7-7-7"/>', up: '<path d="M12 20V4"/><path d="m5 11 7-7 7 7"/>',
+  left: '<path d="m15 18-6-6 6-6"/>',
+  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+};
+const icon = (name, width = 2) => `<svg class="${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+
+// theme.rs. The indicator's: its circle and the arrow on it, and a paler fill with words on it.
+// Ink the text's and a plain count's; gold the selected row's dot and a found word's chip; blue a
+// primary button's and a recipient's pill.
+const THEMES = {
+  light: {
+    background: 'oklch(0.973 0.008 88)', sheet: 'oklch(0.996 0.002 88)', text: 'oklch(0.250 0.011 78)', heading: 'oklch(0.440 0.011 78)', secondary: 'oklch(0.520 0.011 78)', separator: 'oklch(0.923 0.012 88)',
+    button: 'oklch(0.996 0.002 88)', 'selection-dot': 'oklch(0.760 0.150 82)', 'fold-light': 'oklch(0.780 0.100 240)', fold: 'oklch(0.580 0.160 250)', check: 'oklch(0.600 0.170 142)',
+    'new-fade': 'oklch(0.850 0.095 305)', 'new-text': 'oklch(0.470 0.200 305)', shadow: ['0.300 0.040 88', 0.11],
+    lines: { sort: 'oklch(0.840 0.165 88)', news: 'oklch(0.580 0.150 245)' },
+    counts: { sort: ['oklch(0.880 0.155 93)', 'oklch(0.360 0.080 75)'], later: ['oklch(0.635 0.195 27)', 'oklch(0.990 0.010 25)'], news: ['oklch(0.580 0.150 245)', 'oklch(0.990 0.008 245)'], readlater: ['oklch(0.600 0.107 192)', 'oklch(0.990 0.008 192)'] },
+    marks: {
+      ink: ['oklch(0.250 0.011 78)', 'oklch(0.996 0.002 88)', 'oklch(0.905 0.012 88)', 'oklch(0.250 0.011 78)'],
+      gold: ['oklch(0.760 0.150 82)', 'oklch(0.230 0.030 70)', 'oklch(0.930 0.100 93)', 'oklch(0.400 0.070 75)'],
+      blue: ['oklch(0.545 0.160 252)', 'oklch(1 0 0)', 'oklch(0.935 0.035 245)', 'oklch(0.430 0.130 255)'],
+    },
+  },
+  dark: {
+    background: 'oklch(0.215 0.005 70)', sheet: 'oklch(0.250 0.006 70)', text: 'oklch(0.880 0.010 85)', heading: 'oklch(0.770 0.010 80)', secondary: 'oklch(0.705 0.011 75)', separator: 'oklch(0.295 0.006 70)',
+    button: 'oklch(0.290 0.008 70)', 'selection-dot': 'oklch(0.820 0.140 86)', 'fold-light': 'oklch(0.800 0.090 235)', fold: 'oklch(0.620 0.130 245)', check: 'oklch(0.760 0.150 142)',
+    'new-fade': 'oklch(0.370 0.120 305)', 'new-text': 'oklch(0.740 0.150 305)', shadow: ['0 0 0', 0.45],
+    lines: { sort: 'oklch(0.740 0.120 90)', news: 'oklch(0.690 0.125 243)' },
+    counts: { sort: ['oklch(0.760 0.125 90)', 'oklch(0.240 0.045 80)'], later: ['oklch(0.580 0.140 27)', 'oklch(0.950 0.012 25)'], news: ['oklch(0.560 0.120 243)', 'oklch(0.975 0.008 243)'], readlater: ['oklch(0.540 0.090 192)', 'oklch(0.975 0.008 192)'] },
+    marks: {
+      ink: ['oklch(0.880 0.010 85)', 'oklch(0.215 0.005 70)', 'oklch(0.340 0.007 70)', 'oklch(0.880 0.010 85)'],
+      gold: ['oklch(0.820 0.140 86)', 'oklch(0.200 0.040 80)', 'oklch(0.340 0.050 85)', 'oklch(0.860 0.090 88)'],
+      blue: ['oklch(0.720 0.130 240)', 'oklch(0.210 0.030 250)', 'oklch(0.330 0.050 245)', 'oklch(0.870 0.060 240)'],
+    },
+  },
+};
+// theme.rs's layers: how dark, how far down, blur, spread.
+const SHADOWS = {
+  pill: [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0]], row: [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.4, 3, 8, -2]],
+  sheet: [[0.55, 0, 0, 0.5], [0.6, 1, 3, 0], [0.5, 8, 24, -4], [0.35, 24, 48, -12]], raised: [[2.2, 0, 0, 0.5], [1.1, 6, 5, 0], [0.9, 16, 12, 0]],
+};
+const shadow = (layers, [color, alpha]) => layers.map(([a, y, blur, spread]) => `0 ${y}px ${blur}px ${spread}px oklch(${color} / ${(a * alpha).toFixed(3)})`).join(', ');
+
+// Each list newest first. A thread: its list, subject, unread, and its messages (who, when, text).
+// A `!` before a name: a new sender.
+const MAIL = [
+  ['sort', 'Tickets for Friday', 1, [['Jana Nováková', '20 minutes ago', 'I got us four seats in the third row, a little to the left. The doors open at seven and it starts at half past.|Shall we eat before? There’s a new place around the corner, and I can book a table for half past five.']]],
+  ['sort', 'Kitchen: the last two offers', 1, [
+    ['Maria Chen', 'Yesterday', 'Both offers are in. The first is cheaper but wants eight weeks, the second could start on the 11th and be done by the end of the month.|I’d go with the second. The difference is about what we’d spend on eating out for the extra month anyway.'],
+    ['Me', '3 hours ago', 'The second sounds right to me too. Do they take the old cupboards away, or is that extra?'],
+    ['Maria Chen', '1 hour ago', 'They take them away, it’s in the price. The only thing that isn’t is the tap, which we’d buy ourselves.|They need an answer by Thursday to keep the date. If you’re happy with it I’ll sign tonight and send you a copy.|One more thing: they asked whether we want the sockets moved while the wall is open. I said yes to the two by the window and no to the one behind the fridge. Tell me if you see it differently.|The plan with the measurements is on the table in the hall. Have a look at the corner by the door, it’s tighter than I thought: 62 centimetres, and the drawer needs 58 to open.']]],
+  ['sort', 'A question about your talk', 1, [['!Lukas Berger', '4 hours ago', 'Hello, I was at your talk on offline-first apps last month and it stayed with me on the train home.|You said that conflicts are mostly a design question. Do you have an example where you changed the design so that a conflict couldn’t happen at all? I’m writing a short piece about it and would love to quote you.']]],
+  ['sort', 'Numbers for November', 0, [['Sarah Miller', 'Yesterday', 'Here are the numbers for November. New accounts are up by a tenth, cancellations are where they were in the summer.|The yearly plans did better than I expected. I’ll have the details by region on Monday.']]],
+  ['sort', 'Chata cez víkend', 0, [['Peter Horváth', 'Tuesday', 'Čau, chata je cez víkend voľná, kľúče sú u suseda. Drevo je nasekané, len treba priniesť vodu.|Keby ste išli už v piatok, dajte vedieť, zakúrim vopred.']]],
+  ['sort', 'Your parcel is at the pick-up point', 0, [['Parcel Post', 'Monday', 'Your parcel is ready. You can pick it up until Saturday, every day from 7 to 21. Bring the code 0000.']]],
+  ['news', 'Issue #218: Files that outlive their apps', 1, [['The Weekly Byte', '1 hour ago', 'This week: why plain files are having a moment, and what it takes for a format to be readable in thirty years.|We asked five people who maintain old formats what they’d do differently. All five said the same thing: write down why, not only how.|Also in this issue: a tour of a museum of keyboards, a font drawn by a robot arm, and a reader’s setup built around one very long table.']]],
+  ['news', 'Faster builds without trying', 1, [['Rust Digest', '5 hours ago', 'Three settings that most projects can turn on today, what each of them gains, and when not to.|The numbers are from eleven open source projects of different sizes. The smallest gained the most.']]],
+  ['news', 'Five launches worth a look', 0, [['Launchpad Daily', 'Yesterday', 'A calendar on paper that syncs, a lamp that knows when the sun sets, and three more.']]],
+  ['news', 'What to cook in January', 0, [['Slow Kitchen', 'Sunday', 'Four soups that are better the next day, and the bread to go with them.|If you make only one, make the one with white beans. It takes ten minutes of work and three hours of doing something else.']]],
+  ['news', 'Issue #217: The quiet web', 0, [['The Weekly Byte', '24 December', 'Personal sites are back, or they never left. We went through four hundred of them and picked twelve.']]],
+];
+const HUES = { 'Jana Nováková': 20, 'Maria Chen': 190, 'Lukas Berger': 305, 'Sarah Miller': 145, 'Peter Horváth': 250, 'Parcel Post': 75, 'The Weekly Byte': 265, 'Rust Digest': 45, 'Launchpad Daily': 340, 'Slow Kitchen': 120, Me: 230 };
+
+// MARK: State
+
+const CHOICES = { way: Object.keys(WAYS), theme: ['light', 'dark'], color: ['ink', 'gold', 'blue'], more: ['on', 'off'], width: ['1280', '900'], list: Object.keys(LISTS) };
+const options = { way: 'corner', theme: 'light', color: 'gold', more: 'on', width: '1280', list: 'sort' };
+const link = new URLSearchParams(location.hash.slice(1));
+for (const [key, values] of Object.entries(CHOICES)) if (values.includes(link.get(key))) options[key] = link.get(key);
+
+// `at`: the thread open, or null on the list. `power`: 'down', 'up' or null. `run`: the list as it
+// was when it was turned on, for how far it is.
+let state, undos;
+function start(power, at) {
+  undos = [];
+  const mail = MAIL.map(([list, subject, unread, messages], id) => ({ id, list, subject, unread: !!unread, messages: messages.map(([who, when, text]) => ({ who: who.replace('!', ''), isNew: who[0] === '!', when, text: text.split('|') })) }));
+  state = { mail, at: null, sel: null, power: null, run: [] };
+  const rows = ids();
+  state.sel = rows[0];
+  if (at) state.at = state.sel = rows[Math.min(at, rows.length) - 1];
+  if (power) { state.power = power; state.run = rows; state.at ??= power === 'down' ? rows[0] : rows.at(-1); }
+}
+const mailOf = (id) => state.mail.find((m) => m.id === id);
+const ids = () => state.mail.filter((m) => m.list === options.list).map((m) => m.id);
+const ahead = () => { const rows = ids(), i = rows.indexOf(state.at); return state.power === 'down' ? rows.slice(i + 1) : rows.slice(0, i).reverse(); };
+
+// MARK: Drawing
+
+const $ = (query) => document.querySelector(query);
+const arrow = () => `<span class="go">${icon(state.power, 3)}</span>`;
+const howMany = () => { const n = ahead().length; return options.more === 'off' ? '' : `<span class="more">${n ? `${n} more` : 'last one'}</span>`; };
+const NAME = '<span class="name">Power through</span>', KEY = '<kbd>P</kbd>';
+
+const INDICATORS = {
+  corner: () => `<span class="pt corner" data-act="end">${arrow()}${NAME}${howMany()}${KEY}</span>`,
+  drawer: () => '',
+  pill: () => `<div class="pt float" data-act="end">${arrow()}${NAME}${howMany()}${KEY}</div>`,
+  card: () => {
+    const [next, ...rest] = ahead().map(mailOf);
+    const more = options.more === 'on' && rest.length ? `<div style="margin-top:4px">and ${rest.length} more</div>` : '';
+    return `<div class="pt card" data-act="end"><div class="top">${arrow()}Power through</div><div class="nx">${next ? `Next<b>${next.subject}</b>${next.messages[0].who}${more}` : 'This is the last one.'}</div></div>`;
+  },
+  toolbar: () => `<span class="pt chip" data-act="end">${arrow()}${NAME}${howMany()}</span>`,
+  band: () => { const done = state.run.filter((id) => mailOf(id).list !== options.list).length; return `<div class="pt band" data-act="end" style="--done:${done / state.run.length}">${arrow()}${NAME}${howMany()}${KEY}</div>`; },
+  rail: () => {
+    const to = ahead(), end = `<span class="end"><span>${NAME}${howMany()}</span>${arrow()}</span>`;
+    const ticks = state.run.map((id) => `<u class="${id === state.at ? 'now' : mailOf(id).list !== options.list ? 'done' : to.includes(id) ? '' : 'behind'}"></u>`).join('');
+    return `<div class="pt rail" data-act="end">${state.power === 'up' ? end : ''}${ticks}${state.power === 'down' ? end : ''}</div>`;
+  },
+};
+
+// The line under a list's name (underline.rs): a shallow arc, its ends fading out.
+const underline = (color) => `<svg viewBox="0 0 100 7" preserveAspectRatio="none"><defs><linearGradient id="u"><stop offset="0" stop-color="${color}" stop-opacity="0"/><stop offset="0.22" stop-color="${color}"/><stop offset="0.78" stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs><path fill="url(#u)" d="M0 3.2Q50-1.2 100 3.2V6.2Q50 3.8 0 6.2Z"/></svg>`;
+const initials = (who) => who.replace('The ', '').split(' ').map((word) => word[0]).join('').slice(0, 2);
+
+function listPage() {
+  const rows = ids().map(mailOf), { name, line } = LISTS[options.list];
+  return `<div class="title list"><span>${name}${underline(THEMES[options.theme].lines[line])}</span></div>${rows.map((m) => `<div class="row ${m.unread ? 'unread' : ''} ${m.id === state.sel ? 'sel' : ''}" data-open="${m.id}"><div class="subj">${m.subject}</div><div class="pv"><b>${m.messages.at(-1).who}</b>${m.messages.at(-1).text[0]}</div></div>`).join('') || '<div class="none">All sorted.</div>'}`;
+}
+function threadPage(m) {
+  const sender = m.messages.some((message) => message.isNew) ? '<div class="sender"><b>New sender:</b> lukas@example.com</div>' : '';
+  return `<div class="title">${m.subject}</div>${sender}${m.messages.map(({ who, when, text }) => `<div class="sw"><div class="who ${who === 'Me' ? 'mine' : ''}"><div class="face" style="--h:${HUES[who]}">${initials(who)}</div><b>${who}</b><span>${when}</span></div><div class="msg"><div class="memo"><span>To</span>${who === 'Me' ? 'Maria Chen' : 'You'}</div>${text.map((p) => `<p>${p}</p>`).join('')}</div></div>`).join('')}`;
+}
+function drawer([id, name, key], gulped) {
+  const n = state.mail.filter((m) => m.list === id).length, colors = THEMES[options.theme].counts[id];
+  const count = !colors ? '' : n ? `<em style="background:${colors[0]};color:${colors[1]}">${n}</em>` : icon('check', 3.4);
+  const open = id === options.list, ringed = open && state.power && options.way === 'drawer';
+  return `<span class="dw ${open ? 'open' : ''} ${ringed ? 'ringed' : ''} ${gulped === id ? 'gulp' : ''}" ${open ? 'data-act="list"' : ''}>${ringed ? arrow() : ''}${name}${count}<kbd>${key.toUpperCase()}</kbd></span>`;
+}
+
+// `how`: what just happened, for what moves: { went: 'down' | 'up', started, gulped: a drawer }.
+function draw(how = {}) {
+  const thread = state.at === null ? null : mailOf(state.at), { tab, name, drawers } = LISTS[options.list];
+  const sign = state.power ? INDICATORS[options.way]() : '', inside = { corner: 1, toolbar: 1 }[options.way];
+  const win = $('.win');
+  win.className = ['win', `way-${options.way}`, options.width === '900' && 'narrow', state.power && 'going', how.went && `went ${how.went}`, how.started && 'started'].filter(Boolean).join(' ');
+  win.innerHTML = `${thread?.messages.some((m) => m.isNew) ? '<div class="fade"></div>' : ''}
+    <div class="page"><div class="scroll"><div class="col">${thread ? threadPage(thread) : listPage()}</div></div></div>
+    <div class="bar"><div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+      <div class="leading">${thread ? `<span class="back" data-act="list">${icon('left')}${name}</span>` : ''}${options.way === 'toolbar' ? sign : ''}</div>
+      <div class="tabs">${['Inbox', 'Writings', 'News', 'Contacts'].map((t) => `<span class="tab ${t === tab ? 'open' : ''}" data-tab="${t}">${t}</span>`).join('')}</div><div class="small">${thread ? thread.subject : ''}</div>
+      <div class="icons"><span>${icon('search')}</span><span>${icon('pen')}</span><span>${icon('more')}</span></div></div>
+    <div class="drawers"><div class="left">${options.way === 'corner' ? sign : ''}</div><div>${drawers.map((d) => drawer(d, how.gulped)).join('')}</div>
+      <div class="right">${[['ban', 'E'], ['shield', 'X'], ['trash', 'T']].map(([name, key]) => `<span class="dw ${how.gulped === name ? 'gulp' : ''}">${icon(name)}<kbd>${key}</kbd></span>`).join('')}</div></div>
+    ${inside ? '' : sign}`;
+  // The subject up in the toolbar, as much of it as fits evenly between what's at its sides.
+  const leading = $('.leading'), scroll = $('.scroll');
+  $('.small').style.maxWidth = `${options.width - 2 * Math.max(194, leading.offsetLeft + leading.offsetWidth + 16)}px`;
+  scroll.onscroll = () => $('.bar').classList.toggle('risen', !!thread && scroll.scrollTop > 45);
+  acts();
+}
+function acts() {
+  const list = LISTS[options.list], open = state.at !== null, some = ids().length > 0;
+  const label = (dir) => (state.power === dir ? 'End' : state.power ? 'Turn round' : open ? 'Power through from here' : 'Power through');
+  const buttons = [['down', `${label('down')} ↓`, 'p', some], ['up', `${label('up')} ↑`, 'P', some], ['a', PLACES[list.a], 'a', some], ['d', PLACES[list.d], 'd', some], ['t', 'Trash', 't', some],
+    ['next', 'Skip', state.power === 'up' ? 'h' : 'l', open], ['list', 'Back to the list', 'esc', open], ['undo', 'Undo', 'z', undos.length], ['again', 'Start over', 'r', true]];
+  $('#acts').innerHTML = buttons.map(([act, text, key, on]) => `<button data-act="${act}" ${on ? '' : 'disabled'}>${text}<kbd>${key}</kbd></button>`).join('');
+}
+function dress() {
+  const { lines, counts, marks, shadow: dark, ...colors } = THEMES[options.theme], win = $('.win');
+  for (const [name, value] of Object.entries(colors)) win.style.setProperty(`--${name}`, value);
+  ['mark', 'mark-ink', 'tint', 'tint-ink'].forEach((name, i) => win.style.setProperty(`--${name}`, marks[options.color][i]));
+  for (const [name, layers] of Object.entries(SHADOWS)) win.style.setProperty(`--${name}-sh`, shadow(layers, dark));
+  // layout.rs: names in the margins where there's room for them, or only pictures.
+  win.style.setProperty('--w', `${options.width}px`);
+  win.style.setProperty('--sheet-w', `${options.width === '900' ? 900 - 2 * (36 + 14 + 10) : 880}px`);
+  document.body.classList.toggle('dark', options.theme === 'dark');
+  document.querySelectorAll('.segmented button').forEach((b) => b.classList.toggle('on', options[b.parentNode.dataset.key] === b.value));
+  $('nav').innerHTML = Object.entries(WAYS).map(([id, [name, text]], i) => `<button class="item ${id === options.way ? 'on' : ''}" value="${id}"><i>${i + 1}</i><b>${name}</b><p>${text}</p></button>`).join('');
+  $('#caption').innerHTML = `<b>${WAYS[options.way][0]}.</b> ${WAYS[options.way][2]}`;
+  fit();
+}
+function fit() {
+  const scale = Math.min(1, $('#stage').clientWidth / options.width);
+  $('.win').style.transform = `scale(${scale})`;
+  $('#stage').style.height = `${820 * scale}px`;
+}
+const say = (text) => { $('#said').textContent = text; };
+
+// MARK: What the keys do
+
+const WHICH = { down: 'down the list, toward older mail', up: 'up the list, toward newer mail' };
+const remember = () => undos.push(structuredClone(state));
+function power(dir) {
+  const rows = ids();
+  if (!rows.length) return;
+  if (state.power === dir) return end();
+  const turned = state.power, from = state.at;
+  state.power = dir;
+  state.run = turned ? state.run : rows;
+  state.at ??= dir === 'down' ? rows[0] : rows.at(-1);
+  say(turned ? `Turned round: ${WHICH[dir]}.` : from === null ? `Power through, from the ${dir === 'down' ? 'newest' : 'oldest'}, ${WHICH[dir]}.` : `Power through from this thread, ${WHICH[dir]}.`);
+  draw({ started: !turned, went: from === null || turned ? dir : null });
+}
+function end() {
+  if (!state.power) return;
+  state.power = null;
+  say('Power through is off. Sorting this thread goes back to the list.');
+  draw();
+}
+function toList() {
+  if (state.at === null) return;
+  say(state.power ? 'Power through is off, back on the list.' : 'Back on the list.');
+  Object.assign(state, { sel: state.at, at: null, power: null });
+  draw();
+}
+function sort(key) {
+  const m = mailOf(state.at ?? state.sel), to = key === 't' ? 'trash' : LISTS[options.list][key];
+  if (!m || m.list !== options.list) return;
+  remember();
+  const rows = ids(), i = rows.indexOf(m.id), next = state.power && ahead()[0], dir = state.power;
+  m.list = to;
+  if (key === 'a') m.unread = false;
+  const did = `“${m.subject}” to ${PLACES[to]}.`;
+  if (next !== null && next !== undefined && dir) {
+    state.at = next;
+    say(`${did} On to the next one ${dir}.`);
+    return draw({ went: dir, gulped: to });
+  }
+  say(dir ? `${did} That was the last one ${dir}, so Power through is off.` : state.at === null ? did : `${did} Power through is off, so back to the list.`);
+  Object.assign(state, { at: null, power: null, sel: rows[i + 1] ?? rows[i - 1] ?? null });
+  draw({ gulped: to });
+}
+function step(by) {
+  const rows = ids(), open = state.at !== null, to = rows[rows.indexOf(open ? state.at : state.sel) + by];
+  if (to === undefined) return;
+  if (open) { state.at = to; say(state.power ? 'Skipped, still going.' : ''); draw({ went: by > 0 ? 'down' : 'up' }); } else { state.sel = to; draw(); }
+}
+function openThread(id) { if (id === null) return; state.at = state.sel = id; say('Open on its own: sorting it goes back to the list.'); draw(); }
+function undo() { if (undos.length) { state = undos.pop(); say(state.power ? 'Undone: the thread’s back, and Power through is on.' : 'Undone.'); draw(); } }
+function set(change) {
+  const list = options.list;
+  Object.assign(options, change);
+  history.replaceState(null, '', '#' + new URLSearchParams(options));
+  if (options.list !== list) { Object.assign(state, { at: null, power: null, run: [] }); state.sel = ids()[0] ?? null; say(''); }
+  dress(); draw();
+}
+const turn = (key) => { const all = CHOICES[key]; set({ [key]: all[(all.indexOf(options[key]) + 1) % all.length] }); };
+const way = (by) => { const all = CHOICES.way; set({ way: all[(all.indexOf(options.way) + by + all.length) % all.length] }); };
+
+const ACTS = {
+  down: () => power('down'), up: () => power('up'), end, list: toList, undo, a: () => sort('a'), d: () => sort('d'), t: () => sort('t'),
+  next: () => step(state.power === 'up' ? -1 : 1), again: () => { start('down'); say(''); draw({ started: true }); },
+};
+const KEYS = {
+  p: ACTS.down, P: ACTS.up, a: ACTS.a, d: ACTS.d, t: ACTS.t, z: undo, r: ACTS.again, Escape: toList, Enter: () => state.at === null && openThread(state.sel),
+  h: () => state.at !== null && step(-1), l: () => state.at !== null && step(1), j: () => state.at === null && step(1), k: () => state.at === null && step(-1),
+  ArrowRight: () => way(1), ArrowLeft: () => way(-1), n: () => turn('list'), c: () => turn('color'), m: () => turn('more'), w: () => turn('width'), y: () => turn('theme'),
+};
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const picked = CHOICES.way[+e.key - 1], act = KEYS[e.key];
+  if (picked) set({ way: picked });
+  else if (act) act();
+  else return;
+  e.preventDefault();
+});
+$('header').onclick = (e) => { const key = e.target.parentNode.dataset.key; if (key && e.target.value) set({ [key]: e.target.value }); };
+$('nav').onclick = (e) => { const item = e.target.closest('.item'); if (item) set({ way: item.value }); };
+$('#side').onclick = (e) => {
+  const act = e.target.closest('[data-act]'), row = e.target.closest('[data-open]'), tab = e.target.closest('[data-tab]');
+  if (act) ACTS[act.dataset.act]();
+  else if (row) openThread(+row.dataset.open);
+  else if (tab && ['Inbox', 'News'].includes(tab.dataset.tab)) set({ list: tab.dataset.tab === 'News' ? 'news' : 'sort' });
+};
+// A button clicked here doesn't keep the keyboard: Return would press it again.
+addEventListener('click', () => document.activeElement?.blur());
+addEventListener('resize', fit);
+
+const asked = link.get('power') ?? 'down';
+start(['down', 'up'].includes(asked) ? asked : null, +link.get('at'));
+dress(); draw();
+if (link.has('scroll')) $('.scroll').scrollTop = +link.get('scroll');
+</script>
+</body>
+</html>
