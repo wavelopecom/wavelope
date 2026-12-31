@@ -2387,9 +2387,49 @@ fn a_card_the_server_doesnt_list_is_gone_only_once_it_says_so() {
     let client = engine.client.clone().unwrap();
     engine.pass(&client).unwrap();
     assert!(nina(&store).approved, "it's there all the same");
+    let state = store.sync_value("card_state").unwrap();
+    assert_ne!(state.as_deref(), Some("c1"), "read whole");
     there.store(false, Ordering::Relaxed);
     engine.pass(&client).unwrap();
     assert!(!nina(&store).approved, "deleted");
+}
+
+#[test]
+fn a_record_the_server_couldnt_give_isnt_written_over_and_is_read_again() {
+    let blocked = ninas(2, json!({"approved": false, "blocked": true}));
+    let failing = Arc::new(AtomicBool::new(true));
+    let fails = failing.clone();
+    let (_dir, store, mut engine, fake) =
+        changed_elsewhere(blocked, None, move |method, arguments| match method {
+            "download" if fails.load(Ordering::Relaxed) => Some(Err("500")),
+            // The address book read whole: there's nothing in it.
+            "ContactCard/query" => Some(Ok(json!({"ids": [], "queryState": "q1"}))),
+            "ContactCard/get" => Some(Ok(
+                json!({"state": "c3", "list": [], "notFound": arguments["ids"]}),
+            )),
+            _ => None,
+        });
+    let client = engine.client.clone().unwrap();
+    for _ in 0..3 {
+        engine.pass(&client).unwrap();
+        // Neither what the card's deletion would make of her, nor what the record says.
+        assert!(nina(&store).approved && !nina(&store).blocked);
+    }
+    assert_eq!(fake.asked("download").len(), 2, "left alone for a while");
+    for set in fake.asked("Email/set") {
+        assert!(set["create"].is_null(), "no record");
+    }
+    assert_eq!(fake.asked("ContactCard/set"), Vec::<Value>::new());
+    failing.store(false, Ordering::Relaxed);
+    engine.refused = Refused::default();
+    engine.pass(&client).unwrap();
+    assert!(nina(&store).blocked && !nina(&store).approved);
+    let hers = |row: &crate::store::cards::CardRow| row.id == "C1";
+    assert!(!store.card_rows().unwrap().iter().any(hers), "gone too");
+    engine.pass(&client).unwrap();
+    for set in fake.asked("Email/set") {
+        assert!(set["create"].is_null(), "no record");
+    }
 }
 
 #[test]

@@ -28,7 +28,7 @@ const FINDING: usize = 200;
 const READ_ONLY: &str = "the token is read-only";
 
 /// How long a change that failed `attempts` times waits before it's tried again.
-fn retry_after(attempts: u32) -> chrono::Duration {
+pub(super) fn retry_after(attempts: u32) -> chrono::Duration {
     let seconds = 30i64.saturating_mul(1 << attempts.min(7));
     chrono::Duration::seconds(seconds.min(60 * 60))
 }

@@ -483,6 +483,55 @@ fn a_change_that_went_after_another_macs_and_was_undone_puts_back_whats_here() {
 }
 
 #[test]
+fn a_record_that_couldnt_be_read_isnt_written_over() {
+    let store = Store::open_in_memory().unwrap();
+    let mut server = Vec::new();
+    store.set_signature(Language::EnglishUs, "Mine").unwrap();
+    write_all(&store, &mut server, at(0));
+    let find = |server: &[(RecordFile, String)]| {
+        (server.iter())
+            .rfind(|(file, _)| file.uid == "signatures")
+            .cloned()
+            .unwrap()
+    };
+    let (file, id) = find(&server);
+    let header = |revision| RecordHeader {
+        revision,
+        ..file.header().unwrap()
+    };
+    // Another Mac wrote the next, in a later format, and destroyed this one.
+    store.record_unread(&header(2), "theirs", false).unwrap();
+    store.record_message_gone(&id).unwrap();
+    assert!(store.is_record_message("theirs").unwrap());
+    let unread = |store: &Store| {
+        let unread = store.unread_records().unwrap();
+        (unread.get("signatures")).map(|record| (record.revision, record.jmap_id.clone()))
+    };
+    assert_eq!(write_all(&store, &mut server, at(1)), 0);
+    store.set_signature(Language::EnglishUs, "Changed").unwrap();
+    assert_eq!(write_all(&store, &mut server, at(1)), 0, "nor a change");
+    // One after it can't be read either: the first is only to destroy. An earlier one isn't
+    // looked at.
+    store.record_unread(&header(3), "later", false).unwrap();
+    store.record_unread(&header(2), "earlier", false).unwrap();
+    assert_eq!(unread(&store), Some((3, "later".into())));
+    assert_eq!(store.stale_records().unwrap(), ["theirs"]);
+    // A damaged one is no one's: a change here goes after it, but only a change.
+    store.record_unread(&header(3), "later", true).unwrap();
+    assert_eq!(write_all(&store, &mut server, at(2)), 1);
+    assert_eq!(find(&server).0.revision, 4);
+    assert_eq!(unread(&store), None);
+    assert_eq!(store.stale_records().unwrap(), ["later", "theirs"]);
+    store.record_unread(&header(5), "damaged", true).unwrap();
+    store.record_message_gone(&find(&server).1).unwrap();
+    assert_eq!(write_all(&store, &mut server, at(3)), 0);
+    // Gone from the server, it's written again as it is here.
+    store.record_message_gone("damaged").unwrap();
+    assert_eq!(unread(&store), None);
+    assert_eq!(write_all(&store, &mut server, at(4)), 1);
+}
+
+#[test]
 fn a_new_databases_record_takes_the_accounts_and_one_never_written_loses() {
     let a = Store::open_in_memory().unwrap();
     let mut server = Vec::new();

@@ -23,6 +23,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::cards::CARD_STATE;
 use super::rows::{parse_timestamp, timestamp};
 use super::{ContactId, EmailId, Store};
 use crate::spelling::Language;
@@ -59,6 +60,8 @@ pub const TOMBSTONE_DAYS: i64 = 90;
 pub const SETTINGS: [&str; 3] = ["add_diacritics", "full_dates", "small_squares"];
 /// Which database wrote a record (`RecordFile::database`), in `settings`.
 const DATABASE_ID: &str = "database_id";
+/// The records on the server that couldn't be read (`Unread`), by their uids, in `sync_state`.
+const UNREAD: &str = "unread_records";
 
 /// SQL for a new contact's `uid`: a random (version 4) UUID's URN.
 const NEW_UID: &str = "'urn:uuid:' || lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) ||
@@ -213,16 +216,44 @@ impl RecordFile {
             .read_to_end(&mut json)
             // The record's fault, not the connection's: no `io::Error` (`jmap::unreachable`).
             .map_err(|error| anyhow!("ungzipping a record: {error}"))?;
-        let file: RecordFile = serde_json::from_slice(&json).context("reading a record")?;
-        if file.wavelope > FORMAT {
-            bail!(
-                "record {} is in a later format ({}) than this Wavelope reads ({FORMAT})",
-                file.uid,
-                file.wavelope
-            );
+        // Its format first: what else a later one has, this Wavelope may not read at all.
+        #[derive(Deserialize)]
+        struct Format {
+            wavelope: u32,
         }
-        Ok(file)
+        let Format { wavelope } = serde_json::from_slice(&json).context("reading a record")?;
+        if wavelope > FORMAT {
+            return Err(LaterFormat(wavelope).into());
+        }
+        serde_json::from_slice(&json).context("reading a record")
     }
+}
+
+/// A record is in a format later than this Wavelope reads: nothing's wrong with it.
+#[derive(Debug)]
+pub struct LaterFormat(pub u32);
+
+impl std::fmt::Display for LaterFormat {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let later = self.0;
+        write!(
+            f,
+            "it's in a later format ({later}) than this Wavelope reads ({FORMAT})"
+        )
+    }
+}
+
+impl std::error::Error for LaterFormat {}
+
+/// A record the server has that this database couldn't read (`Store::unread_records`): what's
+/// here isn't written over it, nor is their card read or written, till it's read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unread {
+    /// The server's message for it.
+    pub jmap_id: String,
+    pub revision: i64,
+    /// No Wavelope could read it: nothing waits for it, and a change made here goes after it.
+    pub damaged: bool,
 }
 
 /// A picture's digest, which a contact's fields name (FNV-1a, 64 bits, in hex): changed, it's
@@ -423,13 +454,68 @@ impl Store {
     /// forgotten, nothing marked changed, so a later revision from another Mac (which destroyed
     /// it) is applied as ever. Whether it was a record's.
     pub fn record_message_gone(&self, jmap_id: &str) -> Result<bool> {
+        let unread = self.no_longer_unread(jmap_id)?;
         self.connection
             .execute("DELETE FROM stale_records WHERE jmap_id = ?1", [jmap_id])?;
         let forgotten = self.connection.execute(
             "UPDATE records SET jmap_id = NULL WHERE jmap_id = ?1",
             [jmap_id],
         )?;
-        Ok(forgotten > 0)
+        Ok(forgotten > 0 || unread)
+    }
+
+    /// The records on the server that couldn't be read, by their uids.
+    pub fn unread_records(&self) -> Result<BTreeMap<String, Unread>> {
+        match self.sync_value(UNREAD)? {
+            Some(unread) => serde_json::from_str(&unread).context("which records are unread"),
+            None => Ok(BTreeMap::new()),
+        }
+    }
+
+    /// Record `header`, the server's message `jmap_id`, couldn't be read (`Unread`), and is to
+    /// be tried again: the server didn't give it, it's in a later format, or it's `damaged`.
+    pub fn record_unread(&self, header: &RecordHeader, jmap_id: &str, damaged: bool) -> Result<()> {
+        self.in_transaction(|store| {
+            store.replaces_unread(&header.uid, header.revision)?;
+            let mut unread = store.unread_records()?;
+            // An earlier one than another unread doesn't matter.
+            if (unread.get(&header.uid)).is_some_and(|later| later.revision > header.revision) {
+                return Ok(());
+            }
+            let this = Unread {
+                jmap_id: jmap_id.to_string(),
+                revision: header.revision,
+                damaged,
+            };
+            unread.insert(header.uid.clone(), this);
+            store.set_sync_value(UNREAD, &serde_json::to_string(&unread)?)
+        })
+    }
+
+    /// Record `uid` has this `revision` now: an earlier one that couldn't be read, if there's
+    /// one, is to destroy.
+    fn replaces_unread(&self, uid: &str, revision: i64) -> Result<()> {
+        match self.unread_records()?.get(uid) {
+            Some(unread) if unread.revision < revision => self.add_stale(&unread.jmap_id),
+            _ => Ok(()),
+        }
+    }
+
+    /// The server's message `jmap_id` was read, or is gone or to destroy. If it couldn't be read
+    /// before, the address book is read whole again, for the cards passed over meanwhile
+    /// (`Store::card_seen`). Whether it couldn't.
+    pub fn no_longer_unread(&self, jmap_id: &str) -> Result<bool> {
+        let mut unread = self.unread_records()?;
+        let had = unread.len();
+        unread.retain(|_, record| record.jmap_id != jmap_id);
+        if unread.len() == had {
+            return Ok(false);
+        }
+        self.in_transaction(|store| {
+            store.delete_sync_value(CARD_STATE)?;
+            store.set_sync_value(UNREAD, &serde_json::to_string(&unread)?)
+        })?;
+        Ok(true)
     }
 
     /// The uid of the record whose message on the server is `jmap_id`, if one's is.
@@ -454,14 +540,16 @@ impl Store {
     }
 
     /// Whether the server's message `jmap_id` is known here as a record's: the one written or read
-    /// last, or one replaced since and still to destroy.
+    /// last, one replaced since and still to destroy, or one that couldn't be read.
     pub fn is_record_message(&self, jmap_id: &str) -> Result<bool> {
-        Ok(self.connection.query_row(
+        let known: bool = self.connection.query_row(
             "SELECT EXISTS (SELECT 1 FROM records WHERE jmap_id = ?1)
                  OR EXISTS (SELECT 1 FROM stale_records WHERE jmap_id = ?1)",
             [jmap_id],
             |row| row.get(0),
-        )?)
+        )?;
+        let unread = self.unread_records()?;
+        Ok(known || unread.values().any(|record| record.jmap_id == jmap_id))
     }
 
     /// Contact `id` has a record from now on (edited, merged), if they hadn't one. Its `uid`.
@@ -489,6 +577,7 @@ impl Store {
     }
 
     fn add_stale(&self, jmap_id: &str) -> Result<()> {
+        self.no_longer_unread(jmap_id)?;
         self.connection.execute(
             "INSERT OR IGNORE INTO stale_records (jmap_id) VALUES (?1)",
             [jmap_id],
@@ -648,11 +737,19 @@ impl Store {
     /// The records to write to the server: each one changed here whose fields came out otherwise
     /// than as it was last written or read (a change that's been undone writes nothing), or
     /// that's never been written, as its next revision, written by `database` at `now`; and the
-    /// tombstones kept long enough. Those that came out the same are looked at no more.
+    /// tombstones kept long enough. Those that came out the same are looked at no more. One the
+    /// server has a revision of that couldn't be read (`Unread`) is left, as what's here would
+    /// go over what another Mac wrote; if that's damaged, only till it's changed here.
     pub fn records_to_write(&self, database: &str, now: DateTime<Utc>) -> Result<Vec<ToWrite>> {
+        let unread = self.unread_records()?;
         let mut writes = Vec::new();
         for row in self.record_rows()? {
-            let Some(revision) = row.revision.checked_add(1) else {
+            let unread = unread.get(&row.uid);
+            if unread.is_some_and(|unread| !unread.damaged || row.changed == 0) {
+                continue;
+            }
+            let last = unread.map_or(row.revision, |unread| unread.revision.max(row.revision));
+            let Some(revision) = last.checked_add(1) else {
                 log::error!("record {} has no revision after its last", row.uid);
                 continue;
             };
@@ -663,6 +760,7 @@ impl Store {
                 continue;
             }
             let expired = row.kind == RecordKind::Tombstone
+                && unread.is_none()
                 && row
                     .gone_at
                     .is_some_and(|gone| now - gone > Duration::days(TOMBSTONE_DAYS));
@@ -679,7 +777,7 @@ impl Store {
                 continue;
             }
             let current = self.current_record(&row)?;
-            if row.jmap_id.is_some() && !Self::differs(&row, &current) {
+            if (row.jmap_id.is_some() || unread.is_some()) && !Self::differs(&row, &current) {
                 self.connection.execute(
                     "UPDATE records SET changed = 0 WHERE uid = ?1 AND changed = ?2",
                     params![row.uid, row.changed],
@@ -696,12 +794,27 @@ impl Store {
         Ok(writes)
     }
 
-    /// The records with a change here still to write, each with its contact, if it has one.
+    /// The records with a change here still to write, and those to be read again
+    /// (`records_to_read_again`), each with its contact, if it has one here.
     pub(super) fn records_waiting(&self) -> Result<BTreeMap<String, Option<ContactId>>> {
         let mut statement = (self.connection)
             .prepare_cached("SELECT uid, contact_id FROM records WHERE changed > 0")?;
         let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut waiting: BTreeMap<_, _> = rows.collect::<rusqlite::Result<_>>()?;
+        waiting.extend(self.records_to_read_again()?);
+        Ok(waiting)
+    }
+
+    /// The records the server has that couldn't be read and may yet be, each with its contact,
+    /// if it has one here.
+    pub(super) fn records_to_read_again(&self) -> Result<BTreeMap<String, Option<ContactId>>> {
+        (self.unread_records()?.into_iter())
+            .filter(|(_, record)| !record.damaged)
+            .map(|(uid, _)| {
+                let contact = self.record_row(&uid)?.and_then(|row| row.contact_id);
+                Ok((uid, contact))
+            })
+            .collect()
     }
 
     /// Record `row`'s next `revision`, with `fields`.
@@ -744,6 +857,7 @@ impl Store {
             if let Some(old) = &write.row.jmap_id {
                 store.add_stale(old)?;
             }
+            store.replaces_unread(&write.row.uid, write.file.revision)?;
             if write.row.kind == RecordKind::Trash {
                 // The dates read before (`apply_trash`) that the server's record no longer has.
                 store.connection.execute(
@@ -832,6 +946,8 @@ impl Store {
             if let Some(old) = &row.jmap_id {
                 store.add_stale(old)?;
             }
+            store.replaces_unread(&file.uid, file.revision)?;
+            store.no_longer_unread(jmap_id)?;
             store.connection.execute(
                 "UPDATE records SET revision = ?2, jmap_id = ?3, updated_at = ?4, fields = ?5,
                      picture = ?6, changed = max(changed, 1)
@@ -892,6 +1008,8 @@ impl Store {
             bail!("record {} isn't one of its type's", file.uid);
         }
         self.in_transaction(|store| {
+            store.replaces_unread(&file.uid, file.revision)?;
+            store.no_longer_unread(jmap_id)?;
             let before = store.record_row(&file.uid)?;
             let applied = match kind {
                 RecordKind::Contact => store.apply_contact(file, picture)?,

@@ -246,6 +246,8 @@ struct Engine {
     /// How many ids such a page lists, and how many messages are brought in at once.
     listing: usize,
     batch: usize,
+    /// The records and cards the server refused or couldn't give, and when to try each again.
+    refused: Refused,
 }
 
 /// What the sync does next (`Engine::run`).
@@ -548,6 +550,7 @@ impl Engine {
             page: None,
             listing: backfill::PAGE,
             batch: BATCH,
+            refused: Refused::default(),
         };
         (engine, heard)
     }
@@ -746,6 +749,9 @@ impl Engine {
         // they change.
         if self.records_to_read()? {
             self.read_records(client)?;
+        } else {
+            let read = self.read_unread_records(client);
+            or_passed_over(read, format_args!("records not read again"))?;
         }
         // What changed in the address book (`cards.rs`) is asked before the server's changes and
         // done after them. Whoever changes a contact writes their record before their card, so
@@ -1116,15 +1122,7 @@ impl Engine {
                 None => mail.push(email),
             }
         }
-        // Tombstones first: a merge's goes before the contact it went into.
-        records.sort_by_key(|(_, header)| header.kind != RecordKind::Tombstone);
-        let mut records_changed = false;
-        for (email, header) in &records {
-            records_changed |= self.take_or_leave_record(client, email, header)?;
-        }
-        if records_changed {
-            self.tell(Event::Changed);
-        }
+        self.take_records(client, records)?;
         let mut emails = Vec::with_capacity(mail.len());
         for email in mail {
             let id = email.id.clone();
@@ -1443,9 +1441,10 @@ mod import;
 mod outgoing;
 mod push;
 mod records;
-use crate::store::records::RecordKind;
+mod refused;
 pub use import::import_mbox;
 use push::{ECHO, Push};
 use records::RECORDS_READ;
+use refused::Refused;
 #[cfg(test)]
 mod tests;

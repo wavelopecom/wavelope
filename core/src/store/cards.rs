@@ -149,6 +149,9 @@ impl CardPlan {
     }
 }
 
+/// The address book's state as last read, in `sync_state`: without it, it's read whole.
+pub const CARD_STATE: &str = "card_state";
+
 const CARD_COLUMNS: &str = "id, uid, kind, ours, contact_id, emails, written";
 
 fn read_card(row: &Row) -> rusqlite::Result<CardRow> {
@@ -234,10 +237,15 @@ impl Store {
     /// changed there is the contact's here, and an address added that no one has is theirs; a
     /// photo changed there (`photo`, as a picture) is theirs too. A card made elsewhere whose
     /// addresses are all one approved contact's (or mine), and who has no other, is theirs from
-    /// then on, what they lack here taken from it (`link`). Whether anything here changed.
+    /// then on, what they lack here taken from it (`link`). One of someone whose record couldn't
+    /// be read is passed over (`waits_for_record`). Whether anything here changed.
     pub fn card_seen(&self, card: &ServerCard, photo: Option<&[u8]>) -> Result<bool> {
         self.in_transaction(|store| {
             let before = store.card_row(&card.id)?;
+            let known = (before.iter()).flat_map(|row| row.emails.iter());
+            if store.waits_for_record(&card.uid, known.chain(&card.emails))? {
+                return Ok(false);
+            }
             // One that's no address (`jana@`) is passed over, not what else the card says.
             let emails: Vec<String> = (card.emails.iter())
                 .map(|email| email.trim().to_lowercase())
@@ -297,6 +305,29 @@ impl Store {
             })?;
             Ok(changed)
         })
+    }
+
+    /// Whether the card `uid`, with these `emails`, is someone's whose record on the server is
+    /// still to be read (`Unread`): what the card says would be a change made here, which goes
+    /// over that record. It's passed over, and read again with the address book once the
+    /// record is (`Store::no_longer_unread`).
+    fn waits_for_record<'a>(
+        &self,
+        uid: &str,
+        emails: impl Iterator<Item = &'a String>,
+    ) -> Result<bool> {
+        let unread = self.records_to_read_again()?;
+        let mut waits = unread.contains_key(uid);
+        if !unread.is_empty() {
+            for email in emails {
+                let contact = self.contact_of(email)?;
+                waits |= contact.is_some() && unread.values().any(|theirs| *theirs == contact);
+            }
+        }
+        if waits {
+            log::info!("cards: card {uid} waits for a record to be read");
+        }
+        Ok(waits)
     }
 
     /// Card `card`, made elsewhere, with `emails`, kept in step with whoever has them all from
@@ -484,6 +515,9 @@ impl Store {
             let Some(row) = store.card_row(id)? else {
                 return Ok(false);
             };
+            if store.waits_for_record(&row.uid, row.emails.iter())? {
+                return Ok(false);
+            }
             store
                 .connection
                 .execute("DELETE FROM cards WHERE id = ?1", [id])?;
@@ -639,8 +673,9 @@ impl Store {
     }
 
     /// Leaves out of `plan` the cards of those whose record isn't on the server yet as it is here
-    /// (refused, or changed since it was written): they go with the next. Another Mac goes by the
-    /// record before what a card says (`Engine::pass`), so it has to be there first.
+    /// (refused, or changed since it was written), or is to be read again: they go with the
+    /// next. Another Mac goes by the record before what a card says (`Engine::pass`), so it has
+    /// to be there first.
     pub fn hold_cards(&self, plan: &mut CardPlan) -> Result<()> {
         let waiting = self.records_waiting()?;
         if waiting.is_empty() {

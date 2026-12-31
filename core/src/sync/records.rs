@@ -17,12 +17,17 @@ use serde_json::{Map, Value, json};
 use super::{Engine, Event, call, or_left_out, or_passed_over};
 use crate::headers;
 use crate::jmap::{self, Client};
+use crate::store::database_failed;
 use crate::store::records::{
-    EARLIER_HEADER, EARLIER_MAILBOX, FILE_NAME, FILE_TYPE, FORMAT, HEADER, PICTURE_NAME,
-    PICTURE_TYPE, RecordFile, RecordHeader, RecordKind, SUBJECT, TEXT, ToWrite, Verdict, digest,
+    EARLIER_HEADER, EARLIER_MAILBOX, FILE_NAME, FILE_TYPE, FORMAT, HEADER, LaterFormat,
+    PICTURE_NAME, PICTURE_TYPE, RecordFile, RecordHeader, RecordKind, SUBJECT, TEXT, ToWrite,
+    Verdict, digest,
 };
 
 pub(super) use crate::store::records::MAILBOX;
+
+/// What the records that couldn't be read are in `Engine::refused`.
+const UNREAD: &str = "unread records";
 
 /// Set in `sync_state` once all of the account's records have been read (`read_records`): the
 /// format they were read in (`FORMAT`), as those in a later one are passed over.
@@ -62,6 +67,12 @@ fn attachment<'a>(email: &'a jmap::Email, name: &str) -> Option<&'a str> {
     (email.attachments.iter())
         .find(|part| part.name.as_deref() == Some(name))
         .and_then(|part| part.blob_id.as_deref())
+}
+
+/// Whether what kept a record from being read, `error`, is its own fault, whichever Mac reads it:
+/// not the server's, which didn't give it, the database's here, or a format's to come.
+fn is_damaged(error: &anyhow::Error) -> bool {
+    !(error.is::<LaterFormat>() || error.is::<jmap::HttpStatus>() || database_failed(error))
 }
 
 /// Uploads what record `write` is made of: the blobs of its JSON and of its picture, if it has
@@ -182,7 +193,7 @@ impl Engine {
     /// before the contact it went into), before any of its mail is brought in: a blocked
     /// sender's mail is then filed as theirs as it comes, not refiled after. Mail delivered to
     /// their mailbox comes in as mail does, after them. Those known here that aren't there are
-    /// asked for too: moved, or gone with no one to say so.
+    /// asked for too: moved, gone with no one to say so, or not read before.
     pub(super) fn read_records(&mut self, client: &Client) -> Result<()> {
         let mut ids = Vec::new();
         if let Some(mailbox) = &self.records_mailbox {
@@ -192,7 +203,8 @@ impl Engine {
         }
         let listed: BTreeSet<String> = ids.iter().cloned().collect();
         let known = (self.store().record_rows()?.into_iter()).filter_map(|row| row.jmap_id);
-        ids.extend(known.filter(|id| !listed.contains(id)));
+        let known: BTreeSet<String> = known.chain(self.unread_records()?).collect();
+        ids.extend(known.difference(&listed).cloned());
         let mut records: Vec<(jmap::Email, RecordHeader)> = Vec::new();
         let mut mail: Vec<String> = Vec::new();
         for email in self.record_messages(client, &ids)? {
@@ -202,16 +214,8 @@ impl Engine {
                 None => {}
             }
         }
-        // Tombstones first: a merge's goes before the contact it went into.
-        records.sort_by_key(|(_, header)| header.kind != RecordKind::Tombstone);
         log::info!("sync: the account has {} records", records.len());
-        let mut changed = false;
-        for (email, header) in &records {
-            changed |= self.take_or_leave_record(client, email, header)?;
-        }
-        if changed {
-            self.tell(Event::Changed);
-        }
+        self.take_records(client, records)?;
         for ids in mail.chunks(self.batch.min(client.max_get())) {
             self.bring_in(client, ids, &[])?;
         }
@@ -242,44 +246,99 @@ impl Engine {
         Ok(found)
     }
 
-    /// `take_record`, or, the record itself at fault (without its JSON, in a later format, not
-    /// what its header says), that's said and it's left: the mail mustn't wait for it.
-    pub(super) fn take_or_leave_record(
+    /// The messages of the records that couldn't be read (`Store::unread_records`).
+    fn unread_records(&self) -> Result<Vec<String>> {
+        let unread = self.store().unread_records()?;
+        Ok(unread.into_values().map(|record| record.jmap_id).collect())
+    }
+
+    /// Reads the records that couldn't be again: as the sync starts, then less and less often
+    /// while they can't.
+    pub(super) fn read_unread_records(&mut self, client: &Client) -> Result<()> {
+        let unread = self.unread_records()?;
+        if unread.is_empty() || (self.refused).waits(UNREAD, &unread.join(" "), Utc::now()) {
+            return Ok(());
+        }
+        let mut records = Vec::new();
+        for email in self.record_messages(client, &unread)? {
+            if let Some(header) = self.record_of(&email)? {
+                records.push((email, header));
+            }
+        }
+        self.take_records(client, records)?;
+        let unread = self.unread_records()?;
+        if unread.is_empty() {
+            self.refused.remove(UNREAD);
+        } else {
+            (self.refused).add(UNREAD, &unread.join(" "), Utc::now());
+        }
+        Ok(())
+    }
+
+    /// What each of `records` the server has does here (`take_record`): tombstones first, as a
+    /// merge's goes before the contact it went into.
+    pub(super) fn take_records(
         &mut self,
         client: &Client,
-        email: &jmap::Email,
-        header: &RecordHeader,
-    ) -> Result<bool> {
-        let taken = self.take_record(client, email, header);
-        let what = format_args!("record {} not read", header.uid);
-        Ok(or_passed_over(taken, what)?.unwrap_or(false))
+        mut records: Vec<(jmap::Email, RecordHeader)>,
+    ) -> Result<()> {
+        records.sort_by_key(|(_, header)| header.kind != RecordKind::Tombstone);
+        let mut changed = false;
+        for (email, header) in &records {
+            changed |= self.take_record(client, email, header)?;
+        }
+        if changed {
+            self.tell(Event::Changed);
+        }
+        Ok(())
     }
 
     /// A record the server has, message `email`: applied if it's one this database doesn't
     /// have yet, destroyed if it lost, left as it is if it's the one it has. Moved out of the
-    /// records' mailbox, it's moved back. Whether anything here changed.
+    /// records' mailbox, it's moved back. One that can't be read is said in the log and tried
+    /// again later (`Store::record_unread`): the mail mustn't wait for it. Whether anything here
+    /// changed.
     fn take_record(
         &mut self,
         client: &Client,
         email: &jmap::Email,
         header: &RecordHeader,
     ) -> Result<bool> {
-        self.keep_record_in_place(client, &email.id, &email.mailbox_ids, &header.uid)?;
-        let store = self.store();
-        let verdict = store.judge_record(header, &email.id)?;
+        let RecordHeader { uid, revision, .. } = header;
+        let kept = self.keep_record_in_place(client, &email.id, &email.mailbox_ids, uid);
+        or_passed_over(kept, format_args!("record {uid} left where it is"))?;
+        let verdict = self.store().judge_record(header, &email.id)?;
         match verdict {
-            Verdict::Current => return Ok(false),
+            Verdict::Current => {
+                self.store().no_longer_unread(&email.id)?;
+                return Ok(false);
+            }
             Verdict::Stale => {
-                log::debug!(
-                    "sync: record {} rev {} is stale",
-                    header.uid,
-                    header.revision
-                );
-                store.record_is_stale(&email.id)?;
+                log::debug!("sync: record {uid} rev {revision} is stale");
+                self.store().record_is_stale(&email.id)?;
                 return Ok(false);
             }
             Verdict::Superseded | Verdict::Apply | Verdict::Tie => {}
         }
+        let read = self.read_record(client, email, header, verdict);
+        let damaged = read.as_ref().is_err_and(is_damaged);
+        let read = or_passed_over(read, format_args!("record {uid} rev {revision} not read"))?;
+        if read.is_none() {
+            (self.store()).record_unread(header, &email.id, damaged)?;
+        }
+        Ok(read.unwrap_or(false))
+    }
+
+    /// The record `email`, not the one here (`verdict`), read, and applied unless it loses to
+    /// what's here. Whether anything here changed.
+    fn read_record(
+        &mut self,
+        client: &Client,
+        email: &jmap::Email,
+        header: &RecordHeader,
+        verdict: Verdict,
+    ) -> Result<bool> {
+        let store = self.store();
         let progress = AtomicU64::new(0);
         let blob = attachment(email, FILE_NAME).context("a record without its JSON")?;
         let file = RecordFile::unpack(&client.download(blob, FILE_NAME, FILE_TYPE, &progress)?)?;

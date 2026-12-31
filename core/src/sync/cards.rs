@@ -16,12 +16,11 @@ use super::{Engine, Event, call, or_passed_over};
 use crate::address;
 use crate::jmap::{self, Client};
 use crate::store::cards::{
-    CardFields, CardPlan, CardWrite, NEWS_GROUP, NEWS_GROUP_NAME, ServerCard,
+    CARD_STATE, CardFields, CardPlan, CardWrite, NEWS_GROUP, NEWS_GROUP_NAME, ServerCard,
 };
 use crate::store::records::digest;
 
-/// `sync_state`'s: the address book's state as last read, and the default address book's id.
-const CARD_STATE: &str = "card_state";
+/// The default address book's id, in `sync_state`.
 const ADDRESS_BOOK: &str = "address_book";
 /// How many cards one `ContactCard/get` asks for, and one `ContactCard/set` writes, at most.
 const PAGE: usize = 500;
@@ -269,6 +268,8 @@ fn made(mut card: Map<String, Value>) -> Value {
 pub(super) struct Cards {
     /// The account it's in.
     account: String,
+    /// Its state when it was last read, if it was.
+    since: Option<String>,
     /// The cards made or changed, as they are now.
     cards: Vec<Value>,
     /// The ids of those gone.
@@ -285,7 +286,8 @@ impl Engine {
         let Some(account) = client.session.contacts_account() else {
             return Ok(None);
         };
-        let Some(mut state) = self.store().sync_value(CARD_STATE)? else {
+        let since = self.store().sync_value(CARD_STATE)?;
+        let Some(mut state) = since.clone() else {
             return self.ask_all_cards(client, account).map(Some);
         };
         // Each once, though it's on several of the pages.
@@ -320,6 +322,7 @@ impl Engine {
         let (cards, _) = self.get_cards(client, &account, &ids)?;
         Ok(Some(Cards {
             account,
+            since,
             cards,
             gone: gone.into_iter().collect(),
             state,
@@ -330,6 +333,7 @@ impl Engine {
     /// read again after. Those here that it doesn't list are asked for too: only one it says it
     /// doesn't have is gone, as its contact is a new sender then, on every Mac.
     fn ask_all_cards(&self, client: &Client, account: String) -> Result<Cards> {
+        let since = self.store().sync_value(CARD_STATE)?;
         let responses = client.request(vec![call(
             "ContactCard/get",
             json!({"accountId": account, "ids": []}),
@@ -345,6 +349,7 @@ impl Engine {
         let (cards, gone) = self.get_cards(client, &account, &ids)?;
         Ok(Cards {
             account,
+            since,
             cards,
             gone,
             state: state.state,
@@ -374,7 +379,8 @@ impl Engine {
     }
 
     /// What the cards `asked` for (`ask_cards`) do here, each by itself. That they were read is
-    /// kept last: a pass that doesn't get here asks for them again.
+    /// kept last: a pass that doesn't get here asks for them again. It isn't kept if the whole
+    /// address book is to be read by now, a record its cards waited for having come since.
     pub(super) fn take_cards(&mut self, client: &Client, asked: &Cards) -> Result<()> {
         let mut changed = false;
         for card in &asked.cards {
@@ -383,7 +389,9 @@ impl Engine {
         for id in &asked.gone {
             changed |= self.store().card_gone(id)?;
         }
-        self.store().set_sync_value(CARD_STATE, &asked.state)?;
+        if self.store().sync_value(CARD_STATE)? == asked.since {
+            self.store().set_sync_value(CARD_STATE, &asked.state)?;
+        }
         if changed {
             self.tell(Event::Changed);
         }
