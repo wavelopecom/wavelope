@@ -846,7 +846,8 @@ pub enum Outcome {
 
 /// `apply`, to each of messages `ids`, in one transaction: what it did to each. `m` leaves them
 /// all alike: all read if any of their threads had something unread (those all read left out),
-/// all unread if none had.
+/// all unread if none had. One that's gone (deleted for good on another device, as it was asked
+/// about) is left out too: the rest go.
 pub fn apply_all(
     store: &Store,
     action: MailAction,
@@ -854,7 +855,14 @@ pub fn apply_all(
 ) -> Result<Vec<(EmailId, Outcome)>> {
     store.in_transaction(|store| {
         let unread = |id| Ok::<_, anyhow::Error>(store.thread(id)?.iter().any(|email| !email.seen));
-        let mut ids = ids.to_vec();
+        let mut here = Vec::with_capacity(ids.len());
+        for &id in ids {
+            match store.thread_of(id)? {
+                Some(_) => here.push(id),
+                None => log::info!("passed over email {id}: it's gone"),
+            }
+        }
+        let mut ids = here;
         if matches!(action, MailAction::ToggleThreadRead) {
             let unread_ones: Vec<EmailId> = (ids.iter().copied())
                 .filter_map(|id| unread(id).map(|unread| unread.then_some(id)).transpose())
@@ -3054,6 +3062,30 @@ mod tests {
         let sent = store.emails(Mailbox::Sent, 1).unwrap()[0].id;
         assert!(news(sent).is_none());
         assert!(news(EmailId(i64::MAX)).is_none());
+    }
+
+    #[test]
+    fn rows_marked_go_though_one_of_them_is_gone_by_then() {
+        let store = store();
+        let mut actions = Actions::default();
+        let [one, gone, two] = [JANA, IVAN, EVA].map(|from| come_in(&store, from, "Hello", 0));
+        apply(&store, MailAction::Delete, gone).unwrap().unwrap();
+        store.destroy_trash_of(&[gone]).unwrap();
+        for action in [
+            MailAction::ToggleThreadRead,
+            MailAction::Archive,
+            MailAction::Delete,
+        ] {
+            let (done, refused) = actions
+                .perform_all(&store, action, &[one, gone, two])
+                .unwrap();
+            let done: Vec<EmailId> = done.iter().map(|done| done.email_id).collect();
+            assert_eq!((done, refused), (vec![one, two], vec![]), "{action:?}");
+        }
+        // Nothing left of them: nothing done, nothing to undo.
+        let mut actions = Actions::default();
+        let nothing = actions.perform_all(&store, MailAction::Archive, &[gone]);
+        assert!(nothing.unwrap().0.is_empty() && !actions.can_undo());
     }
 
     #[test]
