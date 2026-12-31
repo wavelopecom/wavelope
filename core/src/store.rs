@@ -1145,16 +1145,22 @@ impl Store {
     pub fn set_sender_blocked(&self, contact: ContactId, blocked: bool) -> Result<Vec<Refiled>> {
         self.in_transaction(|store| {
             store.set_sender_flags(contact, false, false, blocked)?;
-            if blocked {
-                store.file_as_blocked(contact)
-            } else {
-                store.file_as_unblocked(contact)
-            }
+            store.file_as(contact, blocked)
         })
     }
 
-    /// Files a sender's mail as being blocked has it, their flags as they are
-    /// (`set_sender_blocked`).
+    /// Files a sender's mail as being blocked, or not being it, has it, their flags as they are
+    /// (`set_sender_blocked`): nothing moves if all of it is there already. Returns what moved,
+    /// each as it was before.
+    pub fn file_as(&self, contact: ContactId, blocked: bool) -> Result<Vec<Refiled>> {
+        if blocked {
+            self.file_as_blocked(contact)
+        } else {
+            self.file_as_unblocked(contact)
+        }
+    }
+
+    /// `file_as`, blocked: what isn't in Blocked goes there.
     fn file_as_blocked(&self, contact: ContactId) -> Result<Vec<Refiled>> {
         self.in_transaction(|store| {
             let mut refiled = Vec::new();
@@ -1187,8 +1193,7 @@ impl Store {
         })
     }
 
-    /// Files a sender's mail as no longer being blocked has it, their flags as they are
-    /// (`set_sender_blocked`).
+    /// `file_as`, not blocked any more: what's in Blocked goes back where it goes.
     fn file_as_unblocked(&self, contact: ContactId) -> Result<Vec<Refiled>> {
         self.in_transaction(|store| {
             let mut refiled = Vec::new();

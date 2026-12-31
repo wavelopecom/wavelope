@@ -5,6 +5,7 @@
 //! in its own window disappears from the main window's list.
 
 use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
@@ -148,12 +149,12 @@ enum Revert {
         id: EmailId,
         seen: bool,
     },
+    /// A contact's flags, `was` before the action and `became` after it: only those it changed go
+    /// back (`Flags::put_back`).
     Sender {
         contact: ContactId,
-        approved: bool,
-        news: bool,
-        blocked: bool,
-        spam: bool,
+        was: Flags,
+        became: Flags,
     },
     /// A draft deleted for good, back in Drafts.
     Draft(Arc<DeletedDraft>),
@@ -171,6 +172,56 @@ enum Revert {
         emails: Vec<EmailId>,
         state: ThreadState,
     },
+}
+
+/// A contact's flags (`Contact`), as an action finds or leaves them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Flags {
+    approved: bool,
+    news: bool,
+    blocked: bool,
+    spam: bool,
+}
+
+impl Flags {
+    /// These, but those an action changed, from `was` to `became`, as they were before it. Another
+    /// Mac may have changed the rest since: that stays, but blocked, by either, they're nothing
+    /// else with it.
+    fn put_back(self, was: Self, became: Self) -> Self {
+        let back = |now, was, became| if was == became { now } else { was };
+        let blocked = back(self.blocked, was.blocked, became.blocked);
+        if blocked && was.blocked {
+            return was;
+        }
+        Flags {
+            approved: !blocked && back(self.approved, was.approved, became.approved),
+            news: !blocked && back(self.news, was.news, became.news),
+            blocked,
+            spam: !blocked && back(self.spam, was.spam, became.spam),
+        }
+    }
+}
+
+impl From<&Contact> for Flags {
+    fn from(contact: &Contact) -> Self {
+        Flags {
+            approved: contact.approved,
+            news: contact.news,
+            blocked: contact.blocked,
+            spam: contact.spam,
+        }
+    }
+}
+
+impl From<&Sender> for Flags {
+    fn from(sender: &Sender) -> Self {
+        Flags {
+            approved: sender.approved,
+            news: sender.news,
+            blocked: sender.blocked,
+            spam: sender.spam,
+        }
+    }
 }
 
 /// A done action, for its undo (or, undone, its redo).
@@ -846,7 +897,11 @@ fn change(store: &Store, action: MailAction, email_id: EmailId) -> Result<Option
         MailAction::Delete => delete(store, &email),
     }?;
     match done {
-        Some(done) => mark_spammer(store, &email, done).map(Some),
+        Some(done) => {
+            let mut done = mark_spammer(store, &email, done)?;
+            note_flags(store, &mut done.revert)?;
+            Ok(Some(done))
+        }
         None => Ok(None),
     }
 }
@@ -1346,12 +1401,7 @@ fn block(store: &Store, email: &Email) -> Result<Option<Done>> {
         _ => None,
     });
     let mut revert = vec![sender_revert(&sender)];
-    for refiled in refiled {
-        if let Refiled::HeldOut(out) = &refiled {
-            log_held_out(out, Mailbox::Blocked);
-        }
-        undo_refiled(refiled, &mut revert);
-    }
+    note_refiled(refiled, &mut revert);
     log::info!("blocked sender {address}");
     Ok(Some(Done {
         email_id: email.id,
@@ -1478,13 +1528,7 @@ pub fn move_contact(
     if contact.status() == to || !contact.sortable() {
         return Ok(None);
     }
-    let mut revert = vec![Revert::Sender {
-        contact: id,
-        approved: contact.approved,
-        news: contact.news,
-        blocked: contact.blocked,
-        spam: contact.spam,
-    }];
+    let mut revert = vec![flags_revert(id, (&contact).into())];
     match to {
         // No key moves a contact there: their mail marked spam does.
         ContactStatus::Spammer | ContactStatus::Agent => return Ok(None),
@@ -1501,14 +1545,10 @@ pub fn move_contact(
             store.set_sender_spam(id, false)?;
         }
         ContactStatus::Blocked => {
-            for refiled in store.set_sender_blocked(id, true)? {
-                if let Refiled::HeldOut(out) = &refiled {
-                    log_held_out(out, Mailbox::Blocked);
-                }
-                undo_refiled(refiled, &mut revert);
-            }
+            note_refiled(store.set_sender_blocked(id, true)?, &mut revert);
         }
     }
+    note_flags(store, &mut revert)?;
     Ok(Some(ContactMove {
         contact: id,
         to,
@@ -1524,8 +1564,9 @@ pub fn revert(store: &Store, done: &Done) -> Result<Done> {
     })
 }
 
-/// Puts back what changed (`reverts`, as it was before), all of it or nothing. Returns what puts
-/// that back in turn: how each was till now, in the order they went.
+/// Puts back what changed (`reverts`, as it was before), all of it or nothing, and files what came
+/// in since as its sender is now (`file_since`). Returns what puts that back in turn: how each was
+/// till now, in the order they went.
 fn revert_all(store: &Store, reverts: &[Revert]) -> Result<Vec<Revert>> {
     store.in_transaction(|store| {
         let mut back = Vec::new();
@@ -1533,8 +1574,55 @@ fn revert_all(store: &Store, reverts: &[Revert]) -> Result<Vec<Revert>> {
         for revert in reverts.iter().rev() {
             put_one_back(store, revert, &mut back)?;
         }
+        file_since(store, &mut back)?;
         Ok(back)
     })
+}
+
+/// Once what's in `back` was put back, mail that came in, or whoever was blocked, since it was
+/// done is on the right side of Blocked: that of anyone blocked again, or no longer, with it, and
+/// that of anyone blocked in a thread put back out of it. What moves is noted in `back` too.
+fn file_since(store: &Store, back: &mut Vec<Revert>) -> Result<()> {
+    let mut were_blocked = BTreeMap::new();
+    let mut threads = BTreeSet::new();
+    for revert in back.iter() {
+        match revert {
+            Revert::Sender { contact, was, .. } => {
+                were_blocked.entry(*contact).or_insert(was.blocked);
+            }
+            Revert::Thread { id, .. } => {
+                threads.insert(*id);
+            }
+            Revert::Rejoin { emails, .. } | Revert::HoldOut { emails, .. } => {
+                if let Some(&first) = emails.first() {
+                    threads.extend(store.thread_of(first)?);
+                }
+            }
+            Revert::Seen { .. } | Revert::Draft(_) | Revert::DeleteDraft(_) => {}
+        }
+    }
+    for (contact, was) in were_blocked {
+        if let Some(now) = store.contact(contact)?
+            && now.blocked != was
+        {
+            note_refiled(store.file_as(contact, now.blocked)?, back);
+        }
+    }
+    let place = |thread| -> Result<Option<Mailbox>> {
+        Ok(store.thread_state(thread)?.and_then(|state| state.mailbox))
+    };
+    for thread in threads {
+        while place(thread)?.is_some_and(|place| Mailbox::BLOCKED_FROM.contains(&place))
+            && let Some(sender) = store.blocked_sender_in(thread)?
+        {
+            let refiled = store.file_as(sender.contact_id, true)?;
+            if refiled.is_empty() {
+                break;
+            }
+            note_refiled(refiled, back);
+        }
+    }
+    Ok(())
 }
 
 /// Puts back one thing that changed, noting in `back` what puts it back in turn. Nothing's noted
@@ -1557,20 +1645,18 @@ fn put_one_back(store: &Store, revert: &Revert, back: &mut Vec<Revert>) -> Resul
         }
         Revert::Sender {
             contact,
-            approved,
-            news,
-            blocked,
-            spam,
+            was,
+            became,
         } => {
             if let Some(before) = store.contact(*contact)? {
-                store.set_sender_flags(*contact, *approved, *news, *blocked)?;
-                store.set_sender_spam(*contact, *spam)?;
+                let before = Flags::from(&before);
+                let after = before.put_back(*was, *became);
+                store.set_sender_flags(*contact, after.approved, after.news, after.blocked)?;
+                store.set_sender_spam(*contact, after.spam)?;
                 back.push(Revert::Sender {
                     contact: *contact,
-                    approved: before.approved,
-                    news: before.news,
-                    blocked: before.blocked,
-                    spam: before.spam,
+                    was: before,
+                    became: after,
                 });
             }
         }
@@ -1655,14 +1741,31 @@ fn still_there(store: &Store, emails: &[EmailId]) -> Result<Vec<EmailId>> {
     Ok(there)
 }
 
+/// What puts back the flags of `sender`, an action about to change them (`note_flags` once it has).
 fn sender_revert(sender: &Sender) -> Revert {
+    flags_revert(sender.contact_id, sender.into())
+}
+
+fn flags_revert(contact: ContactId, was: Flags) -> Revert {
     Revert::Sender {
-        contact: sender.contact_id,
-        approved: sender.approved,
-        news: sender.news,
-        blocked: sender.blocked,
-        spam: sender.spam,
+        contact,
+        was,
+        became: was,
     }
+}
+
+/// The flags an action has left contacts with, noted in what puts them back.
+fn note_flags(store: &Store, reverts: &mut [Revert]) -> Result<()> {
+    for revert in reverts {
+        if let Revert::Sender {
+            contact, became, ..
+        } = revert
+            && let Some(now) = store.contact(*contact)?
+        {
+            *became = Flags::from(&now);
+        }
+    }
+    Ok(())
 }
 
 /// Unblocks a blocked sender, their threads back where they go (`Store::set_sender_blocked`) and
@@ -1677,13 +1780,21 @@ fn unblock(store: &Store, sender: &Sender, revert: &mut Vec<Revert>) -> Result<V
 /// Unblocks contact `id` (`unblock`), noting what moved in `revert`. Returns what moved.
 fn unblock_contact(store: &Store, id: ContactId, revert: &mut Vec<Revert>) -> Result<Vec<Refiled>> {
     let refiled = store.set_sender_blocked(id, false)?;
-    for refiled in &refiled {
-        if let Refiled::PutBack(back) = refiled {
-            log_put_back(back);
-        }
-        undo_refiled(refiled.clone(), revert);
-    }
+    note_refiled(refiled.clone(), revert);
     Ok(refiled)
+}
+
+/// Notes in `revert` what puts back what blocking a sender, or letting them in, moved, and logs
+/// what it held out of a thread, or put back in one.
+fn note_refiled(refiled: Vec<Refiled>, revert: &mut Vec<Revert>) {
+    for refiled in refiled {
+        match &refiled {
+            Refiled::Moved(..) => {}
+            Refiled::HeldOut(out) => log_held_out(out, Mailbox::Blocked),
+            Refiled::PutBack(back) => log_put_back(back),
+        }
+        undo_refiled(refiled, revert);
+    }
 }
 
 /// What puts back what a sender change (or a message held out, or put back) moved.
@@ -3503,6 +3614,107 @@ mod tests {
             .unwrap()
             .unwrap();
         back_and_forth(&mut actions, &store, "spam in the Trash", &start);
+    }
+
+    #[test]
+    fn mail_come_in_since_goes_with_its_sender_as_blocking_them_is_undone_or_letting_them_in() {
+        let press = |actions: &mut Actions, store: &Store, action, id| {
+            actions.perform(store, action, id).unwrap().unwrap();
+        };
+        let move_to = |actions: &mut Actions, store: &Store, id, to| {
+            let contact = store.sender_of(id).unwrap().unwrap().contact_id;
+            let (moved, _) = actions.move_contacts(store, &[contact], to).unwrap();
+            assert_eq!(moved.len(), 1);
+        };
+        // What's done, whether they were blocked before it, and where theirs comes in after it.
+        for (what, blocked, came_to) in [
+            ("e", false, Mailbox::Blocked),
+            ("to Blocked", false, Mailbox::Blocked),
+            ("q", true, Mailbox::Inbox),
+            ("s", true, Mailbox::Inbox),
+            ("⇧N", true, Mailbox::News),
+            ("to Approved", true, Mailbox::Inbox),
+        ] {
+            let store = store();
+            let mut actions = Actions::default();
+            let id = come_in(&store, JANA, "Hello", 0);
+            let shared = conversation(&store, &[IVAN, JANA])[0];
+            let thread = store.thread_of(shared).unwrap().unwrap();
+            if blocked {
+                block_sender_of(&store, id);
+            }
+            match what {
+                "e" => press(&mut actions, &store, MailAction::Block, id),
+                "to Blocked" => move_to(&mut actions, &store, id, ContactStatus::Blocked),
+                "q" => press(&mut actions, &store, MailAction::ApproveSender, id),
+                "s" => press(&mut actions, &store, MailAction::SortThrough, id),
+                "⇧N" => press(&mut actions, &store, MailAction::News, id),
+                _ => move_to(&mut actions, &store, id, ContactStatus::Known),
+            }
+            let since = come_in(&store, JANA, "Again", 5);
+            let answer = answer(&store, thread, JANA, 6);
+            assert_eq!(place(&store, since), came_to, "{what}");
+            undone_as(&mut actions, &store, what, |store| {
+                let sender = store.sender_of(id).unwrap().unwrap();
+                assert_eq!(sender.blocked, blocked, "{what}");
+                let back = if blocked {
+                    Mailbox::Blocked
+                } else {
+                    Mailbox::Inbox
+                };
+                assert_eq!(place(store, since), back, "{what}");
+                let apart = store.thread_of(answer).unwrap() != Some(thread);
+                assert_eq!(apart, blocked, "{what}");
+                assert_eq!(place(store, answer) == Mailbox::Blocked, blocked, "{what}");
+            });
+        }
+    }
+
+    #[test]
+    fn blocked_again_by_an_undo_theyre_not_what_another_mac_made_them_since() {
+        let store = store();
+        let mut actions = Actions::default();
+        let id = come_in(&store, JANA, "Hello", 0);
+        block_sender_of(&store, id);
+        let contact = store.sender_of(id).unwrap().unwrap().contact_id;
+        let blocked = store.contact(contact).unwrap();
+        actions
+            .perform(&store, MailAction::ApproveSender, id)
+            .unwrap()
+            .unwrap();
+        // Another Mac's doing.
+        store.set_sender_flags(contact, true, true, false).unwrap();
+        actions.undo(&store).unwrap().unwrap();
+        assert_eq!(store.contact(contact).unwrap(), blocked);
+        assert_eq!(place(&store, id), Mailbox::Blocked);
+        actions.redo(&store).unwrap().unwrap();
+        let again = store.contact(contact).unwrap().unwrap();
+        assert!(again.approved && again.news && !again.blocked);
+    }
+
+    #[test]
+    fn undoing_an_action_takes_nobodys_mail_out_of_blocked_who_was_blocked_since() {
+        for action in [MailAction::Archive, MailAction::Spam] {
+            let store = store();
+            let mut actions = Actions::default();
+            let alone = come_in(&store, IVAN, "Lunch", 0);
+            let shared = conversation(&store, &[JANA, IVAN]);
+            let (hers, his) = (shared[0], shared[1]);
+            apply(&store, MailAction::GetBackTo, his).unwrap().unwrap();
+            for id in [alone, his] {
+                actions.perform(&store, action, id).unwrap().unwrap();
+            }
+            // Another Mac's doing.
+            block_sender_of(&store, his);
+            for id in [his, alone] {
+                undone_as(&mut actions, &store, &format!("{action:?}"), |store| {
+                    assert!(store.sender_of(id).unwrap().unwrap().blocked);
+                    assert_eq!(place(store, id), Mailbox::Blocked, "{action:?}");
+                    assert_eq!(place(store, alone), Mailbox::Blocked, "{action:?}");
+                    assert_ne!(place(store, hers), Mailbox::Blocked, "{action:?}");
+                });
+            }
+        }
     }
 
     #[test]
