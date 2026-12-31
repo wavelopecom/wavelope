@@ -130,7 +130,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     // Half way, its pill on the sheet's edge is green to the middle, the paper's past it (under
     // its words, in its bottom half).
-    ui.advance(Duration::from_millis(1500));
+    ui.advance(Duration::from_millis(900));
     ui.shot("marking-read");
     if let Some((x, y)) = ui.at(&format!("countdown of email {answer}")) {
         let (filled, empty) = (ui.color_at((x - 45, y + 9)), ui.color_at((x + 45, y + 9)));
@@ -145,8 +145,8 @@ pub fn run(ui: &mut Ui) -> Checked {
         )?;
     }
     ui.advance(Duration::from_millis(1600));
-    let seen = ui.log_since(&format!("email {answer} seen after 3 s"));
-    ui.check("3 seconds later (on gpui's clock), it's read", seen)?;
+    let seen = ui.log_since(&format!("email {answer} seen after 2.35 s"));
+    ui.check("2.35 seconds in (on gpui's clock), it's read", seen)?;
     let seen = ui.seen_of(answer);
     ui.equals("in the database too", seen.as_str(), "1")?;
     let countdown = ui.at(&format!("countdown of email {answer}"));

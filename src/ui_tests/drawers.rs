@@ -49,14 +49,16 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("⇧⌫ opens nothing now: ⇧T is the Trash's", !showed)?;
     ui.key_logs("!", "⇧1 back to the inbox", "showed tab inbox")?;
 
-    ui.step("t deletes, and ⌫ and ⌦ no longer do");
+    ui.step("t deletes, and so does ⌫; ⌦ doesn't, nor ⌘⌫ with no Permanently delete all there");
     ui.log_mark();
-    ui.key("backspace delete cmd-backspace");
+    ui.key("delete cmd-backspace");
     ui.wait(Duration::from_millis(300));
     let asked = ui.log_since("asked about");
-    ui.check("⌫, ⌦ and ⌘⌫ do nothing on a list", !asked)?;
-    ui.key_logs("cmd-t", "⌘T asks, as t does", "asked about moving email")?;
-    ui.key_logs("escape", "Escape: no", "cancelled moving email")?;
+    ui.check("⌦ and ⌘⌫ do nothing on Sort through", !asked)?;
+    for (key, what) in [("cmd-t", "⌘T asks, as t does"), ("backspace", "and ⌫")] {
+        ui.key_logs(key, what, "asked about moving email")?;
+        ui.key_logs("escape", "Escape: no", "cancelled moving email")?;
+    }
 
     ui.step("⌥Tab and ⇧⌥Tab go from tab to tab of the toolbar's, and around; the digits are the tabs alone");
     ui.key_logs(

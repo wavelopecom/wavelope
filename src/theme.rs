@@ -205,6 +205,10 @@ pub struct Theme {
     pub drawer_count: Hsla,
     pub drawer_count_text: Hsla,
     pub drawer_check: Hsla,
+    /// Power through's sign on the open drawer (`root/power_through.rs`): its ring and the circle
+    /// its arrow is in, the selected row's dot's gold, and the arrow.
+    pub power_through: Hsla,
+    pub power_through_arrow: Hsla,
     /// Finding in a thread (`find.rs`): a word found, marked behind it in a soft yellow; the one
     /// gone to a deeper gold (`found_current`), its text darker (`found_current_text`). A
     /// message's count under its writer, a chip (`found_chip`, `found_chip_text`); the ticks
@@ -502,6 +506,8 @@ impl Theme {
             drawer_count: oklch(0.905, 0.012, 88.).into(),
             drawer_count_text: oklch(0.400, 0.011, 78.).into(),
             drawer_check: oklch(0.600, 0.170, 142.).into(),
+            power_through: oklch(0.760, 0.150, 82.).into(),
+            power_through_arrow: oklch(0.230, 0.030, 70.).into(),
             found: oklch(0.925, 0.115, 95.).hsla().alpha(0.62),
             found_current: oklch(0.835, 0.175, 84.).into(),
             found_current_text: oklch(0.230, 0.030, 70.).into(),
@@ -644,6 +650,8 @@ impl Theme {
             drawer_count: oklch(0.340, 0.007, 70.).into(),
             drawer_count_text: oklch(0.880, 0.010, 85.).into(),
             drawer_check: oklch(0.760, 0.150, 142.).into(),
+            power_through: oklch(0.820, 0.140, 86.).into(),
+            power_through_arrow: oklch(0.200, 0.040, 80.).into(),
             found: oklch(0.680, 0.100, 88.).hsla().alpha(0.26),
             found_current: oklch(0.830, 0.145, 88.).into(),
             found_current_text: oklch(0.200, 0.040, 80.).into(),
@@ -861,6 +869,8 @@ macro_rules! icons {
 
 icons!(
     "arrow-big-up",
+    "arrow-down-bold",
+    "arrow-up-bold",
     "ban",
     "bold",
     "building-2",

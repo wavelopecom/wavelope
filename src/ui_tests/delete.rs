@@ -1,4 +1,4 @@
-//! Deleting: t to the Trash (a drawer, clicked), t there refused, `s` taking it out; and the
+//! Deleting: t, or ⌫, to the Trash (a drawer, clicked), t there refused, `s` taking it out; and the
 //! questions: ⇧N moving a sender to News, `x` on an approved sender's message, `e` blocking them,
 //! each asking first (Escape, then Return, then ⌘Z); Edit → Undo greyed out under a question.
 
@@ -32,9 +32,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     let mailbox = ui.mailbox_of(build);
     ui.equals("still in the inbox", mailbox.as_str(), "inbox")?;
     ui.key_asked(
-        "t",
+        "backspace",
         &format!("moving email {build} to trash"),
-        "t moves the message to the Trash",
+        "⌫, as t, moves the message to the Trash",
         &format!("moved email {build} to trash"),
     )?;
     let flew = ui.log_since(&format!("flew email {build} to trash"));

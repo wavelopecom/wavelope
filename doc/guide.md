@@ -39,7 +39,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 - A thread shows every message in full, oldest first, each on its own sheet under the thread's subject. The gold dot marks the current message, which the keys act on. Moving the mouse over a sheet makes it current.
 - **The subject** goes up into the toolbar as the page scrolls and stays there, on one line, in place of the tabs. The mouse on the toolbar brings the tabs back, and finding in the thread puts its field there. In a message's own window, a click on it goes back to the top.
 - **A question** about the thread (Trash, Spam, deleting it for good) points at its subject. One about the sender (Block, News) points at who wrote the message, or at the subject with them off the page.
-- A message is marked read 3 seconds after the bottom of its sheet is on the page, with a countdown on its edge. While its pictures, or those above it, are still loading and could push it down, it waits. Leaving sooner keeps it unread, and the 3 seconds start over on coming back.
+- A message is marked read 2.35 seconds after the bottom of its sheet is on the page, with a countdown on its edge. While its pictures, or those above it, are still loading and could push it down, it waits. Leaving sooner keeps it unread, and the 2.35 seconds start over on coming back.
 - Who wrote it is beside the sheet, theirs on the left and mine on the right, with "3 hours ago". A click on that shows full dates everywhere until clicked again.
 - **The memo** at the top of a sheet lists To, Cc and, on mine, Bcc. "You" comes first. A message that names nobody says "Bcc you". A Reply-To that isn't the sender has a row of its own. A blocked contact has Blocked's icon.
 - **A forward** (as Gmail, HEY, Thunderbird, Apple Mail, Outlook and Wavelope mark them, in English, Slovak and Czech) is in a box under the message it came in, with its own memo. A forward inside it has a box under that. It isn't a message of its own: keys and the mouse pass it by.
@@ -83,7 +83,9 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 ### Sorting
 
 - A key acts on the whole thread, from any of its messages, mine too. My own messages stay in Sent, but go to the Trash with their thread. In Spam, `t` deletes for good instead ([Trash and emptying Spam](#trash-and-emptying-spam)).
-- Sorting from an open message goes on to the one under it in the list, or to the first, or back to an empty list. Not spam (`q` in Spam) stays with it instead.
+- Sorting from an open message goes back to the list, with the row that took its place selected. Not spam (`q` in Spam) stays with it instead.
+- **Power through** goes on to the next thread instead, until the list's end. `p` on a list opens its first thread and goes down, toward older mail, and `P` opens its last and goes up. On an open thread they start from there. It goes through every thread in the list, read or not, with Not spam too.
+- While it's on, the open drawer has a gold ring and an arrow, down or up. The other of the two keys turns it round. The same key ends it and stays on the thread, and Escape ends it on the list, as opening another list or page does. `h` and `l` skip a thread, and what's skipped isn't come back to: after the last one that way, it ends on the list. `⌘Z` goes back to the thread sorted last, with it on again.
 - A move to where the thread already is, or can't go, does nothing and the message shakes. A draft can't be archived. A blocked sender's mail can only go to the Trash or be let in.
 - `s` takes a thread out of the archive, Spam, Blocked or the Trash to Sort through, and a newsletter out of News archive or Read later to Latest news.
 - `⌘Z` in the main window undoes the last action, on mail or contacts, one after another. In a message's own window it undoes only what's typed there. Rows marked and moved together are undone together.
@@ -112,11 +114,11 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 
 - The Trash and Spam keep a thread 30 days, then delete it for good, as the app starts and every hour. Each says so under its name. Spam counts from when the thread came there or last had a message come in. Undoing a move out of the Trash keeps the original date.
 - `s` takes a thread out of the Trash, and one of only mine goes back where it was. A reply sent into a thread there brings it back. Either way, a blocked sender's messages in someone else's thread stay there. `s` on one of theirs lets them in.
-- "Permanently delete all" empties it, but for what goes there while it asks, and a thread open there has its own button. The server destroys the mail too, and `⌘Z` can't bring it back. A recovery copy stays on this Mac for up to 37 days ([Going back to an earlier state](#going-back-to-an-earlier-state)).
+- "Permanently delete all" (`⌘⌫`) empties it, but for what goes there while it asks, and a thread open there has its own button. The server destroys the mail too, and `⌘Z` can't bring it back. A recovery copy stays on this Mac for up to 37 days ([Going back to an earlier state](#going-back-to-an-earlier-state)).
 - Mail of mine not sent yet isn't sent from the Trash. Out of it, it's tried again.
 - A draft never goes to the Trash. `t` in Drafts, or discarding while writing, asks and deletes it, and `⌘Z` brings it back. With nothing written, it doesn't ask.
 - `t` in Spam deletes the thread for good, after asking, and doesn't move it to the Trash: `⌘Z` can't bring it back. That goes for a thread in Spam wherever it's open or listed, a search's results too. Mine in it stays in Sent. A thread a message comes in to while it asks stays. Marked with mail that isn't in Spam, the question covers both, and the rest goes to the Trash.
-- "Permanently delete all spam" leaves what came to Spam in the last 30 seconds before the click, so nothing unseen goes. Mine in a thread there stays in Sent. With nothing older, it says so and deletes nothing.
+- "Permanently delete all spam" (`⌘⌫` too) leaves what came to Spam in the last 30 seconds before that, so nothing unseen goes. Mine in a thread there stays in Sent. With nothing older, it says so and deletes nothing.
 
 ### Contacts
 
@@ -188,7 +190,7 @@ Claude Code and Codex, if they're on this Mac, are contacts I can write or forwa
 
 ## Keyboard
 
-Letters work when no text field has the keyboard. In a text field the `⌘` versions do the same, except the field's own `⌘A`, `⌘C`, `⌘X` and `⌘Z`.
+Letters work when no text field has the keyboard. In a text field the `⌘` versions do the same, except the field's own `⌘A`, `⌘C`, `⌘X` and `⌘Z`. `⌫` and `⌘⌫` delete text there.
 
 ### Mail
 
@@ -200,7 +202,8 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 | `x` / `⌘X` | Spam (asks for an approved sender) |
 | `q` | Approve the sender; in Blocked, Stop blocking; in Spam, Not spam. On my own message, the newest sender's in the thread |
 | `e` | Block the sender (asks for an approved one) |
-| `t` / `⌘T` | To the Trash (asks); from Spam, deleted for good (asks); a draft, deleted |
+| `t` / `⌘T`, `⌫` | To the Trash (asks); from Spam, deleted for good (asks); a draft, deleted |
+| `⌘⌫` | On the Trash's or Spam's list: permanently delete all (asks) |
 | `m` | Mark read or unread |
 | `⇧N` | The sender into the news, or out of it from News's drawers (asks) |
 | `c` / `⌘C` | Copy the sender's address (`⌘C` copies selected text first) |
@@ -235,6 +238,7 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 | `g` / `G` | The first, last row |
 | `⌃D` / `⌃U` | Half a page down, up, the selection going along |
 | Return or Space | Open |
+| `p` / `P` | Power through the list from its first thread down, from its last up |
 | `4j`, `4a`, `5G` | A count first: that far, that many rows from the selected one, or to that row |
 | `v` | Start or stop marking rows; a key then acts on all marked, and Escape unmarks them |
 | `⇧`-click | Start marking at that row; while marking, mark every row from the last selected one to it |
@@ -247,6 +251,7 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 |---|---|
 | `j` / `k`, `g` / `G` | The thread's next, previous, first, last message |
 | `h` / `l` | The previous, next thread of the list |
+| `p` / `P` | Power through the list from this thread, down or up; the same key again ends it |
 | Space / `⇧Space`, `↓` / `↑`, `⌃D` / `⌃U` | Scroll |
 | `⌃Q` | Show or hide the quote |
 | `⇧O` | The original |

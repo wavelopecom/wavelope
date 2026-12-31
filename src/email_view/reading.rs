@@ -117,7 +117,7 @@ impl EmailView {
         if let Some(index) = self.position(id) {
             self.messages[index].email.seen = true;
         }
-        log::debug!("email {id} seen after {} s", MARK_READ_AFTER.as_secs());
+        log::debug!("email {id} seen after {} s", MARK_READ_AFTER.as_secs_f32());
         cx.defer(move |cx| mail::mail(cx).update(cx, |mail, cx| mail.mark_seen(id, cx)));
         cx.notify();
     }

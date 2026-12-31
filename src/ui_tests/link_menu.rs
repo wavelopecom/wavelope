@@ -138,11 +138,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("a");
     let archived = ui.log_since(&format!("archived email {plans}"));
     ui.check("the menu's gone: a archives the message again", archived)?;
+    let list = ui.log_since("showed list");
+    ui.check("and the page is the list again", list)?;
 
     ui.step(
         "A new sender's image in a link is a chip: Copy URL copies the link; the sender's address has no menu",
     );
-    ui.key_logs("escape", "Escape: the list", "showed list")?;
     let (offer, _) = ui.deliver_html("someone@new-sender.example", "Spring sale", OFFER, &[]);
     let found = ui.select(offer);
     ui.check("their message, in the inbox", found)?;

@@ -1,8 +1,8 @@
 //! Reading through the new mail in its thread: the oldest unread opened, the quote at the end of a
-//! reply shown and hidden (⌃Q, a click on its button, which stays put), marked read 3 seconds (on
-//! gpui's clock) after its end is on the page; j, k, g and G from message to message, the column
-//! gliding; the mouse over another message making it the current one, the one under them staying
-//! put; m; h going on up the list; an attachment downloaded when opened (not opened:
+//! reply shown and hidden (⌃Q, a click on its button, which stays put), marked read 2.35 seconds
+//! (on gpui's clock) after its end is on the page; j, k, g and G from message to message, the
+//! column gliding; the mouse over another message making it the current one, the one under them
+//! staying put; m; h going on up the list; an attachment downloaded when opened (not opened:
 //! `crate::off_screen`); archiving from a page, going on to the message under it, and ⌘Z bringing
 //! it and its page back.
 
@@ -129,9 +129,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     // Its end was on the page from the start: once a countdown starts, only another message being
     // the current one stops it.
-    ui.advance(ms(3000));
-    let seen = ui.log_has(&format!("email {contract} seen after 3 s"));
-    ui.check("its end on the page 3 seconds, the contract is read", seen)?;
+    ui.advance(ms(2350));
+    let seen = ui.log_has(&format!("email {contract} seen after 2.35 s"));
+    ui.check(
+        "its end on the page 2.35 seconds, the contract is read",
+        seen,
+    )?;
     ui.wait(ms(650));
     let (left, bottom) = corner(ui);
     let paper = ui.color_at((left + 19, bottom - 19));
@@ -216,7 +219,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let seen = ui.seen_of(partnership);
     ui.equals(
-        "left within 3 seconds, the new sender's is still unread",
+        "left within 2.35 seconds, the new sender's is still unread",
         seen.as_str(),
         "0",
     )?;
@@ -268,9 +271,9 @@ pub fn run(ui: &mut Ui) -> Checked {
         file.starts_with(ui.dir.canonicalize().unwrap().join("Attachments"))
             && file.ends_with("faktura-2026-11.pdf"),
     )?;
-    ui.advance(ms(3000));
-    let seen = ui.log_has(&format!("email {invoice} seen after 3 s"));
-    ui.check("open for 3 seconds, the invoice is read", seen)?;
+    ui.advance(ms(2350));
+    let seen = ui.log_has(&format!("email {invoice} seen after 2.35 s"));
+    ui.check("open for 2.35 seconds, the invoice is read", seen)?;
 
     ui.step("The mouse over its row brings up the download: a copy in Downloads");
     let downloads = ui.dir.join("Downloads");
@@ -312,7 +315,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.mouse_to((row.0, row.1 + 2000));
 
     ui.step(
-        "Archiving from its page goes on to the message under it; ⌘Z brings it back, and its page, its envelope flying back to its sheet",
+        "Archiving from its page goes back to the list, the message under it selected; ⌘Z brings it back, and its page, its envelope flying back to its sheet",
     );
     let placed = |ui: &Ui| format!("{} {}", ui.mailbox_of(invoice), ui.seen_of(invoice));
     ui.log_mark();
@@ -326,17 +329,17 @@ pub fn run(ui: &mut Ui) -> Checked {
     let flew = ui.log_since(&format!("flew email {invoice} to archive"));
     ui.check("it flies to the Archive drawer", flew)?;
     ui.equals("archived and read", placed(ui).as_str(), "archive 1")?;
-    let next = ui.log_since(&format!("opened email {partnership}"));
-    ui.check(
-        "the page goes on to the message under it in the list, the new sender's",
-        next,
+    let list = ui.log_since("showed list");
+    ui.check("the page goes back to the list", list)?;
+    let selected = ui.selected();
+    ui.equals(
+        "the row that took its place selected, the new sender's",
+        selected,
+        Some(partnership),
     )?;
+    let opened = ui.log_since("opened email");
+    ui.check("which isn't opened", !opened)?;
     ui.wait(ms(500));
-    let rose = ui.rose(&format!("date of email {partnership}"));
-    ui.check(
-        "its page slides up into the place of the one archived",
-        rose,
-    )?;
     ui.key_logs(
         "cmd-z",
         "⌘Z brings it back",

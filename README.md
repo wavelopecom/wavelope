@@ -56,9 +56,10 @@ New mail lands in **Sort through** and stays there, read or not, until you put i
 | `d` | Get back to |
 | `s` | Sort through, from anywhere else |
 | `x` | Spam |
-| `t` | To the Trash; from Spam, deleted for good |
+| `t` or `⌫` | To the Trash; from Spam, deleted for good |
 | `⌘Z` / `⇧⌘Z` | Undo, redo |
 | `v` | Mark rows, for a key to act on them all |
+| `p` / `P` | Power through the list, from the newest or the oldest: sorting a thread opens the next |
 
 ### Senders
 
@@ -66,7 +67,7 @@ There's no screener. A new sender's name is purple, with a question mark, until 
 
 ### Reading
 
-A thread is one page, every message in full, in the app's own font and colors. `⇧O` opens a message as it was designed, without JavaScript. A message is marked read 3 seconds after you've seen its end.
+A thread is one page, every message in full, in the app's own font and colors. `⇧O` opens a message as it was designed, without JavaScript. A message is marked read 2.35 seconds after you've seen its end.
 
 ### Writing
 

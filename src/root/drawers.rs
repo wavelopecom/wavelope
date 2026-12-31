@@ -36,6 +36,8 @@
 //! it scrolls under, as it does under the toolbar; it stops there for the mouse but for
 //! scrolling.
 //!
+//! While I power through a list, the open one has a ring and an arrow (`power_through.rs`).
+//!
 //! A message moved into a drawer the page doesn't show (from News or Writings, into one of the
 //! inbox's they don't have; from the inbox, into News's) has it come up for it (`Visit`): the
 //! page's drawers sink out of sight first, and it rises alone, at its place in its own row, the
@@ -52,6 +54,7 @@ use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use super::flights::Gulp;
+use super::power_through::Sign;
 use super::{Anchor, Page, Root, dots};
 use crate::debug_log;
 use crate::flight::{self, ease_in_out, ease_out};
@@ -259,6 +262,8 @@ struct DrawerRow {
     /// How much of the page's color is under them.
     ground: f32,
     gulp: Option<Gulp>,
+    /// Power through's sign, on its drawer while that's pulled out (`power_through.rs`).
+    power_through: Option<Sign>,
 }
 
 impl Root {
@@ -424,6 +429,7 @@ impl Root {
         tab: Tab,
         sunk: f32,
         gulp: Option<Gulp>,
+        power_through: Option<Sign>,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -443,6 +449,7 @@ impl Root {
             sunk,
             ground: 1.,
             gulp,
+            power_through,
         };
         self.render_row(row, theme, cx)
     }
@@ -469,6 +476,7 @@ impl Root {
             sunk,
             ground,
             gulp,
+            power_through: None,
         };
         self.render_row(row, theme, cx)
     }
@@ -483,6 +491,7 @@ impl Root {
             sunk,
             ground,
             gulp,
+            power_through,
         } = row;
         let fade = linear_gradient(
             180.,
@@ -495,7 +504,8 @@ impl Root {
             let grows = gulp
                 .filter(|(anchor, ..)| *anchor == Anchor::Drawer(drawer))
                 .map(|(_, scale, bounds)| (scale, bounds));
-            let element = self.render_drawer(drawer, sit, grows, theme, cx);
+            let sign = power_through.filter(|sign| sign.drawer == drawer && sit == Some(Sit::Out));
+            let element = self.render_drawer(drawer, sit, grows, sign, theme, cx);
             if drawer.named() {
                 named.push(element);
             } else {
@@ -538,12 +548,14 @@ impl Root {
 
     /// One drawer, as a tab: open (`Sit::Out`) on the open tab's pill, or not; `None`, only its
     /// room. Swallowing an envelope, it's drawn `grows`' scale times as big, in a box as big as
-    /// it was (those bounds), so the others don't move.
+    /// it was (those bounds), so the others don't move. With Power through's `sign`, its arrow
+    /// before the name, and its ring around the pill.
     fn render_drawer(
         &self,
         drawer: Drawer,
         sit: Option<Sit>,
         grows: Option<(f32, Bounds<Pixels>)>,
+        sign: Option<Sign>,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -603,13 +615,15 @@ impl Root {
             .child(keycap(drawer));
         let named = drawer.named();
         let name = |name: &'static str| div().flex_none().child(name);
+        let left = if named { NAME_LEFT } else { ICON_LEFT };
         let pill = div()
+            .relative()
             .flex_none()
             .h(ui_px(HEIGHT * s))
             .flex()
             .items_center()
             .gap(px(INSIDE_GAP * s))
-            .pl(px(if named { NAME_LEFT } else { ICON_LEFT } * s))
+            .pl(px(sign.map_or(left, |sign| sign.left(left)) * s))
             .pr(px(RIGHT * s))
             .rounded_full()
             // Open, on the tab's pill; not, bare.
@@ -624,6 +638,8 @@ impl Root {
             .text_size(ui_px(ui::TOOLBAR_TEXT * s))
             .font_weight(gpui::FontWeight::MEDIUM)
             .whitespace_nowrap()
+            .children(sign.map(|sign| sign.ring(theme)))
+            .children(sign.map(|sign| sign.arrow(INSIDE_GAP, s, theme)))
             .map(|this| match drawer {
                 // Its dot has its own room after it, as much as it's there.
                 _ if !named => this.child(

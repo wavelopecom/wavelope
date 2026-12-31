@@ -1,6 +1,6 @@
 //! The Trash: Permanently delete this thread, under a thread there, and Permanently delete all,
-//! under its list, each clicked, asking first (Escape, then Return). A new sender going with the
-//! last of their mail, the page back from theirs. What's been there 30 days
+//! under its list, each clicked, or the list's with ⌘⌫, asking first (Escape, then Return). A new
+//! sender going with the last of their mail, the page back from theirs. What's been there 30 days
 //! going as the app starts is the VM's (a relaunch).
 
 use std::time::Duration;
@@ -37,6 +37,11 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("under it, in the middle", centered)?;
     ui.wait(Duration::from_millis(800));
     ui.shot("delete-thread");
+    ui.log_mark();
+    ui.key("cmd-backspace");
+    ui.wait(Duration::from_millis(300));
+    let asked = ui.log_since("asked about");
+    ui.check("⌘⌫ on a thread asks nothing: it's the list's", !asked)?;
     let position = ui.at(&button).expect("the button's place");
     ui.log_mark();
     ui.click(position);
@@ -102,10 +107,21 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("escape", "Escape: no", "cancelled emptying the trash")?;
     let count: usize = ui.sql(&in_trash).parse().unwrap();
     ui.equals("the Trash keeps it all", count, trashed)?;
-    ui.log_mark();
-    ui.click(position);
-    let asked = ui.log_since("asked about emptying the trash");
-    ui.check("it asks again", asked)?;
+    ui.key_logs(
+        "cmd-backspace",
+        "⌘⌫ asks the same",
+        "asked about emptying the trash",
+    )?;
+    ui.wait(Duration::from_millis(400));
+    let pointed = ui.log_since("question points at the empty-trash button");
+    ui.check("beside the button too", pointed)?;
+    ui.key_logs(
+        "cmd-backspace",
+        "⌘⌫ again answers nothing",
+        "key cmd-backspace",
+    )?;
+    let count: usize = ui.sql(&in_trash).parse().unwrap();
+    ui.equals("the Trash still keeps it all", count, trashed)?;
     ui.key_logs(
         "enter",
         "Return: everything in it deleted for good",

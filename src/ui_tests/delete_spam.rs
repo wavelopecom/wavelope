@@ -1,7 +1,7 @@
-//! `t` in Spam: deleted for good after asking (Escape, then Return), never moved to the Trash,
-//! ⌘Z with nothing to put back. On a row, which goes; on an open thread, whose page goes on to the
-//! next; on rows marked; and among a search's results, where the rest go to the Trash. My reply in
-//! a thread there stays in Sent. In a window of its own it's the VM's.
+//! `t` in Spam: deleted for good after asking (Escape, then Return), never moved to the Trash, ⌘Z
+//! with nothing to put back. On a row, which goes; on an open thread, whose page goes on to the
+//! next, powering through; on rows marked; and among a search's results, where the rest go to the
+//! Trash. My reply in a thread there stays in Sent. In a window of its own it's the VM's.
 
 use std::time::Duration;
 
@@ -49,6 +49,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step("t on a thread open from Spam: the page goes on to the next, my reply stays in Sent");
     let open = next.unwrap();
     ui.key_logs("enter", "Return opens it", &format!("opened email {open}"))?;
+    ui.key_logs("p", "p: powering through", "power through: down")?;
     ui.wait(ms(400));
     let reply = ui.sql(&format!(
         "insert into emails (thread_id, role, subject, received_at, seen, from_address_id)

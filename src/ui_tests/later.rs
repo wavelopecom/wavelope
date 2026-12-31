@@ -1,7 +1,7 @@
 //! Get back to: d putting a message there from a list (its row closing up, flying to the drawer), a
-//! click on the drawer opening it, S putting it back in Sort through and ⌘Z; and sorting from a
-//! page going on to the message under it, or the list's first, or the list, emptied, with its
-//! drawing, ⌘Z going back to each page in turn; S in a list staying on the list.
+//! click on the drawer opening it, S putting it back in Sort through and ⌘Z; and powering through
+//! it from its last message up, to the list, emptied, with its drawing, ⌘Z going back to each page
+//! in turn; S in a list staying on the list.
 
 use std::time::Duration;
 
@@ -80,7 +80,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.land();
 
     ui.step(
-        "Sorted from its page, a message makes way for the one under it, or the first; the last, for the empty drawer",
+        "Powering through from the last up, a message sorted makes way for the one above it; the first, for the empty drawer",
     );
     // The sample's message is under the Q4 numbers, the last in Get back to.
     let waiting: i64 = ui
@@ -89,16 +89,9 @@ pub fn run(ui: &mut Ui) -> Checked {
         ))
         .parse()
         .unwrap();
-    ui.key("shift-g");
-    let selected = ui.selected();
-    ui.equals(
-        "G: the sample's message, the last in Get back to",
-        selected,
-        Some(waiting),
-    )?;
     ui.key_logs(
-        "enter",
-        "Return opens it",
+        "shift-p",
+        "P opens the sample's message, the last in Get back to",
         &format!("opened email {waiting}"),
     )?;
     ui.wait(ms(500));
@@ -108,10 +101,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         &format!("moved email {waiting} to inbox"),
     )?;
     let next = ui.log_since(&format!("opened email {q4}"));
-    ui.check(
-        "with nothing under it, the page goes on to Get back to's first, the Q4 numbers",
-        next,
-    )?;
+    ui.check("the page goes on to the one above it, the Q4 numbers", next)?;
     ui.land();
     // S on the last message there empties the drawer, which loses its red (the page's color, only
     // its check green), and its list says so (see the picture).
