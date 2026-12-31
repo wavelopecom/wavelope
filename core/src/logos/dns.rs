@@ -29,7 +29,7 @@ fn text(mut data: &[u8]) -> String {
         text.extend_from_slice(string);
         data = after;
     }
-    String::from_utf8_lossy(&text).into_owned()
+    String::from_utf8_lossy_owned(text)
 }
 
 #[cfg(target_os = "macos")]

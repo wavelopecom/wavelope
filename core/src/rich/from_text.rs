@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use super::headers::{Field, field, is_forward_marker, is_rule, says_forward};
-use super::{Builder, IMAGE, Kind, Paragraph, Rich, Style};
+use super::{Builder, IMAGE, Kind, Paragraph, Rich, Style, strip_start};
 use crate::invisible::{is_padding, is_pictographic};
 
 /// How a text part is written (`Content-Type: text/plain; format=flowed; delsp=yes`).
@@ -66,7 +66,7 @@ fn quote_depth(line: &str, flowed: bool) -> (u8, String) {
         }
     }
     if depth == 0 && flowed {
-        rest = rest.strip_prefix(' ').unwrap_or(rest);
+        rest = rest.trim_prefix(' ');
     }
     (depth, rest.to_string())
 }
@@ -242,7 +242,7 @@ pub(crate) fn strip_padding(text: &str) -> String {
 /// A long URL shown as a link's text: its start, without the scheme, cut short, but never in its
 /// host: cut there, `https://bank.example.…attacker.example/` would show as the bank's.
 pub(crate) fn short_url(url: &str) -> String {
-    let bare = url.strip_prefix("mailto:").unwrap_or(url).to_string();
+    let bare = url.trim_prefix("mailto:").to_string();
     if url.chars().count() <= 60 {
         return bare;
     }
@@ -250,7 +250,7 @@ pub(crate) fn short_url(url: &str) -> String {
         .strip_prefix("https://")
         .or_else(|| bare.strip_prefix("http://"))
         .unwrap_or(&bare);
-    let bare = bare.strip_prefix("www.").unwrap_or(bare);
+    let bare = bare.trim_prefix("www.");
     let host = bare.find(['/', '?', '#']).unwrap_or(bare.len());
     let start = bare.char_indices().nth(40).map_or(bare.len(), |(at, _)| at);
     let shown = &bare[..start.max(host)];
@@ -431,13 +431,11 @@ fn find_url(text: &str) -> Option<usize> {
         if !matches!(c, 'h' | 'H' | 'm' | 'M') {
             return None;
         }
-        let rest = &text.as_bytes()[at..];
-        let scheme = ["https://", "http://", "mailto:"].iter().find(|scheme| {
-            rest.get(..scheme.len())
-                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme.as_bytes()))
-        })?;
+        let rest = ["https://", "http://", "mailto:"]
+            .iter()
+            .find_map(|scheme| strip_start(&text[at..], scheme))?;
         let before = text[..at].chars().next_back();
-        (rest.len() > scheme.len()
+        (!rest.is_empty()
             && before
                 .is_none_or(|c| c.is_whitespace() || matches!(c, '(' | '<' | '[' | '"' | '\'')))
         .then_some(at)

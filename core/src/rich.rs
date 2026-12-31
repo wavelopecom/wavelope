@@ -174,8 +174,7 @@ impl Picture {
     /// What a click on its chip opens: its URL in the browser, or its attachment. Not a `data:`
     /// URL, which is no page to open (and a browser opening one from mail is how phishing hides).
     pub fn link(&self) -> Option<&str> {
-        let data =
-            (self.source.get(..5)).is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:"));
+        let data = strip_start(&self.source, "data:").is_some();
         (!self.source.is_empty() && !data).then_some(self.source.as_str())
     }
 }
@@ -950,7 +949,7 @@ impl Rich {
                     if image {
                         out.push_str(&format!("[{}]", text.trim()));
                     } else if shows_url(&text, url) {
-                        out.push_str(url.strip_prefix("mailto:").unwrap_or(url));
+                        out.push_str(url.trim_prefix("mailto:"));
                     } else {
                         out.push_str(&format!("{text} <{url}>"));
                     }
@@ -1201,7 +1200,7 @@ fn shows_url(text: &str, url: &str) -> bool {
             .find_map(|scheme| strip_start(url, scheme))
             .unwrap_or(url);
         let url = strip_start(url, "www.").unwrap_or(url);
-        url.strip_suffix('/').unwrap_or(url).to_string()
+        url.trim_suffix('/').to_string()
     };
     let (shown, url) = (bare(text.trim()), bare(url));
     match shown.strip_suffix('…') {
@@ -1370,18 +1369,13 @@ fn sign_offs(name: &str) -> Vec<String> {
 
 /// The content id an inline image's source names (`cid:…`), one of its message's attachments.
 pub fn content_id(source: &str) -> Option<&str> {
-    let (scheme, content_id) = source.split_once(':')?;
-    scheme.eq_ignore_ascii_case("cid").then_some(content_id)
+    strip_start(source, "cid:")
 }
 
 /// A file's name in angle brackets, as HEY writes an attachment it leaves out: `<photo.jpg>`
 /// (not an address).
 fn is_file_name(line: &str) -> bool {
-    let Some(name) = line
-        .trim()
-        .strip_prefix('<')
-        .and_then(|line| line.strip_suffix('>'))
-    else {
+    let Some(name) = line.trim().strip_circumfix('<', '>') else {
         return false;
     };
     let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);

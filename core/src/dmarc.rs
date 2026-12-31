@@ -201,10 +201,7 @@ fn normal(domain: &str) -> String {
 
 /// A quoted string's text (RFC 5322), or `value` as it is.
 fn unquoted(value: &str) -> &str {
-    value
-        .strip_prefix('"')
-        .and_then(|value| value.strip_suffix('"'))
-        .unwrap_or(value)
+    value.strip_circumfix('"', '"').unwrap_or(value)
 }
 
 /// A header's value unfolded, its comments (`(…)`, maybe nested) a space each, its quoted

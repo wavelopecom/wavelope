@@ -29,7 +29,7 @@ use image::{DynamicImage, ImageFormat};
 
 use crate::contact_picture::SIDE;
 use crate::store::{Contact, ContactStatus, Logo, Store};
-use crate::{LogErr as _, debug_log, images};
+use crate::{LogErr as _, debug_log, images, rich};
 
 /// The setting that says whether logos are looked up and shown. It's this Mac's, as the theme is.
 const SETTING: &str = "company_logos";
@@ -46,9 +46,9 @@ const HAS_RECORDS: &str = "apple.com";
 const PAUSE: Duration = Duration::from_millis(50);
 /// This many in a row not found out: the network's gone, so the rest wait this long.
 const GIVES_UP_AFTER: usize = 4;
-const AWAY: Duration = Duration::from_secs(5 * 60);
+const AWAY: Duration = Duration::from_mins(5);
 /// It looks for what's due this often at the least: a sleeping Mac's clock stops.
-const LONGEST_WAIT: Duration = Duration::from_secs(60 * 60);
+const LONGEST_WAIT: Duration = Duration::from_hours(1);
 
 /// Whether logos are looked up and shown. They are unless turned off.
 pub fn shows_logos(store: &Store) -> bool {
@@ -278,8 +278,7 @@ impl<'a> Lookup<'a> {
         if let Some(fetched) = self.fetched.get(url) {
             return Ok(fetched.clone());
         }
-        let https = (url.get(..8)).is_some_and(|start| start.eq_ignore_ascii_case("https://"));
-        let picture = if !https {
+        let picture = if rich::strip_start(url, "https://").is_none() {
             Err("not over HTTPS".to_string())
         } else {
             match self.network.get(url) {

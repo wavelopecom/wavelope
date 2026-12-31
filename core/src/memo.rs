@@ -95,12 +95,12 @@ pub struct Memo {
     pub bcc: Vec<Person>,
 }
 
-/// The domain of `address`, as it's compared: what's after its last `@`, in lower case.
+/// The domain of `address`, as it's compared and shown: all of it, if it has none.
 pub fn domain(address: &str) -> String {
-    address
-        .rsplit_once('@')
-        .map_or(address, |(_, domain)| domain)
-        .to_lowercase()
+    match address::domain(address) {
+        none if none.is_empty() => address.to_lowercase(),
+        domain => domain,
+    }
 }
 
 /// `email`'s Reply-To, if it isn't (all) its sender.

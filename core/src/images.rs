@@ -61,7 +61,7 @@ fn host(url: &str) -> &str {
 /// characters) cut after its first few, with how long it is.
 pub fn short(source: &str) -> Cow<'_, str> {
     const KEPT: usize = 40;
-    let data = (source.get(..5)).is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:"));
+    let data = rich::strip_start(source, "data:").is_some();
     match source.char_indices().nth(KEPT) {
         Some((cut, _)) if data => {
             Cow::Owned(format!("{}… ({} bytes)", &source[..cut], source.len()))
@@ -146,7 +146,7 @@ pub(crate) fn percent_decoded(text: &str) -> String {
             }
         }
     }
-    String::from_utf8_lossy(&decoded).into_owned()
+    String::from_utf8_lossy_owned(decoded)
 }
 
 /// What kinds of image there are, as `format_of` tells them.
