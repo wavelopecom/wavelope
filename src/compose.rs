@@ -10,6 +10,9 @@
 //! picked by hand (⌘L, or the band's menu). The keyboard switches to it too, and back to the one
 //! there was when writing ends. Sending remembers the language for the recipients.
 //!
+//! What it starts with, whom a reply goes to and why it can't be sent are the core's
+//! (`wavelope_core::writing`).
+//!
 //! What's written is saved as a draft as you type. Closing it (Escape, ⌘W) keeps the draft (on a
 //! page of its own, under Writings, the page lands on the drafts' list); ⇧⌘⌫ discards it: it's
 //! deleted for good, and ⌘Z brings it back. ⌘Return sends: the sheet folds into an envelope that
@@ -61,7 +64,6 @@ use crate::debug_log;
 use crate::email_view::{BODY_LINE_HEIGHT, BODY_SIZE, SHEET_PADDING, TOP};
 use crate::email_window::EmailWindow;
 use crate::flight;
-use crate::format;
 use crate::input_source;
 use crate::keys::CloseWindow;
 use crate::languages;
@@ -75,15 +77,15 @@ use crate::rich::Rich;
 use crate::shake;
 use crate::spelling::{self, Language};
 use crate::spelling_walk::{Direction, SpellingWalk};
-use crate::store::{
-    Attachment, Contact, Draft, Email, EmailId, Role, Sender, Store, StoreContext as _,
-};
+use crate::store::{Attachment, Contact, Draft, EmailId, StoreContext as _};
 use crate::text_field::{self, FAINT_SCALE, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui;
 
+pub use wavelope_core::writing::ComposeKind;
+use wavelope_core::writing::{self, Limits, Start};
+
 use band::BandMenu;
-use files::Limits;
 use forward::Forwarded;
 
 actions!(
@@ -201,111 +203,6 @@ const SAVE_DELAY: Duration = Duration::from_millis(600);
 /// The longest what's written waits to be saved, typed without a pause.
 const SAVE_WITHIN: Duration = Duration::from_secs(5);
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ComposeKind {
-    New,
-    /// A reply, to everyone (`reply_recipients`): narrowed by taking them out of To and Cc.
-    Reply(EmailId),
-    Forward(EmailId),
-    /// A draft, to go on writing.
-    Draft(EmailId),
-}
-
-/// Who a reply to `email` goes to, `mine` (my addresses) aside: everyone, as there's no other
-/// reply. In To, whoever it's answered to (its Reply-To, unless that's only me on someone else's
-/// message; or its sender); in Cc, everyone else it was to or copied to, once each. Mine (a follow-up) goes to whom it went, its To and its Cc;
-/// its Bcc stays out of it. Taking someone out of To or Cc narrows it. Anyone `blocked` is left
-/// out: nothing's sent to them (`Store::blocked_recipients`). A message to myself (every address
-/// on it mine, one address to another) goes back to whom it's answered to after all: its
-/// sender, or for mine, whom it went to.
-fn reply_recipients(
-    email: &Email,
-    mine: &[String],
-    blocked: impl Fn(&str) -> bool,
-) -> (Vec<Address>, Vec<Address>) {
-    let (to, others) = if email.is_outgoing() {
-        (
-            address::parse_list(&email.to),
-            address::parse_list(&email.cc),
-        )
-    } else {
-        let is_mine = |address: &str| mine.iter().any(|mine| mine.eq_ignore_ascii_case(address));
-        let mut reply_to = address::parse_list(&email.reply_to);
-        if !is_mine(&email.from.email) && reply_to.iter().all(|to| is_mine(&to.email)) {
-            reply_to.clear();
-        }
-        let to = if reply_to.is_empty() {
-            // A malformed From must never expand into several recipients on save.
-            address::is_valid(&email.from.email)
-                .then(|| email.from.clone())
-                .into_iter()
-                .collect()
-        } else {
-            reply_to
-        };
-        (
-            to,
-            address::parse_list(&email.to)
-                .into_iter()
-                .chain(address::parse_list(&email.cc))
-                .collect(),
-        )
-    };
-    let answered = to.clone();
-    let mut taken: Vec<String> = mine.iter().map(|mine| mine.to_lowercase()).collect();
-    let mut to = once(to, &mut taken, &blocked);
-    let cc = once(others, &mut taken, &blocked);
-    if to.is_empty() && cc.is_empty() {
-        to = once(answered, &mut Vec::new(), &blocked);
-    }
-    (to, cc)
-}
-
-/// Those of `addresses` not `taken` yet (in lowercase), each taken then, but for anyone `blocked`.
-fn once(
-    mut addresses: Vec<Address>,
-    taken: &mut Vec<String>,
-    blocked: &impl Fn(&str) -> bool,
-) -> Vec<Address> {
-    addresses.retain(|address| {
-        let email = address.email.to_lowercase();
-        let new = !taken.contains(&email);
-        taken.push(email);
-        new && !blocked(&address.email)
-    });
-    addresses
-}
-
-/// Why a message to `blocked` isn't sent: "You blocked Sarah Miller: take them out, or unblock
-/// them, to send it." (each by name, or address without one).
-fn blocked_words(blocked: &[Sender]) -> String {
-    let names: Vec<&str> = (blocked.iter())
-        .map(|sender| match sender.name.trim() {
-            "" => sender.address.as_str(),
-            name => name,
-        })
-        .collect();
-    let names = match names.split_last() {
-        Some((last, [])) => last.to_string(),
-        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
-        None => String::new(),
-    };
-    format!("You blocked {names}: take them out, or unblock them, to send it.")
-}
-
-/// What writing starts with.
-struct Start {
-    draft_id: Option<EmailId>,
-    draft: Draft,
-    /// The language was picked already (a draft's): it doesn't follow the recipient.
-    language_fixed: bool,
-    /// Where the cursor goes.
-    focus: Field,
-    /// Its files: a draft's rows, or a forward's to carry (`carrying`) as it's first saved.
-    files: Vec<Attachment>,
-    carrying: bool,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Field {
     To,
@@ -410,105 +307,6 @@ impl PillEdit {
             PillEdit::Added { field, .. } | PillEdit::Removed { field, .. } => *field,
         }
     }
-}
-
-/// What writing `kind` starts with: a new message, a forward and a reply in `default` (the
-/// language picked last), a reply in its recipient's if a rule says, a draft in its own.
-fn start(store: &Store, default: Language, kind: ComposeKind) -> anyhow::Result<Start> {
-    let original = |id: EmailId| -> anyhow::Result<Email> {
-        store
-            .email(id)?
-            .ok_or_else(|| anyhow::anyhow!("message {id} is gone"))
-    };
-    Ok(match kind {
-        ComposeKind::New => Start {
-            draft_id: None,
-            draft: Draft {
-                to: String::new(),
-                cc: String::new(),
-                bcc: String::new(),
-                subject: String::new(),
-                body: String::new(),
-                rich: None,
-                language: default,
-                in_reply_to: None,
-            },
-            language_fixed: false,
-            focus: Field::To,
-            files: Vec::new(),
-            carrying: false,
-        },
-        ComposeKind::Reply(id) => {
-            let email = original(id)?;
-            anyhow::ensure!(email.role != Role::Draft, "can't reply to a draft");
-            let blocked = |address: &str| {
-                (store.sender(address).ok().flatten()).is_some_and(|sender| sender.blocked)
-            };
-            let (to, cc) = reply_recipients(&email, &store.my_addresses()?, blocked);
-            let language = match to.first() {
-                Some(to) => store.language_rule_for(&to.email)?.unwrap_or(default),
-                None => default,
-            };
-            Start {
-                draft_id: None,
-                draft: Draft {
-                    to: address::header_list(&to),
-                    cc: address::header_list(&cc),
-                    bcc: String::new(),
-                    subject: format::reply_subject(&email.subject),
-                    body: String::new(),
-                    rich: Some(format::reply_body(&email).to_json()),
-                    language,
-                    in_reply_to: Some(id),
-                },
-                language_fixed: false,
-                focus: Field::Body,
-                files: Vec::new(),
-                carrying: false,
-            }
-        }
-        ComposeKind::Forward(id) => {
-            let email = original(id)?;
-            let forwarded = format::forward_body(&email);
-            Start {
-                draft_id: None,
-                draft: Draft {
-                    to: String::new(),
-                    cc: String::new(),
-                    bcc: String::new(),
-                    subject: format::forward_subject(&email.subject),
-                    body: String::new(),
-                    rich: Some(forwarded.to_json()),
-                    language: default,
-                    in_reply_to: None,
-                },
-                language_fixed: false,
-                focus: Field::To,
-                files: files::carried(&email, &forwarded),
-                carrying: true,
-            }
-        }
-        ComposeKind::Draft(id) => {
-            let email = original(id)?;
-            Start {
-                draft_id: Some(id),
-                draft: Draft {
-                    to: email.to,
-                    cc: email.cc,
-                    bcc: email.bcc,
-                    subject: email.subject,
-                    body: email.body,
-                    rich: email.rich,
-                    language: email.language.unwrap_or(default),
-                    in_reply_to: email.in_reply_to,
-                },
-                language_fixed: true,
-                focus: Field::Body,
-                files: email.attachments,
-                carrying: false,
-            }
-        }
-    })
 }
 
 /// What became of the message being written, for what shows it (the main window's page, or the
@@ -695,7 +493,7 @@ impl ComposeView {
             Some(editor) => editor.update(cx, |editor, cx| editor.hand_over(cx))?,
             None => None,
         };
-        let start = start(cx.store(), spelling::default_language(cx), kind)?;
+        let start = writing::start(cx.store(), spelling::default_language(cx), kind)?;
         log::debug!("opened compose ({kind:?})");
         let editor = cx.new(|cx| Self::new(kind, start, place, keyboard, window, cx));
         let editors = &mut cx.default_global::<Editors>().0;
@@ -718,6 +516,11 @@ impl ComposeView {
         };
         let draft = start.draft;
         let language = draft.language;
+        // Where the cursor starts: whom it's to is there already for a reply, and a draft.
+        let first = match kind {
+            ComposeKind::New | ComposeKind::Forward(_) => Field::To,
+            ComposeKind::Reply(_) | ComposeKind::Draft(_) => Field::Body,
+        };
         let new_field = |field: Field, text: &str, window: &mut Window, cx: &mut Context<Self>| {
             let text = text.to_string();
             let scroll = scroll.clone();
@@ -867,7 +670,7 @@ impl ComposeView {
             finished: false,
             on_page,
             scroll,
-            last_field: start.focus,
+            last_field: first,
             spelling: SpellingWalk::default(),
             keyboard_before,
             window: window.window_handle(),
@@ -910,8 +713,8 @@ impl ComposeView {
             this.started = Some((this.draft(cx), files.collect()));
         }
         // A reply starts above the quoted text.
-        let at_end = start.focus != Field::Body || start.draft_id.is_some();
-        this.focus_field(start.focus, at_end, window, cx);
+        let at_end = first != Field::Body || start.draft_id.is_some();
+        this.focus_field(first, at_end, window, cx);
         // Gone on with, after what's written in it, not the empty line kept above the quote.
         if start.draft_id.is_some() && this.in_reply_to.is_some() {
             let body = this.body.clone();
@@ -929,7 +732,7 @@ impl ComposeView {
             self.contacts = contacts;
         }
         self.read_signature(cx);
-        self.limits = Limits::read(cx);
+        self.limits = Limits::read(cx.store());
         cx.notify();
     }
 
@@ -1651,7 +1454,7 @@ impl ComposeView {
 
     /// Nothing written, and no file: not kept.
     fn is_empty(&self, draft: &Draft) -> bool {
-        Self::is_blank(draft) && !self.has_files()
+        writing::is_blank(draft) && !self.has_files()
     }
 
     /// As it started, its files too: a reply or a forward that was only opened, or emptied again.
@@ -1670,14 +1473,6 @@ impl ComposeView {
     /// nothing written: one from the server has no rich text where there's none.
     fn is_unsaved(&self, draft: &Draft) -> bool {
         self.touched && self.saved.as_ref() != Some(draft)
-    }
-
-    fn is_blank(draft: &Draft) -> bool {
-        draft.to.is_empty()
-            && draft.cc.is_empty()
-            && draft.bcc.is_empty()
-            && draft.subject.trim().is_empty()
-            && draft.body.trim().is_empty()
     }
 
     /// The language follows the first recipient with a language rule, until picked by hand.
@@ -1992,7 +1787,7 @@ impl ComposeView {
         if !blocked.is_empty() {
             let addresses: Vec<&str> = blocked.iter().map(|b| b.address.as_str()).collect();
             log::info!("refused sending to blocked {}", addresses.join(", "));
-            self.error = Some(blocked_words(&blocked).into());
+            self.error = Some(writing::blocked_words(&blocked).into());
             cx.notify();
             return;
         }
@@ -2628,314 +2423,5 @@ impl Render for ComposeView {
                     .child(div().flex_none().h(px(160.))),
             )
             .into_any_element()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use chrono::Utc;
-
-    use super::*;
-    use crate::address::Address;
-    use crate::rich::TextFormat;
-    use crate::store::{Incoming, Mailbox};
-
-    /// A message from Jana to me and Peter, Eva copied.
-    fn store_with_message(reply_to: &str) -> (Store, EmailId) {
-        let store = Store::open_in_memory().unwrap();
-        let id = store
-            .insert_incoming(&Incoming {
-                mailbox: Mailbox::Inbox,
-                thread: None,
-                seen: false,
-                from: Address::new("Jana", "jana@example.com"),
-                reply_to,
-                to: "Me <me@example.com>, Peter <peter@example.com>",
-                cc: "Jana <jana@example.com>, Eva <eva@example.com>",
-                subject: "Lunch",
-                text: "Tomorrow at noon?",
-                html: "",
-                format: TextFormat::default(),
-                remote_images: 0,
-                received_at: Utc::now(),
-                jmap_id: None,
-                bcc: "",
-                message_id: None,
-                references: "",
-            })
-            .unwrap();
-        (store, id)
-    }
-
-    #[test]
-    fn a_new_message_and_a_forward_start_in_the_language_picked_last() {
-        let (store, id) = store_with_message("");
-        let new = start(&store, Language::Slovak, ComposeKind::New).unwrap();
-        assert_eq!(new.draft.language, Language::Slovak);
-        assert_eq!((new.draft_id, new.focus), (None, Field::To));
-        assert!(!new.language_fixed);
-
-        let forward = start(&store, Language::Slovak, ComposeKind::Forward(id)).unwrap();
-        assert_eq!(forward.draft.subject, "Fwd: Lunch");
-        assert_eq!((forward.draft.to.as_str(), forward.focus), ("", Field::To));
-        assert_eq!(forward.draft.language, Language::Slovak);
-        assert_eq!(forward.draft.in_reply_to, None);
-    }
-
-    #[test]
-    fn a_malformed_sender_cannot_expand_into_reply_recipients() {
-        let (store, id) = store_with_message("");
-        let mut email = store.email(id).unwrap().unwrap();
-        email.from.email = "a@example.com,b@example.com".into();
-        email.to = r#""unfinished"#.into();
-        let (to, cc) = reply_recipients(&email, &[], |_| false);
-        assert!(to.is_empty());
-        assert!(cc.contains(&Address::new("Eva", "eva@example.com")));
-    }
-
-    #[test]
-    fn a_reply_goes_to_the_sender_and_to_all_but_me() {
-        let (store, id) = store_with_message("");
-        let answer = start(&store, Language::EnglishUs, ComposeKind::Reply(id)).unwrap();
-        assert_eq!(answer.draft.to, "Jana <jana@example.com>");
-        // Everyone else it was to or copied to, but me and Jana (who it's to already).
-        assert_eq!(
-            answer.draft.cc,
-            "Peter <peter@example.com>, Eva <eva@example.com>"
-        );
-        assert_eq!(answer.draft.bcc, "");
-        assert_eq!(answer.draft.subject, "Re: Lunch");
-        assert_eq!(answer.draft.in_reply_to, Some(id));
-        assert_eq!(answer.focus, Field::Body);
-    }
-
-    #[test]
-    fn a_reply_leaves_out_every_address_of_mine() {
-        let (store, _) = store_with_message("");
-        let me = store.me().unwrap().unwrap();
-        store
-            .save_contact(&crate::store::ContactEdit {
-                id: Some(me.id),
-                name: me.name,
-                addresses: vec!["me@example.com".into(), "me@work.example".into()],
-                ..crate::store::ContactEdit::default()
-            })
-            .unwrap();
-        let id = store
-            .insert_incoming(&Incoming {
-                mailbox: Mailbox::Inbox,
-                thread: None,
-                seen: false,
-                from: Address::new("Jana", "jana@example.com"),
-                reply_to: "",
-                to: "Me <ME@work.example>, Peter <peter@example.com>",
-                cc: "Me <me@example.com>",
-                subject: "Budget",
-                text: "",
-                html: "",
-                format: TextFormat::default(),
-                remote_images: 0,
-                received_at: Utc::now(),
-                jmap_id: None,
-                bcc: "",
-                message_id: None,
-                references: "",
-            })
-            .unwrap();
-        let answer = start(&store, Language::EnglishUs, ComposeKind::Reply(id)).unwrap();
-        assert_eq!(answer.draft.to, "Jana <jana@example.com>");
-        assert_eq!(answer.draft.cc, "Peter <peter@example.com>");
-    }
-
-    #[test]
-    fn a_reply_to_a_message_to_myself_goes_back_to_where_it_came_from() {
-        let (store, _) = store_with_message("");
-        let me = store.me().unwrap().unwrap();
-        store
-            .save_contact(&crate::store::ContactEdit {
-                id: Some(me.id),
-                name: me.name,
-                addresses: vec!["me@example.com".into(), "me@work.example".into()],
-                ..crate::store::ContactEdit::default()
-            })
-            .unwrap();
-        // Sent from one address of mine to another: it came in from the first.
-        let id = store
-            .insert_incoming(&Incoming {
-                mailbox: Mailbox::Inbox,
-                thread: None,
-                seen: false,
-                from: Address::new("Me", "me@work.example"),
-                reply_to: "",
-                to: "Me <me@example.com>",
-                cc: "",
-                subject: "Note",
-                text: "",
-                html: "",
-                format: TextFormat::default(),
-                remote_images: 0,
-                received_at: Utc::now(),
-                jmap_id: None,
-                bcc: "",
-                message_id: None,
-                references: "",
-            })
-            .unwrap();
-        let answer = start(&store, Language::EnglishUs, ComposeKind::Reply(id)).unwrap();
-        assert_eq!(answer.draft.to, "Me <me@work.example>");
-        assert_eq!(answer.draft.cc, "");
-        // Its copy in Sent: to whom it went, the other.
-        let draft = Draft {
-            to: "Me <me@example.com>".into(),
-            cc: String::new(),
-            bcc: String::new(),
-            subject: "Note".into(),
-            body: "Milk".into(),
-            rich: None,
-            language: Language::EnglishUs,
-            in_reply_to: None,
-        };
-        let mine = store.save_draft(None, &draft, Utc::now()).unwrap();
-        store.send_draft(mine, "", Utc::now()).unwrap();
-        let follow_up = start(&store, Language::EnglishUs, ComposeKind::Reply(mine)).unwrap();
-        assert_eq!(follow_up.draft.to, "Me <me@example.com>");
-    }
-
-    #[test]
-    fn a_reply_leaves_out_anyone_blocked() {
-        let (store, id) = store_with_message("");
-        // Eva has written too: a contact, blocked.
-        store
-            .insert_incoming(&Incoming {
-                mailbox: Mailbox::Inbox,
-                thread: None,
-                seen: false,
-                from: Address::new("Eva", "eva@example.com"),
-                reply_to: "",
-                to: "Me <me@example.com>",
-                cc: "",
-                subject: "Deal",
-                text: "",
-                html: "",
-                format: TextFormat::default(),
-                remote_images: 0,
-                received_at: Utc::now(),
-                jmap_id: None,
-                bcc: "",
-                message_id: None,
-                references: "",
-            })
-            .unwrap();
-        let eva = store.contact_of("eva@example.com").unwrap().unwrap();
-        store.set_sender_blocked(eva, true).unwrap();
-        let answer = start(&store, Language::EnglishUs, ComposeKind::Reply(id)).unwrap();
-        assert_eq!(answer.draft.to, "Jana <jana@example.com>");
-        assert_eq!(answer.draft.cc, "Peter <peter@example.com>");
-        // Jana blocked too: To is empty, to fill.
-        let jana = store.contact_of("jana@example.com").unwrap().unwrap();
-        store.set_sender_blocked(jana, true).unwrap();
-        let answer = start(&store, Language::EnglishUs, ComposeKind::Reply(id)).unwrap();
-        assert_eq!(answer.draft.to, "");
-        assert_eq!(answer.draft.cc, "Peter <peter@example.com>");
-    }
-
-    #[test]
-    fn a_follow_up_to_mine_goes_to_whom_it_went_but_its_bcc() {
-        let (store, _) = store_with_message("");
-        let draft = Draft {
-            to: "Peter <peter@example.com>, Me <me@example.com>".into(),
-            cc: "Eva <eva@example.com>, PETER@example.com".into(),
-            bcc: "Zuzana <zuzana@example.sk>".into(),
-            subject: "Offsite".into(),
-            body: "Friday?".into(),
-            rich: None,
-            language: Language::EnglishUs,
-            in_reply_to: None,
-        };
-        let mine = store.save_draft(None, &draft, Utc::now()).unwrap();
-        store.send_draft(mine, "", Utc::now()).unwrap();
-        let follow_up = start(&store, Language::EnglishUs, ComposeKind::Reply(mine)).unwrap();
-        // Not to me, nor to Peter twice; the Bcc stays mine.
-        assert_eq!(follow_up.draft.to, "Peter <peter@example.com>");
-        assert_eq!(follow_up.draft.cc, "Eva <eva@example.com>");
-        assert_eq!(follow_up.draft.bcc, "");
-        assert_eq!(follow_up.draft.subject, "Re: Offsite");
-    }
-
-    #[test]
-    fn a_reply_goes_to_its_reply_to_in_its_recipients_language() {
-        let (store, id) = store_with_message("List <list@example.com>");
-        store
-            .set_language_rule("list@example.com", Language::Slovak)
-            .unwrap();
-        let answer = start(&store, Language::EnglishUs, ComposeKind::Reply(id)).unwrap();
-        assert_eq!(answer.draft.to, "List <list@example.com>");
-        assert_eq!(
-            answer.draft.cc,
-            "Peter <peter@example.com>, Jana <jana@example.com>, Eva <eva@example.com>"
-        );
-        assert_eq!(answer.draft.language, Language::Slovak);
-        assert!(!answer.language_fixed);
-    }
-
-    #[test]
-    fn a_reply_to_that_names_only_me_isnt_where_theirs_is_answered() {
-        // A form, say, that asks for replies at the address it wrote to.
-        let (store, id) = store_with_message("Me <ME@example.com>");
-        let answer = start(&store, Language::EnglishUs, ComposeKind::Reply(id)).unwrap();
-        assert_eq!(answer.draft.to, "Jana <jana@example.com>");
-        assert_eq!(
-            answer.draft.cc,
-            "Peter <peter@example.com>, Eva <eva@example.com>"
-        );
-        // To me alone: hers still, not one to myself.
-        let mut email = store.email(id).unwrap().unwrap();
-        (email.to, email.cc) = ("Me <me@example.com>".into(), String::new());
-        let mine = store.my_addresses().unwrap();
-        let (to, cc) = reply_recipients(&email, &mine, |_| false);
-        assert_eq!(to, [Address::new("Jana", "jana@example.com")]);
-        assert!(cc.is_empty());
-        // One that names someone else too is where she asked for it.
-        email.reply_to = "Me <me@example.com>, List <list@example.com>".into();
-        let (to, _) = reply_recipients(&email, &mine, |_| false);
-        assert_eq!(to, [Address::new("List", "list@example.com")]);
-    }
-
-    #[test]
-    fn a_draft_goes_on_in_its_own_language_and_whats_gone_cant_be_answered() {
-        let (store, id) = store_with_message("");
-        let draft = Draft {
-            to: "Jana <jana@example.com>".into(),
-            cc: String::new(),
-            bcc: String::new(),
-            subject: "Re: Lunch".into(),
-            body: "Áno".into(),
-            rich: None,
-            language: Language::Slovak,
-            in_reply_to: Some(id),
-        };
-        let draft_id = store.save_draft(None, &draft, Utc::now()).unwrap();
-        assert!(start(&store, Language::EnglishUs, ComposeKind::Reply(draft_id)).is_err());
-        let mut invalid = draft.clone();
-        invalid.in_reply_to = Some(draft_id);
-        let other = store.save_draft(None, &invalid, Utc::now()).unwrap();
-        assert!(store.send_draft(other, "", Utc::now()).is_err());
-        assert!(store.in_drafts(other).unwrap());
-        assert_ne!(
-            store.thread_of(other).unwrap(),
-            store.thread_of(draft_id).unwrap()
-        );
-        let going_on = start(&store, Language::EnglishUs, ComposeKind::Draft(draft_id)).unwrap();
-        assert_eq!(going_on.draft_id, Some(draft_id));
-        assert_eq!(going_on.draft, draft);
-        assert!(going_on.language_fixed);
-        assert_eq!(going_on.focus, Field::Body);
-
-        let gone = start(
-            &store,
-            Language::EnglishUs,
-            ComposeKind::Reply(EmailId(i64::MAX)),
-        );
-        assert!(gone.is_err());
     }
 }

@@ -25,7 +25,7 @@
 //! the first row or Escape goes back to the text. A click on a row puts the keys there, a
 //! double-click opens it. A remove is for good: attaching the file again brings it back.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -35,6 +35,8 @@ use gpui::{
     Global, KeyBinding, MouseButton, PathPromptOptions, SharedString, Window, actions, div,
     prelude::*, px, relative,
 };
+
+use wavelope_core::writing::{self, Limits, over_limits, sent_files};
 
 use super::{ComposeView, Field};
 use crate::LogErr;
@@ -48,8 +50,7 @@ use crate::format;
 use crate::layout;
 use crate::mail;
 use crate::memo;
-use crate::rich::{self, Rich};
-use crate::store::{Attachment, Email, EmailId, IsFolder, Store, StoreContext as _};
+use crate::store::{Attachment, EmailId, IsFolder, Store, StoreContext as _};
 use crate::text_field::Paste;
 use crate::theme::{Theme, ui_px};
 use crate::ui::{self, icon};
@@ -99,86 +100,6 @@ const UPLOAD_LOOK: Duration = Duration::from_secs(2);
 /// The slot files dragged over the sheet will go in.
 const SLOT_HEIGHT: f32 = 52.;
 
-/// What the server takes, once the sync has read it (`sync::connect`): none known, nothing's
-/// refused.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct Limits {
-    /// The most one upload may be (`maxSizeUpload`).
-    pub upload: Option<u64>,
-    /// The most a message's attachments may be together (`maxSizeAttachmentsPerEmail`).
-    pub message: Option<u64>,
-}
-
-impl Limits {
-    pub(super) fn read(cx: &App) -> Limits {
-        let store = cx.store();
-        let read = |key: &str| {
-            (store.sync_value(key).ok().flatten()).and_then(|value| value.parse::<u64>().ok())
-        };
-        Limits {
-            upload: read(crate::sync::MAX_UPLOAD),
-            message: read(crate::sync::MAX_ATTACHMENTS),
-        }
-    }
-
-    /// Why a file of `size` named `name` is too large, with `before` attached already: over
-    /// what one upload may be (`uploading`: it's still to upload), or with them over what a
-    /// message may carry.
-    fn refusal(&self, name: &str, size: u64, before: u64, uploading: bool) -> Option<String> {
-        let words = |limit: u64, how: &str| {
-            let size = format::size(size);
-            format!(
-                "{name} is {size}, and your server takes {} {how}.",
-                format::size(limit)
-            )
-        };
-        if let Some(limit) = self.upload.filter(|limit| uploading && size > *limit) {
-            return Some(words(limit, "a file"));
-        }
-        let limit = self.message.filter(|limit| before + size > *limit)?;
-        Some(words(limit, "with a message"))
-    }
-}
-
-/// What of `files` (all that's sent) is over the server's `limits`: each such file, and what to
-/// say of the first. A file still to upload over what one upload may be; the files together
-/// over what a message may carry, from the first that takes them over.
-pub(super) fn over_limits(files: &[&Attachment], limits: Limits) -> (HashSet<i64>, Option<String>) {
-    let mut over = HashSet::new();
-    let mut first = None;
-    let mut total = 0;
-    for file in files {
-        let uploading = file.blob_id.is_none();
-        match limits.refusal(&file.name, file.size, total, uploading) {
-            Some(why) => {
-                over.insert(file.id);
-                first.get_or_insert(why);
-            }
-            None => total += file.size,
-        }
-    }
-    (over, first)
-}
-
-/// What a forward of `email` carries, as its text `forwarded` shows it: the message's files,
-/// and the inline images the text shows (`Rich::inline_images`); not the decoration the text
-/// left out. An inline image the message's text doesn't show at all goes as a file.
-pub(super) fn carried(email: &Email, forwarded: &Rich) -> Vec<Attachment> {
-    let message = rich::shown(email).inline_images();
-    let shows = forwarded.inline_images();
-    (email.attachments.iter())
-        .filter_map(|file| match &file.content_id {
-            None => Some(file.clone()),
-            Some(id) if shows.contains_key(id) => Some(file.clone()),
-            Some(id) if message.contains_key(id) => None,
-            Some(_) => Some(Attachment {
-                content_id: None,
-                ..file.clone()
-            }),
-        })
-        .collect()
-}
-
 /// Of a draft's `files`, those the box lists, in order: each file, and of its inline images,
 /// those the text shows (`inline`, with their alt text) that name their file, as reading lists
 /// them. One the text doesn't show any more isn't listed, nor sent.
@@ -193,13 +114,6 @@ pub(super) fn listed<'a>(
                 (inline.get(id)).is_some_and(|alt| attachments::names_file(alt, &file.name))
             }
         })
-        .collect()
-}
-
-/// Of a draft's `files`, those that are sent: each file, and the inline images the text shows.
-fn sent<'a>(files: &'a [Attachment], inline: &HashMap<String, String>) -> Vec<&'a Attachment> {
-    (files.iter())
-        .filter(|file| (file.content_id.as_ref()).is_none_or(|id| inline.contains_key(id)))
         .collect()
 }
 
@@ -250,7 +164,7 @@ impl ComposeView {
 
     /// The draft's files as the database has them now (uploaded since, say), and the limits.
     pub(super) fn reload_files(&mut self, cx: &App) {
-        self.limits = Limits::read(cx);
+        self.limits = Limits::read(cx.store());
         if self.carrying {
             return;
         }
@@ -403,7 +317,7 @@ impl ComposeView {
     fn attach_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         self.files_notice = None;
         self.lost_files = None;
-        self.limits = Limits::read(cx);
+        self.limits = Limits::read(cx.store());
         for path in paths {
             let name = (path.file_name()).map_or_else(
                 || path.display().to_string(),
@@ -411,7 +325,7 @@ impl ComposeView {
             );
             let size = std::fs::metadata(&path).map_or(0, |meta| meta.len());
             let inline = self.text_inline_images(cx);
-            let before: u64 = sent(&self.files, &inline)
+            let before: u64 = sent_files(&self.files, &inline)
                 .iter()
                 .map(|file| file.size)
                 .sum();
@@ -616,25 +530,10 @@ impl ComposeView {
         }));
     }
 
-    /// Why the message can't be sent for its files: one over the server's limits, or one
-    /// whose copy here is gone before it was uploaded.
+    /// Why the message can't be sent for its files (`writing::files_refusal`).
     pub(super) fn files_refusal(&self, cx: &App) -> Option<String> {
         let inline = self.text_inline_images(cx);
-        let sent = sent(&self.files, &inline);
-        let (over, _) = over_limits(&sent, self.limits);
-        if let Some(file) = sent.iter().find(|file| over.contains(&file.id)) {
-            return Some(format!(
-                "{} is too large for your server: remove it to send the message.",
-                file.name
-            ));
-        }
-        let missing = (sent.iter()).find(|file| {
-            file.blob_id.is_none() && !file.path.as_ref().is_some_and(|path| path.exists())
-        })?;
-        Some(format!(
-            "{} is missing: attach it again, or remove it.",
-            missing.name
-        ))
+        writing::files_refusal(&sent_files(&self.files, &inline), self.limits)
     }
 
     /// The box, under the text, or in the box of what it forwards: none without files, but while
@@ -655,7 +554,7 @@ impl ComposeView {
         let inline = self.text_inline_images(cx);
         let listed: Vec<Attachment> = listed(&self.files, &inline).into_iter().cloned().collect();
         let dropping = self.dropping;
-        let (over, why) = over_limits(&sent(&self.files, &inline), self.limits);
+        let (over, why) = over_limits(&sent_files(&self.files, &inline), self.limits);
         let notice = self.files_notice.clone().or(why.map(SharedString::from));
         if listed.is_empty() && dropping.is_none() && notice.is_none() {
             return None;

@@ -91,6 +91,7 @@ Paths are under `core/src/`.
 | `rich/forward.rs` | forwards found in a message's text |
 | `rich/headers.rs` | header names, forward markers and subject prefixes, by language |
 | `format.rs` | dates, sizes, quoting and forwarding |
+| `writing.rs` | what a message being written starts with, whom a reply goes to, the files it carries and the server's limits on them |
 | `find.rs` | words found in a text |
 | `images.rs` | images in mail: fetched, checked, made pixels |
 | `spelling.rs` | spellchecking, suggestions and diacritics |

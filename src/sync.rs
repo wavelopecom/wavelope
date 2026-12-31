@@ -14,7 +14,7 @@ use objc2_foundation::NSNotification;
 use crate::jmap::Client;
 use crate::store::SyncAccount;
 use wavelope_core::sync as core;
-pub use wavelope_core::sync::{Event, MAX_ATTACHMENTS, MAX_UPLOAD, Status, import_mbox};
+pub use wavelope_core::sync::{Event, Status, import_mbox};
 
 /// The app's hold on the sync: a gpui global.
 struct Sync {

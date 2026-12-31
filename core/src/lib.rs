@@ -41,6 +41,7 @@ pub mod spelling;
 pub mod store;
 pub mod sync;
 pub mod uploads;
+pub mod writing;
 
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, OnceLock};
