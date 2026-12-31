@@ -682,6 +682,14 @@ impl Store {
         Ok(writes)
     }
 
+    /// The records with a change here still to write, each with its contact, if it has one.
+    pub(super) fn records_waiting(&self) -> Result<BTreeMap<String, Option<ContactId>>> {
+        let mut statement = (self.connection)
+            .prepare_cached("SELECT uid, contact_id FROM records WHERE changed > 0")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Record `row`'s next `revision`, with `fields`.
     fn file_of(
         &self,

@@ -1,10 +1,10 @@
 //! The sync's side of the address book (`store/cards.rs`, doc/remote-sync.md): whenever the
 //! token reaches it, the cards are read (all of them the first time, then
-//! `ContactCard/changes`), each as it comes, before the mail of the pass; and what's to write is
-//! written with the queue: approved contacts' and mine, in the default address book, each made
-//! with its record's uid, or one made elsewhere kept in step around what's on it (`in_step`);
-//! Wavelope's cards of those who left Approved deleted; and the News group, its members those in
-//! the news.
+//! `ContactCard/changes`), asked for before the mail and the records of the pass and done here
+//! after them (`Engine::pass`); and what's to write is written with the queue, after the
+//! records: approved contacts' and mine, in the default address book, each made with its record's
+//! uid, or one made elsewhere kept in step around what's on it (`in_step`); Wavelope's cards of
+//! those who left Approved deleted; and the News group, its members those in the news.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::AtomicU64;
@@ -265,83 +265,100 @@ fn made(mut card: Map<String, Value>) -> Value {
     Value::Object(card)
 }
 
+/// What changed in the address book since it was last read (`Engine::ask_cards`).
+pub(super) struct Cards {
+    /// The account it's in.
+    account: String,
+    /// The cards made or changed, as they are now.
+    cards: Vec<Value>,
+    /// The ids of those gone.
+    gone: Vec<String>,
+    /// Its state then.
+    state: String,
+}
+
 impl Engine {
-    /// The cards the server has that changed since they were last read (all of them the first
-    /// time, or when it can't say what changed): what each does here.
-    pub(super) fn read_cards(&mut self, client: &Client) -> Result<()> {
+    /// Asks for the cards that changed on the server since they were last read (all of them the
+    /// first time, or when it can't say what changed), for `take_cards`. None without an address
+    /// book.
+    pub(super) fn ask_cards(&self, client: &Client) -> Result<Option<Cards>> {
         let Some(account) = client.session.contacts_account() else {
-            return Ok(());
+            return Ok(None);
         };
-        let mut changed = false;
-        match self.store().sync_value(CARD_STATE)? {
-            None => changed |= self.read_all_cards(client, &account)?,
-            Some(mut since) => loop {
-                self.go_on()?;
-                let responses = client.request(vec![call(
-                    "ContactCard/changes",
-                    json!({"accountId": account, "sinceState": since}),
-                    "c",
-                )])?;
-                let changes: jmap::Changes = match responses.get("c") {
-                    Ok(changes) => changes,
-                    Err(error) if jmap::is_method_error(&error, "cannotCalculateChanges") => {
-                        log::warn!("cards: the server can't say what changed: all again");
-                        changed |= self.read_all_cards(client, &account)?;
-                        break;
-                    }
-                    Err(error) => return Err(error),
-                };
-                anyhow::ensure!(
-                    !changes.has_more_changes || changes.new_state != since,
-                    "ContactCard/changes returned more pages without advancing"
-                );
-                let ids: Vec<String> = (changes.created.iter())
-                    .chain(&changes.updated)
-                    .cloned()
-                    .collect();
-                for card in self.get_cards(client, &account, &ids)? {
-                    changed |= self.take_or_leave_card(client, &account, &card)?;
+        let Some(mut state) = self.store().sync_value(CARD_STATE)? else {
+            return self.ask_all_cards(client, account).map(Some);
+        };
+        // Each once, though it's on several of the pages.
+        let (mut changed, mut gone) = (BTreeSet::new(), BTreeSet::new());
+        loop {
+            self.go_on()?;
+            let responses = client.request(vec![call(
+                "ContactCard/changes",
+                json!({"accountId": account, "sinceState": state}),
+                "c",
+            )])?;
+            let changes: jmap::Changes = match responses.get("c") {
+                Ok(changes) => changes,
+                Err(error) if jmap::is_method_error(&error, "cannotCalculateChanges") => {
+                    log::warn!("cards: the server can't say what changed: all again");
+                    return self.ask_all_cards(client, account).map(Some);
                 }
-                for id in &changes.destroyed {
-                    changed |= self.store().card_gone(id)?;
-                }
-                self.store()
-                    .set_sync_value(CARD_STATE, &changes.new_state)?;
-                since = changes.new_state;
-                if !changes.has_more_changes {
-                    break;
-                }
-            },
+                Err(error) => return Err(error),
+            };
+            anyhow::ensure!(
+                !changes.has_more_changes || changes.new_state != state,
+                "ContactCard/changes returned more pages without advancing"
+            );
+            changed.extend(changes.created.into_iter().chain(changes.updated));
+            gone.extend(changes.destroyed);
+            state = changes.new_state;
+            if !changes.has_more_changes {
+                break;
+            }
         }
-        if changed {
-            self.tell(Event::Changed);
-        }
-        Ok(())
+        let ids: Vec<String> = changed.difference(&gone).cloned().collect();
+        let (cards, _) = self.get_cards(client, &account, &ids)?;
+        Ok(Some(Cards {
+            account,
+            cards,
+            gone: gone.into_iter().collect(),
+            state,
+        }))
     }
 
-    /// Every card the server has: the state first, so what changes as they're read is read
-    /// again after; those here the server doesn't have, gone.
-    fn read_all_cards(&mut self, client: &Client, account: &str) -> Result<bool> {
+    /// Asks for every card the server has: the state first, so what changes as they're read is
+    /// read again after. Those here that it doesn't list are asked for too: only one it says it
+    /// doesn't have is gone, as its contact is a new sender then, on every Mac.
+    fn ask_all_cards(&self, client: &Client, account: String) -> Result<Cards> {
         let responses = client.request(vec![call(
             "ContactCard/get",
             json!({"accountId": account, "ids": []}),
             "s",
         )])?;
         let state: jmap::Got<Value> = responses.get("s")?;
-        let ids = self.list_all(client, "ContactCard/query", &json!({"accountId": account}))?;
+        let query = json!({"accountId": account});
+        let mut ids = self.list_all(client, "ContactCard/query", &query)?;
         log::info!("cards: the address book has {} cards", ids.len());
-        let mut changed = false;
-        for card in self.get_cards(client, account, &ids)? {
-            changed |= self.take_or_leave_card(client, account, &card)?;
-        }
-        let ids: BTreeSet<String> = ids.into_iter().collect();
-        changed |= self.store().cards_not_in(&ids)?;
-        self.store().set_sync_value(CARD_STATE, &state.state)?;
-        Ok(changed)
+        let listed: BTreeSet<String> = ids.iter().cloned().collect();
+        let here = self.store().card_rows()?.into_iter().map(|row| row.id);
+        ids.extend(here.filter(|id| !listed.contains(id)));
+        let (cards, gone) = self.get_cards(client, &account, &ids)?;
+        Ok(Cards {
+            account,
+            cards,
+            gone,
+            state: state.state,
+        })
     }
 
-    fn get_cards(&mut self, client: &Client, account: &str, ids: &[String]) -> Result<Vec<Value>> {
-        let mut cards = Vec::new();
+    /// The cards `ids`, and those of them the server says it doesn't have.
+    fn get_cards(
+        &self,
+        client: &Client,
+        account: &str,
+        ids: &[String],
+    ) -> Result<(Vec<Value>, Vec<String>)> {
+        let (mut cards, mut missing) = (Vec::new(), Vec::new());
         for ids in ids.chunks(client.max_get().min(PAGE)) {
             self.go_on()?;
             let responses = client.request(vec![call(
@@ -351,8 +368,26 @@ impl Engine {
             )])?;
             let got: jmap::Got<Value> = responses.get("g")?;
             cards.extend(got.list);
+            missing.extend(got.not_found);
         }
-        Ok(cards)
+        Ok((cards, missing))
+    }
+
+    /// What the cards `asked` for (`ask_cards`) do here, each by itself. That they were read is
+    /// kept last: a pass that doesn't get here asks for them again.
+    pub(super) fn take_cards(&mut self, client: &Client, asked: &Cards) -> Result<()> {
+        let mut changed = false;
+        for card in &asked.cards {
+            changed |= self.take_or_leave_card(client, &asked.account, card)?;
+        }
+        for id in &asked.gone {
+            changed |= self.store().card_gone(id)?;
+        }
+        self.store().set_sync_value(CARD_STATE, &asked.state)?;
+        if changed {
+            self.tell(Event::Changed);
+        }
+        Ok(())
     }
 
     /// `take_card`, or, the card itself at fault, that's said and it's left: the others are read.
@@ -468,7 +503,8 @@ impl Engine {
         if self.store().sync_value(CARD_STATE)?.is_none() {
             return Ok(());
         }
-        let plan = self.store().cards_to_write()?;
+        let mut plan = self.store().cards_to_write()?;
+        self.store().hold_cards(&mut plan)?;
         if plan.is_empty() {
             return Ok(());
         }

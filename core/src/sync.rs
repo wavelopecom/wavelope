@@ -725,31 +725,43 @@ impl Engine {
         }
     }
 
-    /// A whole pass: connected, the mailboxes, the first sync, the server's changes, ours.
+    /// A whole pass, connected first if it isn't, and the push stream listened to after.
     fn cycle(&mut self) -> Result<()> {
         let client = self.connect()?;
+        self.pass(&client)?;
+        self.listen(&client);
+        Ok(())
+    }
+
+    /// The mailboxes, the first sync, the server's changes, ours.
+    fn pass(&mut self, client: &Client) -> Result<()> {
         if self.mailboxes.is_empty() {
-            self.refresh_mailboxes(&client)?;
+            self.refresh_mailboxes(client)?;
         }
         if self.store().sync_value("email_state")?.is_none() {
             self.tell(Event::Status(Status::Syncing));
-            self.initial(&client)?;
+            self.initial(client)?;
         }
         // The account's records, all of them, before any mail (`records.rs`): once, then as
         // they change.
         if self.records_to_read()? {
-            self.read_records(&client)?;
+            self.read_records(client)?;
         }
-        // The address book (`cards.rs`), after the records it's written from. Without it, the
-        // mail comes in all the same.
-        or_passed_over(self.read_cards(&client), format_args!("cards not read"))?;
+        // What changed in the address book (`cards.rs`) is asked before the server's changes and
+        // done after them. Whoever changes a contact writes their record before their card, so
+        // whatever a card says here, its record has come: taken first, the card would be a change
+        // of this Mac's, which the record would lose to. Without it, the mail comes in all the
+        // same.
+        let cards = or_passed_over(self.ask_cards(client), format_args!("cards not read"))?;
         // Before the server's changes, so a reply comes in to the thread of what it answers.
-        self.fetch_threads(&client)?;
-        self.pull(&client)?;
-        self.fetch_headers(&client)?;
-        self.send_changes()?;
-        self.listen(&client);
-        Ok(())
+        self.fetch_threads(client)?;
+        self.pull(client)?;
+        if let Some(cards) = cards.flatten() {
+            let taken = self.take_cards(client, &cards);
+            or_passed_over(taken, format_args!("cards not read"))?;
+        }
+        self.fetch_headers(client)?;
+        self.send_changes()
     }
 
     fn connect(&mut self) -> Result<Arc<Client>> {

@@ -521,18 +521,6 @@ impl Store {
         })
     }
 
-    /// Every card that the server no longer has, of those here (the address book read whole
-    /// again): gone, as `card_gone`.
-    pub fn cards_not_in(&self, ids: &BTreeSet<String>) -> Result<bool> {
-        let mut changed = false;
-        for row in self.card_rows()? {
-            if !ids.contains(&row.id) {
-                changed |= self.card_gone(&row.id)?;
-            }
-        }
-        Ok(changed)
-    }
-
     /// Contact `id`'s card as Wavelope writes it.
     fn card_fields(&self, id: ContactId) -> Result<Option<(CardFields, Option<Vec<u8>>)>> {
         let Some(contact) = self.contact(id)? else {
@@ -648,6 +636,26 @@ impl Store {
             });
         }
         Ok(plan)
+    }
+
+    /// Leaves out of `plan` the cards of those whose record isn't on the server yet as it is here
+    /// (refused, or changed since it was written): they go with the next. Another Mac goes by the
+    /// record before what a card says (`Engine::pass`), so it has to be there first.
+    pub fn hold_cards(&self, plan: &mut CardPlan) -> Result<()> {
+        let waiting = self.records_waiting()?;
+        if waiting.is_empty() {
+            return Ok(());
+        }
+        let contacts: BTreeSet<ContactId> = waiting.values().flatten().copied().collect();
+        plan.write
+            .retain(|write| !contacts.contains(&write.contact));
+        // One to delete is Wavelope's, by its record's uid: its contact may be gone.
+        let held: BTreeSet<String> = (self.card_rows()?.into_iter())
+            .filter(|row| waiting.contains_key(&row.uid))
+            .map(|row| row.id)
+            .collect();
+        plan.destroy.retain(|id| !held.contains(id));
+        Ok(())
     }
 
     /// Contact card `write` is on the server as `id`, its photo uploaded as `blob`: as it was

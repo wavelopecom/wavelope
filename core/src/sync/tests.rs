@@ -125,20 +125,7 @@ impl Live {
     /// A pass of the sync alone, as a push or a poll starts one.
     fn pass(&mut self) {
         let client = self.engine.connect().unwrap();
-        if self.engine.mailboxes.is_empty() {
-            self.engine.refresh_mailboxes(&client).unwrap();
-        }
-        if self.store.sync_value("email_state").unwrap().is_none() {
-            self.engine.initial(&client).unwrap();
-        }
-        if self.store.sync_value(RECORDS_READ).unwrap().is_none() {
-            self.engine.read_records(&client).unwrap();
-        }
-        self.engine.read_cards(&client).unwrap();
-        self.engine.fetch_threads(&client).unwrap();
-        self.engine.pull(&client).unwrap();
-        self.engine.fetch_headers(&client).unwrap();
-        self.engine.send_changes().unwrap();
+        self.engine.pass(&client).unwrap();
     }
 
     fn db(&self) -> Connection {
@@ -1892,6 +1879,14 @@ fn mail_is_sent_as_the_identity_of_the_address_its_from() {
 fn with_fake(
     answer: impl Fn(&str, &Value) -> Result<Value, &'static str> + Send + 'static,
 ) -> (tempfile::TempDir, Store, Engine, Fake) {
+    with_fake_for(&[jmap::CORE, jmap::MAIL, jmap::SUBMISSION], answer)
+}
+
+/// The same, for a token with these `capabilities`.
+fn with_fake_for(
+    capabilities: &[&str],
+    answer: impl Fn(&str, &Value) -> Result<Value, &'static str> + Send + 'static,
+) -> (tempfile::TempDir, Store, Engine, Fake) {
     let mailboxes = json!({"state": "m1", "list": [
         {"id": "I", "name": "Inbox", "role": "inbox"},
         {"id": "A", "name": "Archive", "role": "archive"},
@@ -1903,9 +1898,8 @@ fn with_fake(
         "Mailbox/get" => Ok(mailboxes.clone()),
         _ => answer(method, arguments),
     });
-    let capabilities = [jmap::CORE, jmap::MAIL, jmap::SUBMISSION];
-    let (dir, store, mut engine, _heard) = offline(jmap::test_session(&capabilities, false));
-    let client = Arc::new(fake.client(&capabilities));
+    let (dir, store, mut engine, _heard) = offline(jmap::test_session(capabilities, false));
+    let client = Arc::new(fake.client(capabilities));
     engine.client = Some(client.clone());
     engine.refresh_mailboxes(&client).unwrap();
     (dir, store, engine, fake)
@@ -2246,6 +2240,183 @@ fn starting_over_reads_the_records_again() {
         Some("e1")
     );
     assert!(!engine.records_to_read().unwrap());
+}
+
+/// Nina's record (she's nina@example.org), its revision `revision`, `changed` over the fields it
+/// had as the first: approved, no more.
+fn ninas(revision: i64, changed: Value) -> crate::store::records::RecordFile {
+    let mut fields = json!({"name": "Nina", "company": "", "addresses": ["nina@example.org"],
+                            "approved": true, "news": false, "blocked": false, "spam": false,
+                            "me": false, "face": [10, 200], "picture": null});
+    for (field, value) in changed.as_object().unwrap() {
+        fields[field] = value.clone();
+    }
+    crate::store::records::RecordFile {
+        wavelope: crate::store::records::FORMAT,
+        kind: "contact".into(),
+        uid: "urn:uuid:nina".into(),
+        revision,
+        updated: DateTime::from_timestamp(1_800_000_000 + revision, 0).unwrap(),
+        database: "another".into(),
+        fields,
+    }
+}
+
+/// Nina's card as Wavelope makes it, with `name`.
+fn ninas_card(name: &str) -> Value {
+    json!({"id": "C1", "uid": "urn:uuid:nina", "kind": "individual", "name": {"full": name},
+           "emails": {"e1": {"address": "nina@example.org", "pref": 1}}})
+}
+
+/// A database in step with a server until another Mac changed Nina, approved: her record, `R1`
+/// then, is `R2` now, as `file` says, and her card, `C1`, as `card`, or gone. Any other method is
+/// answered by `answer` first.
+fn changed_elsewhere(
+    file: crate::store::records::RecordFile,
+    card: Option<Value>,
+    answer: impl Fn(&str, &Value) -> Option<Result<Value, &'static str>> + Send + 'static,
+) -> (tempfile::TempDir, Store, Engine, Fake) {
+    let packed = file.pack().unwrap();
+    let header = file.header().unwrap().format();
+    let capabilities = [jmap::CORE, jmap::MAIL, jmap::CONTACTS];
+    let (dir, store, engine, fake) = with_fake_for(&capabilities, move |method, arguments| {
+        if let Some(answered) = answer(method, arguments) {
+            return answered;
+        }
+        let first = matches!(arguments["sinceState"].as_str(), Some("e1" | "c1"));
+        Ok(match method {
+            "Mailbox/changes" => json!({"newState": "m1"}),
+            "Email/changes" if first => {
+                json!({"newState": "e2", "created": ["R2"], "destroyed": ["R1"]})
+            }
+            "Email/changes" => json!({"newState": "e2"}),
+            "Email/get" => got(arguments, |id| fake_record(id, &header, Some("B2"))),
+            "download" => json!({"bytes": packed}),
+            "upload" => json!({"blobId": "B3"}),
+            "ContactCard/changes" if !first => json!({"newState": "c2"}),
+            "ContactCard/changes" if card.is_some() => json!({"newState": "c2", "updated": ["C1"]}),
+            "ContactCard/changes" => json!({"newState": "c2", "destroyed": ["C1"]}),
+            "ContactCard/get" => got(arguments, |_| card.clone().unwrap()),
+            "AddressBook/get" => json!({"state": "k", "list": [{"id": "K", "isDefault": true}]}),
+            _ => all_set(arguments),
+        })
+    });
+    (store.apply_record(&ninas(1, json!({})), "R1", None, None)).unwrap();
+    // Her card, and mine, as they were written.
+    for write in store.cards_to_write().unwrap().write {
+        let id = if write.uid == "urn:uuid:nina" {
+            "C1"
+        } else {
+            "C0"
+        };
+        store.card_written(&write, id, None).unwrap();
+    }
+    store.group_written("G", &Default::default()).unwrap();
+    for (key, state) in [("email_state", "e1"), ("card_state", "c1")] {
+        store.set_sync_value(key, state).unwrap();
+    }
+    let format = crate::store::records::FORMAT.to_string();
+    store.set_sync_value(RECORDS_READ, &format).unwrap();
+    assert!(store.cards_to_write().unwrap().is_empty());
+    (dir, store, engine, fake)
+}
+
+fn nina(store: &Store) -> crate::store::Contact {
+    let id = store.contact_of("nina@example.org").unwrap().unwrap();
+    store.contact(id).unwrap().unwrap()
+}
+
+#[test]
+fn a_contact_blocked_on_another_mac_is_blocked_here_though_their_card_is_gone_too() {
+    let blocked = ninas(2, json!({"approved": false, "blocked": true}));
+    let failing = AtomicBool::new(true);
+    let (_dir, store, mut engine, fake) = changed_elsewhere(blocked, None, move |method, _| {
+        let fails = method == "Email/changes" && failing.swap(false, Ordering::Relaxed);
+        fails.then_some(Err("serverFail"))
+    });
+    let client = engine.client.clone().unwrap();
+    // The card's deletion alone would make her a new sender: it waits for her record.
+    engine.pass(&client).unwrap_err();
+    assert!(nina(&store).approved);
+    engine.pass(&client).unwrap();
+    assert!(nina(&store).blocked && !nina(&store).approved);
+    let state = store.sync_value("card_state").unwrap();
+    assert_eq!(state.as_deref(), Some("c2"));
+    // Nothing is written back.
+    engine.pass(&client).unwrap();
+    for set in fake.asked("Email/set") {
+        assert_eq!(set["create"], json!({}), "no record");
+    }
+    assert_eq!(fake.asked("ContactCard/set"), Vec::<Value>::new());
+}
+
+#[test]
+fn a_contact_changed_on_another_mac_is_here_as_their_record_says_not_only_their_card() {
+    let changed = ninas(2, json!({"name": "Nina Novak", "news": true}));
+    let card = Some(ninas_card("Nina Novak"));
+    let (_dir, store, mut engine, fake) = changed_elsewhere(changed, card, |_, _| None);
+    engine.pass(&engine.client.clone().unwrap()).unwrap();
+    let nina = nina(&store);
+    assert_eq!(nina.name, "Nina Novak");
+    assert!(nina.news && nina.approved);
+    for set in fake.asked("Email/set") {
+        assert_eq!(set["create"], json!({}), "no record");
+    }
+}
+
+#[test]
+fn a_card_the_server_doesnt_list_is_gone_only_once_it_says_so() {
+    let (as_it_was, there) = (ninas(1, json!({})), Arc::new(AtomicBool::new(true)));
+    let still = there.clone();
+    let (_dir, store, mut engine, _fake) =
+        changed_elsewhere(as_it_was, None, move |method, arguments| match method {
+            "Email/changes" => Some(Ok(json!({"newState": "e1"}))),
+            "ContactCard/changes" => Some(Err("cannotCalculateChanges")),
+            "ContactCard/query" => Some(Ok(json!({"ids": [], "queryState": "q1"}))),
+            "ContactCard/get" if still.load(Ordering::Relaxed) => {
+                Some(Ok(got(arguments, |id| match id {
+                    "C1" => ninas_card("Nina"),
+                    _ => json!({"id": id, "uid": id, "emails": {}}),
+                })))
+            }
+            "ContactCard/get" => Some(Ok(
+                json!({"state": "c3", "list": [], "notFound": arguments["ids"]}),
+            )),
+            _ => None,
+        });
+    let client = engine.client.clone().unwrap();
+    engine.pass(&client).unwrap();
+    assert!(nina(&store).approved, "it's there all the same");
+    there.store(false, Ordering::Relaxed);
+    engine.pass(&client).unwrap();
+    assert!(!nina(&store).approved, "deleted");
+}
+
+#[test]
+fn a_card_is_written_once_its_contacts_record_is() {
+    let refuses = Arc::new(AtomicBool::new(true));
+    let refusing = refuses.clone();
+    let as_it_was = ninas(1, json!({}));
+    let card = Some(ninas_card("Nina"));
+    let (_dir, store, mut engine, fake) = changed_elsewhere(as_it_was, card, move |method, _| {
+        let refused = json!({"notCreated": {"r0": {"type": "overQuota"}}});
+        match method {
+            "Email/changes" => Some(Ok(json!({"newState": "e1"}))),
+            "Email/set" if refusing.load(Ordering::Relaxed) => Some(Ok(refused)),
+            _ => None,
+        }
+    });
+    let client = engine.client.clone().unwrap();
+    store.set_sender_blocked(nina(&store).id, true).unwrap();
+    // Another Mac would take her card's deletion for one made on the phone.
+    engine.send_changes().unwrap();
+    assert_eq!(fake.asked("Email/set").len(), 1, "her record, refused");
+    assert_eq!(fake.asked("ContactCard/set"), Vec::<Value>::new());
+    refuses.store(false, Ordering::Relaxed);
+    engine.pass(&client).unwrap();
+    let sets = fake.asked("ContactCard/set");
+    assert_eq!(sets.len(), 1);
+    assert_eq!(sets[0]["destroy"], json!(["C1"]));
 }
 
 #[test]

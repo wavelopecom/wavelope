@@ -83,7 +83,8 @@ Anyone on a card is known to Fastmail: past its spam filter and suggested on the
 - **News** is a group card with a fixed `uid`. `⇧N` approves, so only someone approved is in it.
 - **New senders, blocked senders and spammers** never have a card. Their mail is filed when Wavelope next runs, and is in the inbox on the phone until then.
 - **A card or address added elsewhere approves,** unless that person is blocked or a spammer here. An address no contact has makes a new contact.
-- **A card deleted elsewhere makes them a new sender,** unless an address of theirs is on another card. Never me.
+- **A card deleted elsewhere makes them a new sender,** unless an address of theirs is on another card. Never me. One the server only doesn't list is asked for by its id first.
+- **Records go before cards.** A Mac that changes a contact writes the record, then the card, and leaves the card for later if the record was refused. A Mac that reads them asks for the cards first and does what they say last, so the record behind a card has always come. Read as they came, a card another Mac deleted as it blocked someone would be a change made here, and undo the block.
 - **A card made elsewhere is kept in step** when all its addresses are one approved contact's, or mine, and they have no other card. What they lack is taken from it first. It's never deleted. One with two contacts' addresses is left alone.
 - **Leaving Approved** deletes only the cards Wavelope made. A card that stays doesn't approve them again; only one added, or an address added to one, does.
 - **Names in parts** read given name first unless the card says they're in order (`isOrdered`): Fastmail keeps the surname first without saying so.
