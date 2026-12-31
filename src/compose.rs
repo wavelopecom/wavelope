@@ -197,6 +197,9 @@ pub fn me(what: &'static str, cx: &App) -> Who {
 /// Wait this long after the last keystroke before saving the draft.
 const SAVE_DELAY: Duration = Duration::from_millis(600);
 
+/// The longest what's written waits to be saved, typed without a pause.
+const SAVE_WITHIN: Duration = Duration::from_secs(5);
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ComposeKind {
     New,
@@ -534,6 +537,10 @@ pub struct ComposeView {
     forward_of: Option<EmailId>,
     /// What the database holds for the draft.
     saved: Option<Draft>,
+    /// What writing started with, and its files' names: none for a draft gone on with.
+    started: Option<(Draft, Vec<String>)>,
+    /// Since when something written waits to be saved.
+    unsaved_since: Option<Instant>,
     to: Entity<TextField>,
     cc: Entity<TextField>,
     bcc: Entity<TextField>,
@@ -838,6 +845,8 @@ impl ComposeView {
             in_reply_to: draft.in_reply_to,
             forward_of,
             saved: start.draft_id.map(|_| draft.clone()),
+            started: None,
+            unsaved_since: None,
             to,
             cc,
             bcc,
@@ -888,6 +897,10 @@ impl ComposeView {
         this.watch_uploads(cx);
         if let Some(forwarded) = forwarded {
             this.forward(forwarded, cx);
+        }
+        if start.draft_id.is_none() {
+            let files = this.files.iter().map(|file| file.name.clone());
+            this.started = Some((this.draft(cx), files.collect()));
         }
         // A reply starts above the quoted text.
         let at_end = start.focus != Field::Body || start.draft_id.is_some();
@@ -1616,6 +1629,24 @@ impl ComposeView {
         Self::is_blank(draft) && !self.has_files()
     }
 
+    /// As it started, its files too: a reply or a forward that was only opened, or emptied again.
+    /// Its language aside, which may have followed a recipient taken out since.
+    fn is_as_started(&self, draft: &Draft) -> bool {
+        self.started.as_ref().is_some_and(|(started, files)| {
+            let started = Draft {
+                language: draft.language,
+                ..started.clone()
+            };
+            started == *draft && self.files.iter().map(|file| &file.name).eq(files)
+        })
+    }
+
+    /// Something was written that the database hasn't got. A draft read back can differ with
+    /// nothing written: one from the server has no rich text where there's none.
+    fn is_unsaved(&self, draft: &Draft) -> bool {
+        self.touched && self.saved.as_ref() != Some(draft)
+    }
+
     fn is_blank(draft: &Draft) -> bool {
         draft.to.is_empty()
             && draft.cc.is_empty()
@@ -1666,8 +1697,11 @@ impl ComposeView {
     fn edited(&mut self, cx: &mut Context<Self>) {
         self.touched = true;
         self.unselect_forwarded(cx);
+        let now = crate::now(cx);
+        let since = *self.unsaved_since.get_or_insert(now);
+        let left = SAVE_WITHIN.saturating_sub(now.saturating_duration_since(since));
         self._save_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SAVE_DELAY).await;
+            cx.background_executor().timer(SAVE_DELAY.min(left)).await;
             this.update(cx, |this, cx| {
                 this.try_save(cx);
             })
@@ -1685,17 +1719,16 @@ impl ComposeView {
         true
     }
 
-    /// Saves the draft if it changed. A message with nothing written isn't kept, nor one that's
-    /// as it started (a reply that was only opened).
+    /// Saves the draft if something was written since it was last. A message with nothing in it
+    /// isn't kept.
     fn save(&mut self, cx: &mut App) -> Result<()> {
         self._save_task = None;
+        self.unsaved_since = None;
         if self.finished {
             return Ok(());
         }
         let draft = self.draft(cx);
-        if self.saved.as_ref() == Some(&draft)
-            || (self.draft_id.is_none() && (self.is_empty(&draft) || !self.touched))
-        {
+        if !self.is_unsaved(&draft) || (self.draft_id.is_none() && self.is_empty(&draft)) {
             return Ok(());
         }
         self.keep(draft, cx)?;
@@ -1735,7 +1768,8 @@ impl ComposeView {
         })
     }
 
-    /// Done for now: keeps what's written as a draft, and drops a draft that's been emptied.
+    /// Done for now: keeps what's written as a draft, and drops a draft that's been emptied, or
+    /// is as it started.
     /// Kept, its sheet folds up into an envelope that flies to Drafts, from where it is
     /// (`MailEvent::DraftKept`).
     fn finish(&mut self, cx: &mut App) -> Result<()> {
@@ -1743,7 +1777,7 @@ impl ComposeView {
             return Ok(());
         }
         let draft = self.draft(cx);
-        if self.is_empty(&draft) {
+        if self.is_empty(&draft) || self.is_as_started(&draft) {
             if let Some(id) = self.draft_id {
                 cx.store()
                     .delete_draft(id)
@@ -1829,7 +1863,7 @@ impl ComposeView {
         let kept = self.still_draft(cx);
         let loses = match self.draft_id {
             // Deleted or sent elsewhere: only what's written since is lost.
-            Some(_) => kept || self.saved.as_ref() != Some(&draft),
+            Some(_) => kept || self.is_unsaved(&draft),
             None => self.touched && !self.is_empty(&draft),
         };
         if !loses {

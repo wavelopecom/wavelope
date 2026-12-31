@@ -61,6 +61,7 @@ mod pills;
 mod preview;
 mod recipients;
 mod reply;
+mod saving;
 mod search;
 mod spam;
 mod subject;
@@ -126,6 +127,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("one-editor", one_editor::run),
     ("compose", compose::run),
     ("drafts", drafts::run),
+    ("saving", saving::run),
     ("writing", writing::run),
     ("recipients", recipients::run),
     ("pills", pills::run),
