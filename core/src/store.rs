@@ -6,6 +6,7 @@
 //! read well in `sqlite3` and sort as text.
 
 use std::collections::BTreeSet;
+use std::mem::DropGuard;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -340,27 +341,13 @@ impl Store {
 
         // rusqlite's Savepoint needs a mutable connection. Keep the same rollback-on-drop
         // behavior with a shared one. SQLite resolves the name to the innermost savepoint.
-        struct Nested<'a> {
-            connection: &'a Connection,
-            released: bool,
-        }
-        impl Drop for Nested<'_> {
-            fn drop(&mut self) {
-                if !self.released {
-                    let _ = self
-                        .connection
-                        .execute_batch("ROLLBACK TO store; RELEASE store");
-                }
-            }
-        }
         self.connection.execute_batch("SAVEPOINT store")?;
-        let mut guard = Nested {
-            connection: &self.connection,
-            released: false,
-        };
+        let undo = DropGuard::new(&self.connection, |connection| {
+            let _ = connection.execute_batch("ROLLBACK TO store; RELEASE store");
+        });
         let result = f(self)?;
         self.connection.execute_batch("RELEASE store")?;
-        guard.released = true;
+        DropGuard::dismiss(undo);
         Ok(result)
     }
 
@@ -463,7 +450,7 @@ impl Store {
         let html = (!email.html.is_empty()).then_some(email.html);
         // What the sheet shows, and as plain text, what search and quoting read.
         let shown = rich::incoming(email.text, email.html, email.format);
-        let body = shown.as_ref().map(rich::Rich::to_text).unwrap_or_default();
+        let body = shown.as_ref().map_or_default(rich::Rich::to_text);
         self.connection.execute(
             "INSERT INTO emails (thread_id, role, seen, from_name, from_address, from_address_id,
                                  reply_to, to_addresses, cc_addresses, subject, body, html, rich,
@@ -487,8 +474,7 @@ impl Store {
                 shown.as_ref().map(rich::Rich::to_json),
                 shown
                     .as_ref()
-                    .map(|shown| shown.message_preview(email.subject, PREVIEW_CHARS))
-                    .unwrap_or_default(),
+                    .map_or_default(|shown| shown.message_preview(email.subject, PREVIEW_CHARS)),
                 email.remote_images,
                 timestamp(email.received_at),
                 email.message_id,
@@ -753,7 +739,7 @@ impl Store {
             )
         });
         let mut statement = self.connection.prepare_cached(&SQL)?;
-        let rows = statement.query_map(params![mailbox, limit as i64], summary_row)?;
+        let rows = statement.query_map(params![mailbox, limit], summary_row)?;
         self.with_recipients(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -811,7 +797,7 @@ impl Store {
                 mailbox,
                 after.map(|email| timestamp(email.received_at)),
                 after_id,
-                limit as i64
+                limit
             ],
             summary_row,
         )?;
@@ -869,10 +855,9 @@ impl Store {
                  WHERE {MAILBOX_OF} = ?1 AND NOT e.seen"
             )
         });
-        let count: i64 = self
+        Ok(self
             .connection
-            .query_row(&SQL, [mailbox], |row| row.get(0))?;
-        Ok(count as usize)
+            .query_row(&SQL, [mailbox], |row| row.get(0))?)
     }
 
     /// How many rows a mailbox's list has (`emails_after`'s): threads, or drafts.
@@ -889,11 +874,10 @@ impl Store {
             }
             _ => "SELECT count(*) FROM threads WHERE mailbox = ?1",
         };
-        let count: i64 = self
+        Ok(self
             .connection
             .prepare_cached(sql)?
-            .query_row([mailbox], |row| row.get(0))?;
-        Ok(count as usize)
+            .query_row([mailbox], |row| row.get(0))?)
     }
 
     /// The Dock's badge (`dock.rs`): how many messages that came in are unread in Sort through,
@@ -901,11 +885,10 @@ impl Store {
     /// Messages, not threads, as Mail's badge counts them; a message whose sender has no contact
     /// (its address malformed) always counts, as its row isn't a new sender's either.
     pub fn unread_to_sort(&self, new_senders: bool) -> Result<usize> {
-        let count: i64 = self
+        Ok(self
             .connection
             .prepare_cached(UNREAD_TO_SORT)?
-            .query_row(params![Mailbox::Inbox, new_senders], |row| row.get(0))?;
-        Ok(count as usize)
+            .query_row(params![Mailbox::Inbox, new_senders], |row| row.get(0))?)
     }
 
     /// Threads with messages matching `query` (`search_expression`: every word's start, ignoring
@@ -933,7 +916,7 @@ impl Store {
             )
         });
         let mut statement = self.connection.prepare_cached(&SQL)?;
-        let rows = statement.query_map(params![expression, limit as i64], summary_row)?;
+        let rows = statement.query_map(params![expression, limit], summary_row)?;
         self.with_recipients(rows.collect::<rusqlite::Result<_>>()?)
     }
 

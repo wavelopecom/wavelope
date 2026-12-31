@@ -151,15 +151,14 @@ impl Store {
             ContactStatus::Blocked => "c.blocked",
             ContactStatus::Agent => "c.agent IS NOT NULL",
         };
-        let count: i64 = self
+        Ok(self
             .connection
             .prepare_cached(&format!(
                 "SELECT count(*) FROM contacts c
                  WHERE {theirs}
                    AND EXISTS (SELECT 1 FROM contact_addresses a WHERE a.contact_id = c.id)"
             ))?
-            .query_row([], |row| row.get(0))?;
-        Ok(count as usize)
+            .query_row([], |row| row.get(0))?)
     }
 
     /// Me (`Contact::me`): who mail is sent as.
@@ -174,7 +173,7 @@ impl Store {
 
     /// My addresses, in their order (`Contact::me`): mail to any of them is to me.
     pub fn my_addresses(&self) -> Result<Vec<String>> {
-        Ok(self.me()?.map(|me| me.addresses).unwrap_or_default())
+        Ok(self.me()?.map_or_default(|me| me.addresses))
     }
 
     pub fn contact(&self, id: ContactId) -> Result<Option<Contact>> {
@@ -202,7 +201,7 @@ impl Store {
                 id,
                 after.map(|email| timestamp(email.received_at)),
                 after.map(|email| email.id.0),
-                limit as i64
+                limit
             ],
             summary_row,
         )?;
@@ -474,8 +473,7 @@ impl Store {
                     Some(theirs) => {
                         let name = store
                             .contact(theirs)?
-                            .map(|contact| contact.shown_name().to_string())
-                            .unwrap_or_default();
+                            .map_or_default(|contact| contact.shown_name().to_string());
                         bail!("{}", contacts::someone_elses(address, &name));
                     }
                     None => {

@@ -47,11 +47,11 @@ impl Store {
                 return Ok(path.to_owned());
             }
             if data.len() as u64 != current.size {
+                current.size = data.len() as u64;
                 store.connection.execute(
                     "UPDATE attachments SET size = ?2 WHERE id = ?1",
-                    params![current.id, data.len() as i64],
+                    params![current.id, current.size],
                 )?;
-                current.size = data.len() as u64;
             }
             store.write_download(&current, data)
         })
