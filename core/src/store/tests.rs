@@ -1233,6 +1233,15 @@ fn search_ranks_subject_matches_first_and_ignores_diacritics() {
         ["Faktúra 2026/11"]
     );
     assert!(store.search("  ", 10).unwrap().is_empty());
+    // An accent after its letter instead of in it, as a file's name from Finder has it.
+    for typed in [
+        "faktu\u{301}ra",
+        "\"faktu\u{301}ra 2026\"",
+        "faktu\u{301}ra \u{301}",
+    ] {
+        let found = store.search(typed, 10).unwrap();
+        assert_eq!(subjects(&found)[0], "Faktúra 2026/11", "{typed}");
+    }
     // The sender's address is searchable too.
     assert_eq!(subjects(&store.search("z.com", 10).unwrap()), ["Lunch"]);
 }

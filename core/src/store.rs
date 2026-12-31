@@ -1388,8 +1388,10 @@ fn search_expression(typed: &str) -> Option<String> {
 /// columns), groups bracketed. `None` if nothing in it is searchable.
 fn fts5(query: &Query) -> Option<String> {
     let terms = |text: &str| -> Vec<String> {
-        text.split(|c: char| !c.is_alphanumeric())
-            .filter(|term| !term.is_empty())
+        // An accent on its own after its letter (a file's name from Finder) doesn't end the word:
+        // FTS5 drops it, as it does those of composed letters.
+        text.split(|c: char| !c.is_alphanumeric() && !matches!(c, '\u{300}'..='\u{36f}'))
+            .filter(|term| term.contains(char::is_alphanumeric))
             .map(str::to_string)
             .collect()
     };
