@@ -48,7 +48,7 @@ use crate::empty;
 use crate::flight::{self, Lift};
 use crate::fold::{self, Corner};
 use crate::format;
-use crate::keys::{HalfPageDown, HalfPageUp};
+use crate::keys::{DeleteAll, HalfPageDown, HalfPageUp};
 use crate::layout::{self, Layout};
 use crate::list_scroll::{self, Gliding};
 use crate::margin;
@@ -1381,6 +1381,18 @@ impl MailList {
             .into_any_element()
     }
 
+    /// "Permanently delete all" (or "all spam"), clicked or ⌘⌫, wherever the list is scrolled: the
+    /// page asks first. Nothing in a list without it.
+    fn delete_all(&mut self, _: &DeleteAll, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.rows.contains(&Row::DeleteAll) {
+            return;
+        }
+        cx.emit(match self.mode {
+            ListMode::Mailbox(Mailbox::Junk) => MailListEvent::EmptySpam,
+            _ => MailListEvent::EmptyTrash,
+        });
+    }
+
     /// The Trash's "Permanently delete all", or Spam's "Permanently delete all spam", under its
     /// mail, in the middle. A question about it points at it (`confirm::About::Button`).
     fn render_delete_all(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -1400,13 +1412,7 @@ impl MailList {
         };
         let theme = theme(cx);
         let button = ui::danger_button(id, label, theme)
-            .on_click(cx.listener(move |_, _, _, cx| {
-                cx.emit(if spam {
-                    MailListEvent::EmptySpam
-                } else {
-                    MailListEvent::EmptyTrash
-                })
-            }))
+            .on_click(cx.listener(|this, _, window, cx| this.delete_all(&DeleteAll, window, cx)))
             // Where it is, for the e2e test to click.
             .children(layout::logged(place))
             .child(confirm::mark(About::Button(id)));
@@ -2483,6 +2489,7 @@ impl Render for MailList {
             .on_action(cx.listener(Self::toggle_marking))
             .on_action(cx.listener(Self::unmark_selected))
             .on_action(cx.listener(Self::unmark_action))
+            .on_action(cx.listener(Self::delete_all))
             // Scrolled by hand, it stops gliding.
             .on_scroll(cx.listener(|this, _: &ScrollEvent, _, _| this.gliding.stop()))
             // A click in the list gives it the keyboard.

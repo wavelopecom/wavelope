@@ -28,8 +28,12 @@ const SECTIONS: &[Section] = &[
             (&["X", "⌘X"], "Spam (an approved sender's asks first)"),
             (&["E"], "Block the sender (an approved one asks first)"),
             (
-                &["T", "⌘T"],
+                &["T", "⌘T", "⌫"],
                 "Delete: to the Trash; from Spam, for good (both ask first); a draft, for good",
+            ),
+            (
+                &["⌘⌫"],
+                "In the Trash and Spam: permanently delete all (it asks first)",
             ),
             (
                 &["⇧A", "⇧S", "⇧D"],

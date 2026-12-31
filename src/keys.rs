@@ -2,14 +2,15 @@
 //!
 //! One key does each thing to a message. Sorting it into a drawer is a key on the left of the
 //! keyboard each, as its drawer shows: `a` the archive, `s` Sort through, `d` Get back to, `e`
-//! Blocked (blocking its sender), `x` Spam, and `t` the Trash. In News's drawers, `a`, `s` and `d`
-//! sort a newsletter into its archive, the latest news and Read later. ⇧ and a drawer's key
-//! (`Drawer::key`, on it in a keycap) opens it, among the drawers of the section the page is in
-//! (`drawers = CODE` in the main window's key context, `drawer_bindings`), so ⇧S is Sort through on
-//! the Inbox's pages, and Sent on Writings'. Moving an approved sender's mail to Spam, or blocking
-//! them, asks first. `q` approves a new sender, `w` writes a new message (⌘N anywhere), `⇧N` moves
-//! the sender's mail to News, after asking (and in News, takes them out of it). `p` and `P` power
-//! through the list, down it or up it.
+//! Blocked (blocking its sender), `x` Spam, and `t` (or ⌫) the Trash. In News's drawers, `a`, `s`
+//! and `d` sort a newsletter into its archive, the latest news and Read later. ⇧ and a drawer's
+//! key (`Drawer::key`, on it in a keycap) opens it, among the drawers of the section the page is
+//! in (`drawers = CODE` in the main window's key context, `drawer_bindings`), so ⇧S is Sort
+//! through on the Inbox's pages, and Sent on Writings'. Moving an approved sender's mail to Spam,
+//! or blocking them, asks first. `q` approves a new sender, `w` writes a new message (⌘N
+//! anywhere), `⇧N` moves the sender's mail to News, after asking (and in News, takes them out of
+//! it). `p` and `P` power through the list, down it or up it. ⌘⌫ on the Trash's list, or Spam's,
+//! permanently deletes all of it, after asking.
 //!
 //! Plain letters work wherever the keyboard isn't in a text field. In a text field the letters
 //! type, so there the same keys with ⌘ do it (⌘S, ⌘D, …), except where the field uses that
@@ -55,6 +56,7 @@ actions!(
         Block,
         Delete,
         DeleteThread,
+        DeleteAll,
         CopySenderAddress,
         OpenInNewWindow,
         Reply,
@@ -258,6 +260,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("e", Block, plain),
         KeyBinding::new("cmd-t", Delete, any),
         KeyBinding::new("t", Delete, plain),
+        // As in Apple Mail. ⌘⌫ is the Trash's and Spam's "Permanently delete all", on their
+        // lists (`MailList::delete_all`).
+        KeyBinding::new("backspace", Delete, plain),
+        KeyBinding::new("cmd-backspace", DeleteAll, plain),
         KeyBinding::new("m", ToggleRead, plain),
         // No ⌘Q: that quits.
         KeyBinding::new("q", ApproveSender, plain),

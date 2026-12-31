@@ -533,13 +533,22 @@ scenario_drawers() {
   # Going from drawer to drawer and from tab to tab is tested off screen (src/ui_tests/drawers.rs).
   # Check that macOS's text system passes these keys through to gpui.
   # See keys::let_shift_option_tab_through for the special case of ⇧⌥Tab.
-  step "⇧Tab, ⇧⌥Tab and ⇧ with a drawer's key get through macOS's text system, each section's own"
+  step "⇧Tab, ⇧⌥Tab, ⌘⌫ and ⇧ with a drawer's key get through macOS's text system, each section's own"
   log_mark
   key $KEY_TAB shift
   check "⇧Tab from Sort through: the archive" wait_for 3 log_since "showed tab archive"
   log_mark
   key $KEY_T shift
   check "⇧T shows the Trash" wait_for 3 log_since "showed tab trash"
+  log_mark
+  key $KEY_BACKSPACE cmd
+  check "⌘⌫ there asks to permanently delete all" \
+    wait_for 3 log_since "asked about emptying the trash"
+  sleep 0.4
+  shot 04-empty-trash-question
+  log_mark
+  key $KEY_ESCAPE
+  check "Escape: no" wait_for 3 log_since "cancelled emptying the trash"
   log_mark
   key $KEY_TAB alt shift
   check "⇧⌥Tab from there, under the Inbox tab: around to Contacts, the last tab" \
@@ -1839,8 +1848,8 @@ scenario_relaunch() {
   check "g: the build, the newest" wait_for 3 selected_is "$build"
   aged=$(selected)
   log_mark
-  key $KEY_T
-  check "t asks first" wait_for 3 log_since "asked about moving email $aged to trash"
+  key $KEY_BACKSPACE
+  check "⌫ asks first, as t does" wait_for 3 log_since "asked about moving email $aged to trash"
   key $KEY_RETURN
   check "Return moves the selected one to the Trash" \
     wait_for 3 log_since "moved email $aged to trash"

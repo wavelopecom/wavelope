@@ -887,8 +887,8 @@ impl Root {
         }
     }
 
-    /// The Trash's Empty: it asks first, over the page; yes deletes what was in it then for good
-    /// (`Store::destroy_trash_of`).
+    /// The Trash's "Permanently delete all": it asks first, over the page; yes deletes what was
+    /// in it then for good (`Store::destroy_trash_of`).
     fn ask_empty_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(asked) = cx.store().trashed().log_err("count the trash") else {
             return;

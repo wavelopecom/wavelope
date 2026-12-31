@@ -4,6 +4,7 @@
 //! A minute on, a message comes in to Spam as the sync brings one in; the button asks first
 //! (Escape, then Return), and deletes the rest for good, the new one staying, and the thread the
 //! lookalike's invoice was held out of too. That one goes by itself once it's been there 30 days.
+//! ⌘⌫ does as the button, out of sight too.
 
 use std::time::Duration;
 
@@ -93,6 +94,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.click(position);
     let asked = ui.log_since("asked about emptying spam");
     ui.check("it asks again", asked)?;
+    ui.key_logs("escape", "Escape: no", "cancelled emptying spam")?;
+    ui.key_logs("cmd-backspace", "⌘⌫ asks too", "asked about emptying spam")?;
     ui.key_logs(
         "enter",
         "Return: the four deleted for good",
@@ -144,5 +147,25 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("nothing left in Spam", count.as_str(), "0")?;
     ui.wait(ms(400));
     ui.shot("spam-purged");
+
+    ui.step(
+        "⌘⌫ with the button out of sight, under a long list: it asks in the middle of the window",
+    );
+    for number in 1..=12 {
+        let subject = format!("Prize number {number}");
+        ui.deliver_to(Mailbox::Junk, "claims@lottery-intl.biz", &subject);
+    }
+    ui.execute(
+        "update threads set arrived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-60 seconds')
+         where mailbox = 'junk'",
+    );
+    ui.key("g");
+    ui.wait(ms(800));
+    ui.key_logs("cmd-backspace", "⌘⌫ asks", "asked about emptying spam")?;
+    ui.wait(ms(400));
+    let middle = ui.log_since("question in the middle of the window");
+    ui.check("in the middle", middle)?;
+    ui.shot("empty-spam-question-from-the-top");
+    ui.key_logs("escape", "Escape: no", "cancelled emptying spam")?;
     Ok(())
 }
