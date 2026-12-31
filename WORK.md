@@ -14,6 +14,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Sync and Fastmail
 
+- [ ] A network that comes back while the Mac is awake isn't noticed: offline, the sync may wait up to 5 minutes to try again, unless something's done in the app.
 - [ ] A refused token is tried again every 5 minutes, and nothing but Settings says so.
 - [ ] A draft whose attached file is gone from the disk is saved on the server without it.
 - [ ] A record of a kind this version doesn't know comes in as mail, on a Mac not updated yet.
@@ -75,6 +76,13 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Another project's copy of the e2e kit may not have the `log_since` fix (94ae2f9): vendor it there with the skill's `bin/vendor`, then run its suite.
 
 ## Done
+
+### 2026-12-31 — The sync connects again as the Mac wakes
+
+- [x] Reported by the operator: after a night asleep, the installed app brought in no mail for minutes, until it was quit and opened again. Its log had the cause. The network was gone at each of the Mac's short wakes, so the wait before the next try had doubled to its 5 minutes, and that wait doesn't count the time asleep. Nothing told the sync the Mac was awake.
+- [x] macOS's wake notification ends the wait, starts the backoff again from 2 seconds and drops the connections from before the sleep (00dbe79).
+- [x] Checks: 702 Rust tests; 22 live; 2,947 off screen. The VM wasn't run: another VM had the memory, and nothing on screen changed. Not tried with a real sleep: a test posts the notification to the app's own observer, and another wakes an offline sync.
+- A fix, so it waits for the next feature's release.
 
 ### 2026-12-30 — Phase 8.3: company logos for approved contacts
 
