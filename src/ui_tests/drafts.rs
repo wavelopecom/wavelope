@@ -2,7 +2,7 @@
 //! goes on being written is kept as a new draft (⌘W closes it, sending sends it), and one there's
 //! nothing left of to discard just closes. Sent from another window, ⇧⌘⌫ leaves the sent message
 //! alone. A forward whose files can't be kept isn't saved without them, nor sent: ⌘Return again
-//! sends it with them all.
+//! sends it with them all. One of a message whose file is nowhere any more says so before it goes.
 
 use std::time::Duration;
 
@@ -122,5 +122,36 @@ pub fn run(ui: &mut Ui) -> Checked {
         "with all of its files",
         names,
         "IMG_4278.jpg, plan.png, logo.png, notes.pdf".into(),
-    )
+    )?;
+    ui.wait(ms(1300));
+
+    ui.step("A file to forward that's nowhere any more is said before the message goes, not after");
+    let (lost, ids) = ui.deliver_html("maria@acme-design.com", "Lost notes", PHOTOS, &files);
+    let notes = ids[3];
+    ui.execute(&format!(
+        "update attachments set path = null, blob_id = null where id = {notes}"
+    ));
+    let refused = "refused sending: a file it had is gone";
+    // Saved first by Send itself, then as it's written, the file missed under the forward.
+    for at_once in [true, false] {
+        ui.key_logs("shift-1", "⇧1 goes to the Inbox", "open tab: inbox")?;
+        ui.wait(ms(300));
+        let found = select(ui, lost);
+        ui.check("Maria's notes, in the inbox", found)?;
+        ui.key_logs("f", "f forwards them", "opened compose (Forward")?;
+        ui.wait(ms(500));
+        ui.type_text("tom@acme-design.com");
+        if !at_once {
+            ui.advance(ms(1000));
+        }
+        ui.key_logs("cmd-enter", "⌘Return says it's gone", refused)?;
+        let sent = ui.log_since("sent email");
+        ui.check("and doesn't send it", !sent)?;
+        // Past when a save still to come would have been: what it says stays.
+        ui.wait(ms(900));
+        ui.shot("file-lost");
+        ui.key_logs("cmd-enter", "⌘Return again, knowing", "sent email")?;
+        ui.wait(ms(1300));
+    }
+    Ok(())
 }

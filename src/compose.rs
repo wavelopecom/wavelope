@@ -614,6 +614,8 @@ pub struct ComposeView {
     dropping: Option<usize>,
     /// What attaching, removing or opening a file said, under the rows.
     files_notice: Option<SharedString>,
+    /// Which of its files are gone from here (`files_carried`), till it's said as it's sent.
+    lost_files: Option<SharedString>,
     /// Draws the box again while its files wait to upload.
     _uploads: Option<Task<()>>,
     _save_task: Option<Task<()>>,
@@ -875,6 +877,7 @@ impl ComposeView {
             file_row: 0,
             dropping: None,
             files_notice: None,
+            lost_files: None,
             _uploads: None,
             _save_task: None,
             _subscriptions: subscriptions,
@@ -1889,6 +1892,14 @@ impl ComposeView {
             self.saved = None;
         }
         if !self.try_save(cx) {
+            return;
+        }
+        // Saved (just now, or as it was written) without a file that's nowhere any more: said
+        // before it goes. ⌘Return again sends it so.
+        if let Some(lost) = self.lost_files.take() {
+            log::info!("refused sending: a file it had is gone");
+            self.error = Some(lost);
+            cx.notify();
             return;
         }
         let draft = self.draft(cx);

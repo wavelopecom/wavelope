@@ -279,8 +279,9 @@ impl ComposeView {
             .collect();
         if !lost.is_empty() {
             log::warn!("the new draft is without {} files", lost.len());
-            self.files_notice =
-                Some(format!("No longer here, to attach again: {}", lost.join(", ")).into());
+            let gone = format!("No longer here, to attach again: {}", lost.join(", "));
+            self.files_notice = Some(gone.into());
+            self.lost_files = self.files_notice.clone();
         }
         self.files = files;
     }
@@ -395,6 +396,7 @@ impl ComposeView {
     /// server's limits are known a file over them; what's refused is said under the rows.
     fn attach_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         self.files_notice = None;
+        self.lost_files = None;
         let limits = Limits::read(cx);
         for path in paths {
             let name = (path.file_name()).map_or_else(
