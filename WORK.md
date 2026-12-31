@@ -6,7 +6,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
-- [ ] Power through is built on `power-through`: try it, then it can be merged and released, after a full VM run.
+- [ ] Power through, the 2.35-second countdown and `⌫` are built on `power-through`: try them, then the branch can be merged and released, after a full VM run.
 - [ ] The installed app is signed with a certificate now: install a build, choose Always Allow when macOS asks about the token, then install a build from a later commit. It shouldn't ask again.
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui. Its next step, the editor on an iPhone, is paused with the rest of the iPhone work. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Senders HEY had screened out may be among those the import approved, and so be cards in Fastmail's address book: nothing in the export tells them apart.
@@ -78,6 +78,14 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Another project's copy of the e2e kit may not have the `log_since` fix (94ae2f9): vendor it there with the skill's `bin/vendor`, then run its suite.
 
 ## Done
+
+### 2026-12-31 — Marked read after 2.35 seconds, and `⌫` deletes (`power-through`)
+
+- [x] A message is marked read 2.35 seconds after its end is on the page (`MARK_READ_AFTER`), not 3. The dots of Latest news and Spam still take 3 seconds, and a drawer that comes up for a move still stays 3.
+- [x] `⌫` does as `t`, in a message's own window too. It was taken out on 2026-12-27, when `t` came in its place, and is back beside it at the operator's word. In a text field it deletes text, as before. `⌦` still does nothing.
+- [x] `⌘⌫` on the Trash's or Spam's list is its "Permanently delete all" and asks the same. With the button out of sight it asks in the middle of the window, and the list doesn't move. On a thread open there it does nothing: "Permanently delete this thread" has no key.
+- [x] TASK.md has only what isn't built: every phase, Power through, the tabs' dots and the styled forwards are taken out. What each asked for is in Git history.
+- [x] Checks: 829 Rust tests; 3,238 off screen; VM core and `spam` 284, then `drawers`, `relaunch`, `attachment` and `new-sender` 99 with the real `⌫` and `⌘⌫`, 0 failed, the pictures looked at. The full VM run is still left for before merging.
 
 ### 2026-12-31 — Power through a list (`power-through`)
 
