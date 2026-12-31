@@ -102,9 +102,10 @@ fetch() {
     ["Mailbox/get",{"accountId":"'"$account"'"},"1"]]}' | jq -c "$describe"
 }
 
-# Everything on the server as it is now, known, with nothing to say about it.
+# Everything on the server as it is now, known, with nothing to say about it. In another folder
+# than the state's ($1), only looked at.
 snapshot() {
-  local state ids known='{}' position=0 page
+  local to=${1:-$dir} state ids known='{}' position=0 page
   state=$(jmap '{'"$using"',"methodCalls":[["Email/get",{"accountId":"'"$account"'",
     "ids":[]},"0"]]}' | jq -r '.methodResponses[0][1].state')
   while :; do
@@ -115,8 +116,8 @@ snapshot() {
     known=$(jq -n --argjson a "$known" --argjson b "$ids" '$a + $b')
     position=$((position + 200))
   done
-  echo "$known" >"$dir/known.json"
-  echo "$state" >"$dir/cursor"
+  echo "$known" >"$to/known.json"
+  echo "$state" >"$to/cursor"
 }
 
 # What's happened on the server since the cursor, a line or a few for each thing done (none for
@@ -390,15 +391,13 @@ check() {
   [[ "$(sqlite3 -readonly "$db" "SELECT value FROM sync_state WHERE key = 'username'")" == "$me" ]] ||
     die "$db isn't Wavelope's for $me (the preview opened since?): script/converse start"
   connect
-  local server app
-  # The server as it is (not as known): a snapshot to compare, then put back as it was.
-  cp "$dir/known.json" "$dir/known.saved"
-  cp "$dir/cursor" "$dir/cursor.saved"
-  snapshot
+  local server app scratch
+  # The server as it is, not as known: beside what's known, which a wait may be moving on.
+  scratch=$(mktemp -d)
+  trap 'rm -rf "$scratch"' RETURN
+  snapshot "$scratch"
   server=$(jq -r 'to_entries[] | select(.value.roles | index("drafts") | not)
-    | "\(.key)\t\(.value.subject)"' "$dir/known.json" | sort)
-  mv "$dir/known.saved" "$dir/known.json"
-  mv "$dir/cursor.saved" "$dir/cursor"
+    | "\(.key)\t\(.value.subject)"' "$scratch/known.json" | sort)
   app=$(sqlite3 -readonly -separator $'\t' "$db" \
     "SELECT jmap_id, subject FROM emails WHERE jmap_id IS NOT NULL AND role != 'draft'" | sort)
   echo "on the server: $(grep -c . <<<"$server" || true), in the app: $(grep -c . <<<"$app" || true)"
