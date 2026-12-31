@@ -8,6 +8,7 @@ use gpui::{AnyElement, ClickEvent, Context, div, prelude::*, px};
 
 use super::EmailView;
 use crate::agents;
+use crate::format;
 use crate::layout;
 use crate::margin;
 use crate::store::{AgentQuestion, ContactId, StoreContext as _, ThreadId};
@@ -41,14 +42,6 @@ pub(super) fn questions(thread: ThreadId, cx: &gpui::App) -> Vec<Question> {
             asked,
         })
         .collect()
-}
-
-/// How long it's been, as it's said: `12 s`, `2 min 5 s`.
-fn for_how_long(waited: Duration) -> String {
-    match (waited.as_secs() / 60, waited.as_secs() % 60) {
-        (0, seconds) => format!("{seconds} s"),
-        (minutes, seconds) => format!("{minutes} min {seconds} s"),
-    }
 }
 
 impl EmailView {
@@ -123,7 +116,7 @@ impl EmailView {
         let Some(why) = &asked.error else {
             let since = agents::asked_at(id, kind, cx);
             let waited = since.map_or_default(|since| {
-                for_how_long(crate::now(cx).saturating_duration_since(since))
+                format::for_how_long(crate::now(cx).saturating_duration_since(since))
             });
             let words = div()
                 .flex()
@@ -162,18 +155,5 @@ impl EmailView {
                 "no answer from {code} under email {id}"
             )))
             .into_any_element()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_wait_is_said_in_seconds_and_past_a_minute_in_minutes_too() {
-        let said = |seconds| for_how_long(Duration::from_secs(seconds));
-        assert_eq!(said(0), "0 s");
-        assert_eq!(said(59), "59 s");
-        assert_eq!(said(125), "2 min 5 s");
     }
 }

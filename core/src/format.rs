@@ -1,5 +1,7 @@
 //! Dates, sizes, and the text of replies and forwards.
 
+use std::time::Duration;
+
 use chrono::{DateTime, Datelike, Days, Local, Utc};
 
 use crate::rich::{self, Rich};
@@ -65,6 +67,14 @@ pub fn time_ago(time: DateTime<Utc>, now: DateTime<Local>) -> String {
         7..30 => plural(days / 7, "week"),
         30..365 => plural((days / 30).max(1), "month"),
         _ => plural(days / 365, "year"),
+    }
+}
+
+/// How long it's been, as it's said: `12 s`, `2 min 5 s`.
+pub fn for_how_long(waited: Duration) -> String {
+    match (waited.as_secs() / 60, waited.as_secs() % 60) {
+        (0, seconds) => format!("{seconds} s"),
+        (minutes, seconds) => format!("{minutes} min {seconds} s"),
     }
 }
 
@@ -187,6 +197,14 @@ pub fn forward_body(email: &Email) -> Rich {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn a_wait_is_said_in_seconds_and_past_a_minute_in_minutes_too() {
+        let said = |seconds| for_how_long(Duration::from_secs(seconds));
+        assert_eq!(said(0), "0 s");
+        assert_eq!(said(59), "59 s");
+        assert_eq!(said(125), "2 min 5 s");
+    }
 
     #[test]
     fn a_count_has_its_thousands_apart() {

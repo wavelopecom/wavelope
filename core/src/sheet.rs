@@ -1,0 +1,310 @@
+//! What a message's sheet shows of it: its text without the quote at its end, what it forwards
+//! apart, each with its signature faint, and what's left out where its images don't load.
+
+use std::collections::HashMap;
+use std::ops::Range;
+
+use crate::LogErr;
+use crate::address::{self, Address};
+use crate::rich::{self, Forward, Rich};
+use crate::store::{Email, Mailbox, RemoteContent, Sender, Store};
+
+/// A text on a sheet.
+#[derive(Debug, PartialEq)]
+pub struct Text {
+    pub body: Rich,
+    /// Its signature, and the line that signs it off (`signature`).
+    pub faint: Vec<Range<usize>>,
+}
+
+/// A message as its sheet shows it.
+#[derive(Debug)]
+pub struct Sheet {
+    /// Its own text.
+    pub own: Text,
+    /// The messages forwarded in it, in order, each one's text apart from its header.
+    pub forwards: Vec<(Forward, Text)>,
+    /// Its images load (`images_load`): drawn, not chips.
+    pub images_load: bool,
+    /// The inline images (`cid:`) it shows, forwards and quote included, decoration too, whether
+    /// they load or not: their content ids, with their alt text (`Rich::inline_images`).
+    pub inline: HashMap<String, String>,
+    /// How many square images were left out for being small.
+    pub left_out: usize,
+    /// It has a quote at the end, shown or not.
+    pub has_quote: bool,
+    /// The line its quote folds at, the same hidden or shown (`Rich::end_quote_fold`).
+    pub fold: Option<usize>,
+    /// Its own text with the quote at its end, where that's hidden.
+    pub with_quote: Option<String>,
+}
+
+impl Sheet {
+    /// What `email`'s sheet shows, with the quote at the end of a reply if `quote`. Without its
+    /// decoration where its images don't load, nor square images up to `small_squares` big
+    /// (social networks' icons) where its HTML says how big they are.
+    pub fn read(email: &Email, store: &Store, quote: bool, small_squares: u32) -> Self {
+        let images_load = images_load(store, email);
+        let all = rich::shown(email);
+        let inline = all.inline_images();
+        let (shown, left_out) = without_left_out(all, images_load, small_squares);
+        // The quote at the end is looked for in its own text, without what it forwards.
+        let (own, forwards) = shown.split_forwards(&email.subject);
+        let own = some_paragraph(own);
+        let without = own.without_end_quote();
+        let has_quote = without.is_some();
+        let fold = own.end_quote_fold();
+        let (body, with_quote) = match without.filter(|_| !quote) {
+            Some(body) => (body, Some(own.text)),
+            None => (own, None),
+        };
+        Self {
+            own: Text {
+                faint: signature(&body, &sender_names(&email.from, store)),
+                body,
+            },
+            forwards: apart(forwards, store),
+            images_load,
+            inline,
+            left_out,
+            has_quote,
+            fold,
+            with_quote,
+        }
+    }
+
+    /// Nothing's written in it but what it forwards.
+    pub fn only_forwards(&self) -> bool {
+        !self.forwards.is_empty() && !self.own.body.has_text()
+    }
+
+    /// Nothing in it shows as text (a picture, say), and `email`'s original has it.
+    pub fn only_original(&self, email: &Email) -> bool {
+        self.forwards.is_empty() && email.has_html && !self.own.body.has_text()
+    }
+}
+
+/// What a message being written forwards (`forwarded`, as it's kept in the draft), as it's read
+/// once it's sent (`Sheet::read`).
+pub fn forwards(
+    forwarded: &Rich,
+    store: &Store,
+    images_load: bool,
+    small_squares: u32,
+) -> Vec<(Forward, Text)> {
+    let (shown, _) = without_left_out(forwarded.clone(), images_load, small_squares);
+    apart(shown.as_forwards().unwrap_or_default(), store)
+}
+
+/// `rich` without what isn't shown of it, and how many small squares that took out.
+fn without_left_out(rich: Rich, images_load: bool, small_squares: u32) -> (Rich, usize) {
+    let images = |rich: &Rich| {
+        (rich.spans.iter())
+            .filter(|span| matches!(span.style, rich::Style::Image(_)))
+            .count()
+    };
+    let shown = match images_load {
+        true => rich,
+        false => rich.without_decoration(),
+    };
+    let before = images(&shown);
+    let shown = shown.without_small_squares(small_squares);
+    let left_out = before - images(&shown);
+    (shown, left_out)
+}
+
+/// Each of `forwards` with its text apart from its header.
+fn apart(forwards: Vec<Forward>, store: &Store) -> Vec<(Forward, Text)> {
+    (forwards.into_iter())
+        .map(|mut forward| {
+            let body = some_paragraph(std::mem::take(&mut forward.body));
+            let names = (address::parse_list(&forward.from).first())
+                .map_or_default(|from| sender_names(from, store));
+            let faint = signature(&body, &names);
+            (forward, Text { body, faint })
+        })
+        .collect()
+}
+
+/// `rich`, or with no paragraph at all (all of a message forwarded, a forward with no text), an
+/// empty one: what a text field and the quote's search take.
+fn some_paragraph(rich: Rich) -> Rich {
+    match rich.paragraphs.is_empty() {
+        true => Rich::plain(""),
+        false => rich,
+    }
+}
+
+/// Whether a message's images load: an approved sender's, or mine with nothing in it of anyone
+/// else's that wouldn't (`Store::remote_content`, as its original's do). Anyone else's never load
+/// anything.
+pub fn images_load(store: &Store, email: &Email) -> bool {
+    store.remote_content(email) == RemoteContent::Allowed
+}
+
+/// Whether `email` has an original to show: an HTML part, and a sender who isn't blocked.
+pub fn has_original(email: &Email, sender: Option<&Sender>) -> bool {
+    email.has_html && !sender.is_some_and(|sender| sender.blocked)
+}
+
+/// The drawer a thread in `mailbox` is in, the Inbox's or News's. None for a thread in no drawer
+/// (mine, in Sent).
+pub fn drawer_of(mailbox: Option<Mailbox>) -> Option<Mailbox> {
+    mailbox.filter(|mailbox| Mailbox::DRAWERS.contains(mailbox) || mailbox.is_news())
+}
+
+/// A text's signature: from its `-- ` line to the end, or to the quote at the end when it's shown
+/// under it (`Rich::end_quote`), and the line that signs it off with its sender's name
+/// (`Rich::sign_off`; `names`, theirs: `sender_names`).
+fn signature(rich: &Rich, names: &[String]) -> Vec<Range<usize>> {
+    let lines: Vec<Range<usize>> = rich.lines().collect();
+    let sign_off = (rich.sign_off(names)).and_then(|index| lines.get(index).cloned());
+    let signature = (lines.iter())
+        .position(|line| rich.text[line.clone()].trim_end() == "--")
+        .map(|index| {
+            // Above the quote: to its last line before the quote (`Rich::end_quote_fold`).
+            let fold = rich.end_quote_fold().filter(|&fold| fold > index);
+            lines[index].start..fold.map_or(rich.text.len(), |fold| lines[fold - 1].end)
+        });
+    sign_off.into_iter().chain(signature).collect()
+}
+
+/// The names `from` may sign a message with (`Rich::sign_off`): the From's, and their contact's.
+fn sender_names(from: &Address, store: &Store) -> Vec<String> {
+    let contact = (store.sender(&from.email))
+        .log_err("read a sender's name")
+        .flatten()
+        .map(|sender| sender.name);
+    std::iter::once(from.name.clone())
+        .chain(contact)
+        .filter(|name| !name.trim().is_empty())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sample;
+
+    fn seeded() -> Store {
+        let store = Store::open_in_memory().unwrap();
+        sample::seed(&store).unwrap();
+        store
+    }
+
+    fn written(from: &str, subject: &str, body: Rich) -> Email {
+        let store = seeded();
+        let id = store.emails(Mailbox::Inbox, 1).unwrap()[0].id;
+        Email {
+            from: Address::new("", from),
+            subject: subject.into(),
+            rich: Some(body.to_json()),
+            has_html: true,
+            ..store.email(id).unwrap().unwrap()
+        }
+    }
+
+    #[test]
+    fn a_reply_hides_the_quote_at_its_end_until_its_asked_for() {
+        let store = seeded();
+        let text = "Yes.\n\nOn Friday, Jana wrote:\n> Lunch?";
+        let reply = written(
+            "sarah@millerlabs.io",
+            "Re: Lunch",
+            rich::from_text(text, Default::default()),
+        );
+        let hidden = Sheet::read(&reply, &store, false, 0);
+        assert!(!hidden.own.body.text.contains("Lunch?"));
+        assert!(hidden.with_quote.as_ref().unwrap().contains("Lunch?"));
+        let shown = Sheet::read(&reply, &store, true, 0);
+        assert!(shown.own.body.text.contains("Lunch?"));
+        assert_eq!(shown.with_quote, None);
+        // Either way it has one, which folds at the same line.
+        assert!(hidden.has_quote && shown.has_quote);
+        assert!(hidden.fold.is_some());
+        assert_eq!(hidden.fold, shown.fold);
+    }
+
+    #[test]
+    fn a_message_with_no_text_has_its_original() {
+        let store = seeded();
+        let picture = written("sarah@millerlabs.io", "Plans", Rich::plain(" "));
+        let shown = Sheet::read(&picture, &store, false, 0);
+        assert!(shown.only_original(&picture) && !shown.only_forwards());
+        let said = written("sarah@millerlabs.io", "Plans", Rich::plain("Here."));
+        assert!(!Sheet::read(&said, &store, false, 0).only_original(&said));
+        let plain = Email {
+            has_html: false,
+            ..picture
+        };
+        assert!(!Sheet::read(&plain, &store, false, 0).only_original(&plain));
+    }
+
+    #[test]
+    fn a_blocked_senders_original_isnt_shown() {
+        let store = seeded();
+        let sarah = store.sender("sarah@millerlabs.io").unwrap().unwrap();
+        let mut email = written("sarah@millerlabs.io", "Plans", Rich::plain("Here."));
+        assert!(has_original(&email, Some(&sarah)));
+        assert!(has_original(&email, None));
+        let blocked = Sender {
+            blocked: true,
+            ..sarah.clone()
+        };
+        assert!(!has_original(&email, Some(&blocked)));
+        email.has_html = false;
+        assert!(!has_original(&email, Some(&sarah)));
+    }
+
+    #[test]
+    fn a_thread_is_in_the_drawer_it_is_in() {
+        for mailbox in Mailbox::DRAWERS.into_iter().chain(Mailbox::NEWS) {
+            assert_eq!(drawer_of(Some(mailbox)), Some(mailbox));
+        }
+        // In none: mine in no drawer.
+        assert_eq!(drawer_of(None), None);
+    }
+
+    #[test]
+    fn a_body_mutes_its_signature() {
+        let muted = |text: &str, names: &[&str]| {
+            let body = rich::from_text(text, Default::default());
+            let names: Vec<String> = names.iter().map(|name| name.to_string()).collect();
+            (signature(&body, &names).iter())
+                .map(|range| body.text[range.clone()].to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            muted("Hi,\n\nYes.\n> Can you?\n\n-- \nMe\n\n", &[]),
+            ["-- \nMe"]
+        );
+        assert!(muted("No -- signature", &[]).is_empty());
+        // The line that signs it off with the sender's name, and the signature under it.
+        let signed = "Hi,\n\nYes.\n—Tom\n\n-- \nTom Baker\nAcme";
+        assert_eq!(
+            muted(signed, &["Tom Baker"]),
+            ["—Tom", "-- \nTom Baker\nAcme"]
+        );
+        assert_eq!(muted(signed, &["Jana"]), ["-- \nTom Baker\nAcme"]);
+        // Above the quote at the end, shown: to the quote, not into it. Under it, to the end.
+        let reply = "Yes.\n\n-- \nMe\n\nOn Friday, Jana wrote:\n> Lunch?\n>\n> -- \n> Jana";
+        assert_eq!(muted(reply, &["Me"]), ["-- \nMe"]);
+        let under = "Yes.\n\nOn Friday, Jana wrote:\n> Lunch?\n\n-- \nMe";
+        assert_eq!(muted(under, &["Me"]), ["-- \nMe"]);
+    }
+
+    #[test]
+    fn a_sender_signs_off_with_the_froms_name_or_their_contacts() {
+        let store = seeded();
+        let names = |name: &str, email: &str| sender_names(&Address::new(name, email), &store);
+        // A From with no name: their contact's.
+        assert_eq!(names("", "sarah@millerlabs.io"), ["Sarah Miller"]);
+        assert_eq!(
+            names("S. M.", "sarah@millerlabs.io"),
+            ["S. M.", "Sarah Miller"]
+        );
+        // No contact: the From's alone, or none.
+        assert_eq!(names("Pat Doe", "pat@example.com"), ["Pat Doe"]);
+        assert!(names(" ", "pat@example.com").is_empty());
+    }
+}

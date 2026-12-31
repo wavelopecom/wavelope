@@ -10,14 +10,14 @@ use std::rc::Rc;
 use gpui::{App, AppContext, Entity, Subscription};
 
 use crate::LogErr;
-use crate::address::{self, Address};
 use crate::attachments;
 use crate::debug_log;
 use crate::images::ImageRequest;
 use crate::memo::ForwardMemo;
 use crate::quote_button;
 use crate::rich::{self, Forward, Rich};
-use crate::store::{Attachment, Email, EmailId, RemoteContent, Store, StoreContext as _};
+use crate::sheet::{Sheet, Text, images_load};
+use crate::store::{Attachment, Email, EmailId, StoreContext as _};
 use crate::text_field::{TextField, TextFieldEvent};
 
 use super::image_menu;
@@ -121,20 +121,13 @@ impl Images {
     }
 }
 
-/// How a text shows in its field.
-struct Shown {
-    body: Rich,
-    /// What's said in the text's place, in the interface's grey.
-    muted: Vec<Range<usize>>,
-    /// Its signature (`signature`).
-    faint: Vec<Range<usize>>,
-}
-
 /// Shows a text in `field`, its images drawn if they load (`load`), chips otherwise; square ones
-/// up to `small_squares` left out once they're loaded.
+/// up to `small_squares` left out once they're loaded. What's said in the text's place is
+/// `muted`, in the interface's grey.
 fn show_text(
     field: &Entity<TextField>,
-    Shown { body, muted, faint }: Shown,
+    Text { body, faint }: Text,
+    muted: Vec<Range<usize>>,
     images: &Images,
     load: bool,
     small_squares: u32,
@@ -242,70 +235,48 @@ impl Texts {
         });
         self.address
             .update(cx, |field, cx| field.set_rich_text(&linked, Vec::new(), cx));
-        let load = images_load(cx.store(), email);
-        if self.images_load && !load {
+        self.small_squares = crate::images::small_squares(cx);
+        let sheet = Sheet::read(email, cx.store(), quote, self.small_squares);
+        if self.images_load && !sheet.images_load {
             debug_log(format_args!("images of email {} don't load now", email.id));
         }
-        self.images_load = load;
-        self.small_squares = crate::images::small_squares(cx);
-        let all = rich::shown(email);
-        self.inline = all.inline_images();
-        let shown = match self.images_load {
-            true => all,
-            false => all.without_decoration(),
-        };
-        // Square images as big as the setting or smaller (social networks' icons), where the
-        // HTML says how big they are, leave nothing: not loaded, nor a chip. The rest are drawn,
-        // or not once they're loaded (the field's `set_small_squares`).
-        let images = |rich: &Rich| {
-            (rich.spans.iter())
-                .filter(|span| matches!(span.style, rich::Style::Image(_)))
-                .count()
-        };
-        let before = images(&shown);
-        let shown = shown.without_small_squares(self.small_squares);
-        let left_out = before - images(&shown);
-        if left_out > 0 {
+        // Once they're loaded, the field leaves out the rest of the small ones
+        // (`set_small_squares`).
+        if sheet.left_out > 0 {
             debug_log(format_args!(
-                "left out small squares of email {}: {left_out}",
-                email.id
+                "left out small squares of email {}: {}",
+                email.id, sheet.left_out
             ));
         }
-        // What it forwards, apart; the quote at the end is looked for in its own text. (All of it
-        // forwarded, its own is no paragraph at all: one, empty.)
-        let (shown, forwards) = shown.split_forwards(&email.subject);
-        let shown = some_paragraph(shown);
-        let without = shown.without_end_quote();
-        let has_quote = without.is_some();
-        // Where it folds, the same line hidden or shown: its button's room there.
-        let fold = shown.end_quote_fold();
-        let body = match without.filter(|_| !quote) {
-            Some(body) => {
-                self.with_quote = Some(shown.text);
-                body
-            }
-            None => {
-                self.with_quote = None;
-                shown
-            }
+        self.only_forwards = sheet.only_forwards();
+        let only_original = sheet.only_original(email);
+        let Sheet {
+            own,
+            forwards,
+            images_load,
+            inline,
+            has_quote,
+            fold,
+            with_quote,
+            left_out: _,
+        } = sheet;
+        self.images_load = images_load;
+        self.inline = inline;
+        self.with_quote = with_quote;
+        // With no button for the original, the note says its key, muted.
+        let (own, muted, fold) = if only_original {
+            let body =
+                Rich::plain("Nothing in this message shows as text: its original has it (⇧O).");
+            let muted = std::iter::once(0..body.text.len()).collect();
+            let faint = Vec::new();
+            (Text { body, faint }, muted, None)
+        } else {
+            (own, Vec::new(), fold)
         };
-        self.only_forwards = !forwards.is_empty() && !body.has_text();
-        // Nothing in it shows as text (a picture, say): its original has it, and with no button
-        // for it, the note says its key, muted.
-        let (body, muted, faint, fold) =
-            if body.has_text() || !email.has_html || !forwards.is_empty() {
-                let faint = signature(&body, &sender_names(&email.from, cx.store()));
-                (body, Vec::new(), faint, fold)
-            } else {
-                let note =
-                    Rich::plain("Nothing in this message shows as text: its original has it (⇧O).");
-                let all = std::iter::once(0..note.text.len()).collect();
-                (note, all, Vec::new(), None)
-            };
         let gap = fold.map(|line| {
-            let next = match body.lines().nth(line) {
+            let next = match own.body.lines().nth(line) {
                 // Half a line high, as the field draws it.
-                Some(next) if body.text[next.clone()].trim().is_empty() => {
+                Some(next) if own.body.text[next.clone()].trim().is_empty() => {
                     quote_button::Next::Blank
                 }
                 Some(_) => quote_button::Next::Text,
@@ -314,8 +285,15 @@ impl Texts {
             (line, quote_button::gap(next))
         });
         let (load, small_squares) = (self.images_load, self.small_squares);
-        let shown = Shown { body, muted, faint };
-        show_text(&self.body, shown, &self.images, load, small_squares, cx);
+        show_text(
+            &self.body,
+            own,
+            muted,
+            &self.images,
+            load,
+            small_squares,
+            cx,
+        );
         (self.body).update(cx, |field, cx| field.set_gap(gap, cx));
         show_forwards(
             &mut self.forwards,
@@ -358,7 +336,7 @@ impl Texts {
 /// are read after it (`read_memos`).
 pub(crate) fn show_forwards(
     texts: &mut Vec<ForwardText>,
-    forwards: Vec<Forward>,
+    forwards: Vec<(Forward, Text)>,
     images: &Images,
     load: bool,
     small_squares: u32,
@@ -368,16 +346,16 @@ pub(crate) fn show_forwards(
     while texts.len() < forwards.len() {
         texts.push(ForwardText::new(images, cx));
     }
-    for (text, mut forward) in texts.iter_mut().zip(forwards) {
-        let body = some_paragraph(std::mem::take(&mut forward.body));
-        let names = (address::parse_list(&forward.from).first())
-            .map_or_default(|from| sender_names(from, cx.store()));
-        let shown = Shown {
-            faint: signature(&body, &names),
-            muted: Vec::new(),
-            body,
-        };
-        show_text(&text.body, shown, images, load, small_squares, cx);
+    for (text, (forward, shown)) in texts.iter_mut().zip(forwards) {
+        show_text(
+            &text.body,
+            shown,
+            Vec::new(),
+            images,
+            load,
+            small_squares,
+            cx,
+        );
         if text.forward != forward {
             text.memo = None;
         }
@@ -401,22 +379,6 @@ pub(crate) fn read_memos(texts: &mut [ForwardText], of: &str, subject: &str, cx:
             text.memo = Some(memo);
         }
     }
-}
-
-/// `rich`, or with no paragraph at all (all of a message forwarded, a forward with no text), an
-/// empty one: what a text field and the quote's search take.
-pub(super) fn some_paragraph(rich: Rich) -> Rich {
-    match rich.paragraphs.is_empty() {
-        true => Rich::plain(""),
-        false => rich,
-    }
-}
-
-/// Whether a message's images load: an approved sender's, or mine with nothing in it of anyone
-/// else's that wouldn't (`Store::remote_content`, as its original's do). Anyone else's never load
-/// anything.
-pub(crate) fn images_load(store: &Store, email: &Email) -> bool {
-    store.remote_content(email) == RemoteContent::Allowed
 }
 
 /// Whether message `id`'s images still load, as one downloaded for it comes: its sender may have
@@ -598,82 +560,4 @@ pub(super) fn open_inline(
             image_menu::say(field, &notice, what, cx);
         }
     });
-}
-
-/// A message's signature, faint (`Theme::signature`): from its `-- ` line to the end, or to the
-/// quote at the end when it's shown under it (`Rich::end_quote`), and the line that signs it off
-/// with its sender's name (`Rich::sign_off`; `names`, theirs: `sender_names`).
-pub(super) fn signature(rich: &Rich, names: &[String]) -> Vec<Range<usize>> {
-    let lines: Vec<Range<usize>> = rich.lines().collect();
-    let sign_off = (rich.sign_off(names)).and_then(|index| lines.get(index).cloned());
-    let signature = (0..lines.len())
-        .find(|&index| matches!(rich.text[lines[index].clone()].trim_end(), "--"))
-        .map(|index| {
-            // Above the quote: to its last line before the quote (`Rich::end_quote_fold`).
-            let fold = rich.end_quote_fold().filter(|&fold| fold > index);
-            lines[index].start..fold.map_or(rich.text.len(), |fold| lines[fold - 1].end)
-        });
-    sign_off.into_iter().chain(signature).collect()
-}
-
-/// The names `from` may sign a message with (`Rich::sign_off`): the From's, and their contact's.
-pub(super) fn sender_names(from: &Address, store: &Store) -> Vec<String> {
-    let contact = (store.sender(&from.email))
-        .log_err("read a sender's name")
-        .flatten()
-        .map(|sender| sender.name);
-    std::iter::once(from.name.clone())
-        .chain(contact)
-        .filter(|name| !name.trim().is_empty())
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::sample;
-
-    #[test]
-    fn a_body_mutes_its_signature() {
-        let muted = |text: &str, names: &[&str]| {
-            let body = rich::from_text(text, Default::default());
-            let names: Vec<String> = names.iter().map(|name| name.to_string()).collect();
-            (signature(&body, &names).iter())
-                .map(|range| body.text[range.clone()].to_string())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            muted("Hi,\n\nYes.\n> Can you?\n\n-- \nMe\n\n", &[]),
-            ["-- \nMe"]
-        );
-        assert!(muted("No -- signature", &[]).is_empty());
-        // The line that signs it off with the sender's name, and the signature under it.
-        let signed = "Hi,\n\nYes.\n—Tom\n\n-- \nTom Baker\nAcme";
-        assert_eq!(
-            muted(signed, &["Tom Baker"]),
-            ["—Tom", "-- \nTom Baker\nAcme"]
-        );
-        assert_eq!(muted(signed, &["Jana"]), ["-- \nTom Baker\nAcme"]);
-        // Above the quote at the end, shown: to the quote, not into it. Under it, to the end.
-        let reply = "Yes.\n\n-- \nMe\n\nOn Friday, Jana wrote:\n> Lunch?\n>\n> -- \n> Jana";
-        assert_eq!(muted(reply, &["Me"]), ["-- \nMe"]);
-        let under = "Yes.\n\nOn Friday, Jana wrote:\n> Lunch?\n\n-- \nMe";
-        assert_eq!(muted(under, &["Me"]), ["-- \nMe"]);
-    }
-
-    #[test]
-    fn a_sender_signs_off_with_the_froms_name_or_their_contacts() {
-        let store = Store::open_in_memory().unwrap();
-        sample::seed(&store).unwrap();
-        let names = |name: &str, email: &str| sender_names(&Address::new(name, email), &store);
-        // A From with no name: their contact's.
-        assert_eq!(names("", "sarah@millerlabs.io"), ["Sarah Miller"]);
-        assert_eq!(
-            names("S. M.", "sarah@millerlabs.io"),
-            ["S. M.", "Sarah Miller"]
-        );
-        // No contact: the From's alone, or none.
-        assert_eq!(names("Pat Doe", "pat@example.com"), ["Pat Doe"]);
-        assert!(names(" ", "pat@example.com").is_empty());
-    }
 }

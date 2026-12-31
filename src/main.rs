@@ -75,7 +75,7 @@ use std::time::Instant;
 use wavelope_core::{
     LogErr, address, app_log, contact_picture, contacts, debug_log, debugging, faces, find, format,
     jmap, languages, mail_file, navigation, off_screen, quarantine, recovery, resolved, rich,
-    sample, uploads,
+    sample, sheet, uploads,
 };
 
 use gpui::{

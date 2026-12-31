@@ -18,11 +18,10 @@ use gpui::{
 use super::ComposeView;
 use crate::LogErr;
 use crate::debug_log;
-use crate::email_view::{
-    self, BOX_INSET, ForwardText, Images, SHEET_PADDING, forward_box, images_load,
-};
+use crate::email_view::{self, BOX_INSET, ForwardText, Images, SHEET_PADDING, forward_box};
 use crate::mail::{self, MailEvent};
-use crate::rich::{Forward, Rich};
+use crate::rich::Rich;
+use crate::sheet;
 use crate::store::{Email, EmailId, StoreContext as _};
 use crate::text_field::Copy;
 use crate::theme::Theme;
@@ -72,13 +71,14 @@ impl ComposeView {
     }
 
     fn show_forwarded(&mut self, cx: &mut Context<Self>) {
-        let load = (self.original(cx)).is_some_and(|original| images_load(cx.store(), &original));
+        let load =
+            (self.original(cx)).is_some_and(|original| sheet::images_load(cx.store(), &original));
         let small_squares = crate::images::small_squares(cx);
         let Some(forwarded) = &mut self.forwarded else {
             return;
         };
         forwarded.shown = (load, small_squares);
-        let read = forwards(&forwarded.rich, load, small_squares);
+        let read = sheet::forwards(&forwarded.rich, cx.store(), load, small_squares);
         email_view::show_forwards(
             &mut forwarded.texts,
             read,
@@ -96,7 +96,8 @@ impl ComposeView {
 
     /// Shows it again if its images load now, or don't any more; its memos either way.
     fn refresh_forwarded(&mut self, cx: &mut Context<Self>) {
-        let loads = (self.original(cx)).is_some_and(|original| images_load(cx.store(), &original));
+        let loads =
+            (self.original(cx)).is_some_and(|original| sheet::images_load(cx.store(), &original));
         let now = (loads, crate::images::small_squares(cx));
         if (self.forwarded.as_ref()).is_some_and(|forwarded| forwarded.shown != now) {
             debug_log(format_args!(
@@ -195,16 +196,4 @@ impl ComposeView {
             })
             .collect()
     }
-}
-
-/// The forwards in `rich` as they're read: without decoration where their images don't load, nor
-/// the small squares their HTML gives a size (`Texts::show`).
-fn forwards(rich: &Rich, images_load: bool, small_squares: u32) -> Vec<Forward> {
-    let shown = match images_load {
-        true => rich.clone(),
-        false => rich.without_decoration(),
-    };
-    (shown.without_small_squares(small_squares))
-        .as_forwards()
-        .unwrap_or_default()
 }

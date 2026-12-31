@@ -90,6 +90,8 @@ Paths are under `core/src/`.
 | `rich/edit.rs` | rich text kept in step with edits, its styles, lists and quotes, what's typed as a URL |
 | `rich/forward.rs` | forwards found in a message's text |
 | `rich/headers.rs` | header names, forward markers and subject prefixes, by language |
+| `sheet.rs` | what a message's sheet shows of it: its text, its quote, its forwards, its signature |
+| `attachments.rs` | which attachments are listed, their kinds, copies saved |
 | `format.rs` | dates, sizes, quoting and forwarding |
 | `writing.rs` | what a message being written starts with, whom a reply goes to, the files it carries and the server's limits on them |
 | `find.rs` | words found in a text |
@@ -148,7 +150,7 @@ Paths are under `src/`.
 | `original.rs` | the original in a private web view |
 | `opening.rs` | links and files opened with macOS's `open`; nothing off screen |
 | `images.rs` | images in mail as gpui draws them: loaded in the background, kept while they're shown |
-| `attachments.rs` | attachments opened, and saved to Downloads |
+| `attachments.rs` | attachments opened |
 | `downloads.rs` | attachments downloaded in the background |
 | `compose.rs` | writing a message: fields, recipients, draft, sending |
 | `compose/band.rs` | the band under it: language, formatting, Discard, Send |

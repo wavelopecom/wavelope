@@ -81,6 +81,7 @@ use crate::memo::{self, Memo};
 use crate::original;
 use crate::quote_button;
 use crate::shake;
+use crate::sheet;
 use crate::store::{
     Email, EmailId, KeptReply, Mailbox, RemoteContent, Sender, Store, StoreContext as _, ThreadId,
     Unsent,
@@ -106,7 +107,7 @@ use scrolling::{Destination, JustSent, ToReply};
 use sender_line::SenderLine;
 pub use subject::{Rising, tabs_gone};
 use texts::Texts;
-pub(crate) use texts::{ForwardText, Images, images_load, read_memos, show_forwards};
+pub(crate) use texts::{ForwardText, Images, read_memos, show_forwards};
 
 /// The space above the subject: its middle level with a list's name's, so going from a list to a
 /// thread and back the heading stays where it is (`references/heading-top.html`, Level and close).
@@ -302,7 +303,7 @@ impl Message {
             && email.body == old.body
             && email.rich == old.rich
             && email.has_html == old.has_html
-            && images_load(cx.store(), &email) == self.texts.images_load
+            && sheet::images_load(cx.store(), &email) == self.texts.images_load
             && crate::images::small_squares(cx) == self.texts.small_squares;
         if !same {
             self.has_quote = self.texts.show(&email, self.quote_shown, cx);
@@ -575,9 +576,9 @@ impl EmailView {
         &self.messages[self.current].email
     }
 
-    /// The drawer the thread is in (`drawer_of`), pulled out over it in the main window.
+    /// The drawer the thread is in (`sheet::drawer_of`), pulled out over it in the main window.
     pub fn drawer(&self) -> Option<Mailbox> {
-        drawer_of(self.current().thread_mailbox)
+        sheet::drawer_of(self.current().thread_mailbox)
     }
 
     /// The messages shown, the thread's (or just the one).
@@ -878,7 +879,7 @@ impl EmailView {
     /// a blocked sender's.
     fn open_original(&mut self, _: &OpenOriginal, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(message) = self.messages.get(self.current)
-            && has_original(message)
+            && sheet::has_original(&message.email, message.sender.as_ref())
         {
             original::open(&message.email, cx);
         }
@@ -1372,12 +1373,6 @@ fn render_quote_button(
     quote_button::in_gap(message.texts.body.read(cx).gap_at(), button).into_any_element()
 }
 
-/// Whether a message has an original to show (`original.rs`): an HTML part, and a sender who
-/// isn't blocked.
-fn has_original(message: &Message) -> bool {
-    message.email.has_html && !message.sender.as_ref().is_some_and(|sender| sender.blocked)
-}
-
 /// What went wrong opening or saving one of a message's images, from its menu, under its text.
 pub(crate) fn image_notice(notice: &image_menu::Notice, theme: &Theme) -> Option<AnyElement> {
     let notice = notice.borrow().clone()?;
@@ -1634,24 +1629,9 @@ struct SheetStyle {
     shake: Pixels,
 }
 
-/// The drawer a thread in `mailbox` is in, pulled out over its page (`root/drawers.rs`): the
-/// Inbox's or News's. None for a thread in no drawer (mine, in Sent).
-fn drawer_of(mailbox: Option<Mailbox>) -> Option<Mailbox> {
-    mailbox.filter(|mailbox| Mailbox::DRAWERS.contains(mailbox) || mailbox.is_news())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_thread_is_in_the_drawer_it_is_in() {
-        for mailbox in Mailbox::DRAWERS.into_iter().chain(Mailbox::NEWS) {
-            assert_eq!(drawer_of(Some(mailbox)), Some(mailbox));
-        }
-        // In none: mine in no drawer.
-        assert_eq!(drawer_of(None), None);
-    }
     use crate::sample;
 
     #[test]
