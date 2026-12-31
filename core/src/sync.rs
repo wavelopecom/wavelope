@@ -503,7 +503,8 @@ fn or_left_out<T>(id: &str, result: Result<T>) -> Result<Option<T>> {
 /// How long the sync waits for a wake once there's nothing more to bring in: till it's time to
 /// ask the server what changed (`poll` after it last did, at `cycled`), a change waiting to be
 /// tried again is due (`retry`), or a change sent from here at `echo` has had `ECHO` seconds to
-/// be told of on the push stream, whichever comes first; a second at least.
+/// be told of on the push stream, whichever comes first; a second at least, and `poll` at most
+/// (the clock may have been set back).
 fn idle_wait(
     now: DateTime<Utc>,
     cycled: DateTime<Utc>,
@@ -516,9 +517,14 @@ fn idle_wait(
     let echoed = echo.and_then(|sent| DateTime::from_timestamp(sent + ECHO, 0));
     ([Some(looks), retry, echoed].into_iter().flatten())
         .map(until)
-        .min()
-        .unwrap_or(poll)
+        .fold(poll, Duration::min)
         .max(Duration::from_secs(1))
+}
+
+/// Whether it's time to ask the server what changed: `poll` since it last did, at `cycled`, or
+/// that's yet to come, the clock set back since.
+fn is_due(now: DateTime<Utc>, cycled: DateTime<Utc>, poll: Duration) -> bool {
+    (now - cycled).to_std().map_or(true, |since| since >= poll)
 }
 
 impl Engine {
@@ -598,8 +604,7 @@ impl Engine {
             self.heard_echo();
             // Time to ask the server what changed: `poll` since it last did (however much is
             // done here meanwhile), or at once if the push stream is deaf.
-            let due =
-                (Utc::now() - cycled).to_std().unwrap_or_default() >= self.poll() || self.deaf();
+            let due = is_due(Utc::now(), cycled, self.poll()) || self.deaf();
             let work = match wake {
                 // Only what was done here: the server's changes come with a push or a poll.
                 Some(Wake::Local) if self.client.is_some() && !due => Work::Send,

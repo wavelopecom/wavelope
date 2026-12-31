@@ -3520,6 +3520,12 @@ fn the_server_is_asked_what_changed_by_the_poll_since_it_last_was_however_much_i
     let sent = after(100).timestamp();
     assert_eq!(wait(after(110), None, Some(sent)), Duration::from_secs(50));
     assert_eq!(wait(after(200), None, Some(sent)), Duration::from_secs(1));
+    // The clock set back two hours: it's asked now, and as often as ever after.
+    assert_eq!(wait(after(-7200), None, None), poll);
+    let due = |now| super::is_due(now, cycled, poll);
+    assert!(due(after(-7200)));
+    assert!(!due(after(299)));
+    assert!(due(after(300)));
 }
 
 #[test]
