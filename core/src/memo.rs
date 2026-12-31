@@ -328,6 +328,7 @@ mod tests {
             language: None,
             received_at: Utc::now(),
             in_reply_to: None,
+            answers: false,
             attachments: Vec::new(),
             trashed_from: None,
             held_out_of: None,

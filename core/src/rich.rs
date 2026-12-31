@@ -644,6 +644,26 @@ impl Rich {
             .then_some(start..end)
     }
 
+    /// Whether the quote at the end (`end_quote`) says who wrote it: in the line over it, or in
+    /// the headers it starts with (Outlook's original). Such a one is of a message answered,
+    /// where any other may be what this one's about.
+    pub fn end_quote_says_who(&self) -> bool {
+        let Some(quote) = self.end_quote() else {
+            return false;
+        };
+        let lines: Vec<Range<usize>> = self.lines().collect();
+        let line = |index: usize| &self.text[lines[index].clone()];
+        let quoted = |index: &usize| self.paragraphs[*index].quote > 0;
+        let mut over = quote.clone().take_while(|index| !quoted(index)).map(line);
+        // Under a rule, or `-----Original Message-----`, or first.
+        let mut first = (quote.clone().filter(quoted).map(line))
+            .map(|line| line.trim_start_matches(|c: char| c == '>' || c.is_whitespace()))
+            .filter(|line| !line.is_empty())
+            .take(2);
+        over.any(says_who_wrote)
+            || first.any(|line| matches!(headers::field(line), Some((headers::Field::From, _))))
+    }
+
     /// Where the quote at the end (`end_quote`) folds away: the line after the last one of
     /// text above it, blank lines aside. The lines before it are the same whether the quote's
     /// hidden (`without_end_quote`) or shown, so what marks the quote stays put there.

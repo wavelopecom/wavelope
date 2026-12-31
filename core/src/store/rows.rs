@@ -71,7 +71,10 @@ pub(super) fn email_select() -> String {
     format!(
         "SELECT e.id, {}, e.seen, {FROM_NAME}, e.from_address, e.reply_to, e.to_addresses,
                 e.cc_addresses, e.bcc_addresses, e.subject, e.body, e.remote_images, e.language,
-                e.received_at, e.in_reply_to, e.html IS NOT NULL AS has_html, e.rich, {}
+                e.received_at, e.in_reply_to, e.html IS NOT NULL AS has_html, e.rich, {},
+                (e.in_reply_to IS NOT NULL OR coalesce(e.references_header, '') <> ''
+                 OR char(10) || coalesce(e.headers, '') LIKE '%' || char(10) || 'In-Reply-To:%')
+                    AS answers
          FROM emails e JOIN threads t ON t.id = e.thread_id",
         place_columns(),
         unsent_columns()
@@ -100,6 +103,7 @@ pub(super) fn email_row(row: &Row) -> rusqlite::Result<Email> {
         language: row.get("language")?,
         received_at: timestamp_column(row, "received_at")?,
         in_reply_to: row.get("in_reply_to")?,
+        answers: row.get("answers")?,
         attachments: Vec::new(),
         trashed_from: row.get("trashed_from")?,
         held_out_of: row.get("held_out_of")?,

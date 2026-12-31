@@ -220,6 +220,8 @@ pub struct Email {
     pub language: Option<Language>,
     pub received_at: DateTime<Utc>,
     pub in_reply_to: Option<EmailId>,
+    /// It answers a message, here or not: by what's kept of what it answers, or its headers.
+    pub answers: bool,
     pub attachments: Vec<Attachment>,
     /// Its thread in the trash: where the thread was (`None`: in no drawer).
     pub trashed_from: Option<Mailbox>,

@@ -123,10 +123,16 @@ pub fn forward_subject(subject: &str) -> String {
     prefixed("Fwd:", subject)
 }
 
+const REPLY_PREFIXES: &[&str] = &["re", "aw", "sv"];
+
+/// Whether a subject says its message answers one.
+pub fn says_reply(subject: &str) -> bool {
+    rich::without_prefix(subject, REPLY_PREFIXES).is_some()
+}
+
 /// A subject without the `Re:` and `Fwd:` before it (as many as there are, in the languages mail
 /// comes in here: `Fw:`, `AW:`, `WG:`, `PD:`, `TR:`, `SV:`), trimmed.
 pub fn bare_subject(subject: &str) -> &str {
-    const REPLY_PREFIXES: &[&str] = &["re", "aw", "sv"];
     let mut subject = subject.trim();
     while let Some(rest) = rich::without_prefix(subject, REPLY_PREFIXES)
         .or_else(|| rich::without_prefix(subject, rich::FORWARD_PREFIXES))

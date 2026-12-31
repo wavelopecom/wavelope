@@ -1600,6 +1600,26 @@ fn a_deleted_conversation_comes_in_as_one() {
 }
 
 #[test]
+fn a_message_answers_one_by_its_headers_here_or_not() {
+    let (store, map) = store();
+    let answers = |id: &str, references: &str, headers: &str| {
+        let email = ServerEmail {
+            references: references.into(),
+            headers: headers.into(),
+            ..server(id, id, &["I"], "jana@example.sk", 0)
+        };
+        let id = import(&store, &map, &email);
+        store.email(id).unwrap().unwrap().answers
+    };
+    assert!(!answers("M1", "", ""));
+    assert!(!answers("M2", "", "Subject: In-Reply-To: a poem\r\n"));
+    assert!(answers("M3", "<gone@example.com>", ""));
+    let headers = "Subject: Lunch\r\nIn-reply-to: <gone@example.com>\r\n";
+    assert!(answers("M4", "", headers));
+    assert!(answers("M5", "", "In-Reply-To: <gone@example.com>\r\n"));
+}
+
+#[test]
 fn messages_deleted_from_a_conversation_kept_stay_apart_from_it() {
     let (store, map) = store();
     let gone = server("M3", "X", &["T"], "jana@example.sk", 30);

@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use crate::LogErr;
 use crate::address::{self, Address};
+use crate::format;
 use crate::rich::{self, Forward, Rich};
 use crate::store::{Email, EmailId, Mailbox, RemoteContent, Sender, Store};
 
@@ -67,9 +68,11 @@ impl Sheet {
         // The quote at the end is looked for in its own text, without what it forwards.
         let (own, forwards) = shown.split_forwards(&email.subject);
         let own = some_paragraph(own);
-        let without = own.without_end_quote();
+        // Folded in an answer: any other's may be what it's about.
+        let folds = email.answers || format::says_reply(&email.subject) || own.end_quote_says_who();
+        let without = own.without_end_quote().filter(|_| folds);
         let has_quote = without.is_some();
-        let fold = own.end_quote_fold();
+        let fold = own.end_quote_fold().filter(|_| folds);
         let (body, with_quote) = match without.filter(|_| !quote) {
             Some(body) => (body, Some(own)),
             None => (own, None),
@@ -252,6 +255,33 @@ mod tests {
         assert!(hidden.has_quote && shown.has_quote);
         assert!(hidden.fold.is_some());
         assert_eq!(hidden.fold, shown.fold);
+    }
+
+    #[test]
+    fn a_quote_that_ends_a_message_that_answers_none_is_there_to_be_read() {
+        let store = seeded();
+        let read = |answers: bool, subject: &str, text: &str| {
+            let body = rich::from_text(text, Default::default());
+            let email = Email {
+                answers,
+                ..written("sarah@millerlabs.io", subject, body)
+            };
+            let sheet = Sheet::read(&email, &store, false, 0);
+            assert_eq!(sheet.has_quote, sheet.fold.is_some());
+            assert_eq!(sheet.has_quote, sheet.with_quote.is_some());
+            assert_eq!(sheet.has_quote, !sheet.own.body.text.contains("last line"));
+            sheet.has_quote
+        };
+        let poem = "I thought of you.\n\nIt goes like this:\n\n> The first line,\n> the last line.";
+        assert!(!read(false, "A poem", poem));
+        assert!(read(true, "A poem", poem), "it answers one");
+        assert!(read(false, "Re: A poem", poem), "its subject says so");
+        // Who wrote it says it's a message's, whatever else is known of it.
+        let wrote = "Yes.\n\nOn Friday, Jana wrote:\n> The first line,\n> the last line.";
+        assert!(read(false, "A poem", wrote));
+        let outlooks = "Yes.\n\n________________________________\nFrom: Jana <jana@example.com>\n\
+                        Sent: Friday\nTo: Me\nSubject: Poem\n\nThe first line,\nthe last line.";
+        assert!(read(false, "A poem", outlooks));
     }
 
     #[test]
