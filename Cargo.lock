@@ -5837,7 +5837,7 @@ dependencies = [
 
 [[package]]
 name = "wavelope"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -5864,7 +5864,7 @@ dependencies = [
 
 [[package]]
 name = "wavelope-core"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "async-channel",
