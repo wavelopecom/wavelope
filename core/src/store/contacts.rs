@@ -395,22 +395,33 @@ impl Store {
     /// (`contacts::clean_addresses`: an error says what's wrong with them), kept in their order.
     /// An address is one contact's: another's is refused, and nothing saved (merging makes two
     /// contacts one: `merge_contacts`). One taken off, that has written, is a contact of its own
-    /// again, as this one was. A language picked, mail to each of their addresses starts in it
+    /// again, as this one was. What wasn't changed in the editor stays as it is by now
+    /// (`ContactEdit::opened`). A language picked, mail to each of their addresses starts in it
     /// (`set_contact_language`); my signatures, with mine. Returns its id.
     pub fn save_contact(&self, edit: &ContactEdit) -> Result<ContactId> {
-        let addresses =
+        let mut addresses =
             contacts::clean_addresses(&edit.addresses).map_err(|error| anyhow!(error))?;
         let (name, company) = (edit.name.trim(), edit.company.trim());
         self.in_transaction(|store| {
+            let mut before = Vec::new();
             let id = match edit.id {
                 Some(id) => {
-                    let changed = store.connection.execute(
+                    let now = store.contact(id)?.context("the contact is gone")?;
+                    let (mut name, mut company) = (name, company);
+                    if let Some(opened) = &edit.opened {
+                        if name == opened.name.trim() {
+                            name = &now.name;
+                        }
+                        if company == opened.company.trim() {
+                            company = &now.company;
+                        }
+                        addresses = addresses_over(addresses, &opened.addresses, &now.addresses);
+                    }
+                    store.connection.execute(
                         "UPDATE contacts SET name = ?2, company = ?3 WHERE id = ?1",
                         params![id, name, company],
                     )?;
-                    if changed == 0 {
-                        bail!("the contact is gone");
-                    }
+                    before = now.addresses;
                     id
                 }
                 None => {
@@ -443,10 +454,6 @@ impl Store {
                     params![id, !shown],
                 )?;
             }
-            let before = store
-                .contact(id)?
-                .map(|contact| contact.addresses)
-                .unwrap_or_default();
             for address in before.iter().filter(|address| !addresses.contains(address)) {
                 store.split_off(id, address)?;
             }
@@ -626,4 +633,23 @@ impl Store {
             Ok(())
         })
     }
+}
+
+/// The addresses `written` in an editor that opened with those `opened`, for a contact that has
+/// those of `now` by now: one another Mac added since stays, after them, and one it took off stays
+/// off. None changed in the editor, or with none left, they stay as they are now.
+fn addresses_over(mut written: Vec<String>, opened: &[String], now: &[String]) -> Vec<String> {
+    if written == opened {
+        return now.to_vec();
+    }
+    written.retain(|address| now.contains(address) || !opened.contains(address));
+    for address in now {
+        if !opened.contains(address) && !written.contains(address) {
+            written.push(address.clone());
+        }
+    }
+    if written.is_empty() {
+        return now.to_vec();
+    }
+    written
 }

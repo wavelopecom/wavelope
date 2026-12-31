@@ -444,6 +444,9 @@ impl Contact {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ContactEdit {
     pub id: Option<ContactId>,
+    /// As it was when its editor opened: only the name, company and addresses changed from it are
+    /// saved, over what another Mac made of the rest since. None: all of them, as they are here.
+    pub opened: Option<Contact>,
     pub name: String,
     pub company: String,
     /// Its addresses as typed, in their order (`contacts::clean_addresses` tidies them).
@@ -455,7 +458,8 @@ pub struct ContactEdit {
     /// The language mail to them starts in, picked: a rule for each of their addresses
     /// (`Store::set_contact_language`). None: the rules stay as they are.
     pub language: Option<crate::spelling::Language>,
-    /// Mine (`Contact::me`): my signature for each language, as written. Empty: as they are.
+    /// Mine (`Contact::me`): my signatures written anew, each for its language. The rest stay as
+    /// they are.
     pub signatures: Vec<(crate::spelling::Language, String)>,
 }
 

@@ -109,8 +109,8 @@ pub struct ContactEditor {
     language: Option<Language>,
     /// The language rules, as they were as it opened.
     rules: Vec<languages::Rule>,
-    /// Mine: my signature for each language, being written.
-    signatures: Vec<(Language, Entity<TextField>)>,
+    /// Mine: my signature for each language, being written, and as it was.
+    signatures: Vec<(Language, Entity<TextField>, String)>,
     shown: Option<Arc<Image>>,
     /// Their company's logo, if it has one: whether it's their picture without one of their own,
     /// or was taken off (`Logo::off`), as it's saved.
@@ -205,7 +205,7 @@ impl ContactEditor {
                     field.set_text(&text, text.len(), cx);
                     field
                 });
-                (language, field)
+                (language, field, text)
             })
             .collect();
         window.focus(&name.focus_handle(cx), cx);
@@ -286,7 +286,7 @@ impl ContactEditor {
         [self.name.clone(), self.company.clone()]
             .into_iter()
             .chain(self.addresses.iter().map(|address| address.field.clone()))
-            .chain(self.signatures.iter().map(|(_, field)| field.clone()))
+            .chain(self.signatures.iter().map(|(_, field, _)| field.clone()))
             .collect()
     }
 
@@ -434,10 +434,12 @@ impl ContactEditor {
         cx.notify();
     }
 
-    /// What's written, as it's saved.
+    /// What's written, as it's saved: over what another Mac changed since it opened, where it
+    /// wasn't changed here (`ContactEdit::opened`).
     fn edit(&self, cx: &App) -> ContactEdit {
         ContactEdit {
             id: self.id(),
+            opened: self.contact.clone(),
             name: self.name.read(cx).text().to_string(),
             company: self.company.read(cx).text().to_string(),
             addresses: self
@@ -449,7 +451,9 @@ impl ContactEditor {
             logo: self.logo.as_ref().map(|logo| !logo.off),
             language: self.language,
             signatures: (self.signatures.iter())
-                .map(|(language, field)| (*language, field.read(cx).text().to_string()))
+                .map(|(language, field, was)| (*language, field.read(cx).text(), was))
+                .filter(|(_, text, was)| text != was)
+                .map(|(language, text, _)| (language, text.to_string()))
                 .collect(),
         }
     }
@@ -864,7 +868,7 @@ impl ContactEditor {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .children(self.signatures.iter().map(|(language, field)| {
+            .children(self.signatures.iter().map(|(language, field, _)| {
                 div()
                     .flex()
                     .flex_col()

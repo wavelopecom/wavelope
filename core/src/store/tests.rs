@@ -4433,6 +4433,93 @@ fn edit_of(contact: &Contact) -> ContactEdit {
 }
 
 #[test]
+fn a_contact_saved_keeps_what_another_mac_changed_while_its_editor_was_open() {
+    // The addresses it opened with, those it has by the time it's saved, those written, and those
+    // it has then.
+    type Case = (
+        &'static [&'static str],
+        &'static [&'static str],
+        &'static [&'static str],
+        &'static [&'static str],
+    );
+    const CASES: [Case; 9] = [
+        (&["a"], &["a", "b"], &["a"], &["a", "b"]),
+        (&["a"], &["a", "b"], &["c", "a"], &["c", "a", "b"]),
+        (&["a", "b"], &["a"], &["a", "b"], &["a"]),
+        (&["a", "b"], &["a"], &["b", "a", "c"], &["a", "c"]),
+        (&["a", "b"], &["b", "a"], &["a", "b"], &["b", "a"]),
+        (&["a", "b"], &["a", "b"], &["b", "a"], &["b", "a"]),
+        (&["a", "b"], &["a", "b", "c"], &["b"], &["b", "c"]),
+        (&["a"], &["a", "b"], &["b"], &["b"]),
+        (&["a", "b"], &["b"], &["a"], &["b"]),
+    ];
+    for (opened, now, written, saved) in CASES {
+        let store = Store::open_in_memory().unwrap();
+        let all = |names: &[&str]| -> Vec<String> {
+            (names.iter())
+                .map(|name| format!("{name}@example.com"))
+                .collect()
+        };
+        let edit = |id, addresses| ContactEdit {
+            id,
+            name: "Jana".into(),
+            company: "Glass".into(),
+            addresses: all(addresses),
+            ..Default::default()
+        };
+        let id = store.save_contact(&edit(None, opened)).unwrap();
+        let in_editor = store.contact(id).unwrap();
+        // Another Mac's doing.
+        let other = ContactEdit {
+            name: "Jana N.".into(),
+            ..edit(Some(id), now)
+        };
+        store.save_contact(&other).unwrap();
+        // The company changed here, and the addresses, or not.
+        let here = ContactEdit {
+            company: "Glass & Co.".into(),
+            opened: in_editor,
+            language: Some(Language::Slovak),
+            ..edit(Some(id), written)
+        };
+        store.save_contact(&here).unwrap();
+        let contact = store.contact(id).unwrap().unwrap();
+        assert_eq!(contact.name, "Jana N.");
+        assert_eq!(contact.company, "Glass & Co.");
+        assert_eq!(contact.addresses, all(saved), "{opened:?} {now:?}");
+        // The language is for all of them.
+        let rules = store.language_rules().unwrap();
+        for address in &contact.addresses {
+            let rule = crate::languages::rule_for(address, &rules);
+            assert_eq!(rule.map(|rule| rule.language), Some(Language::Slovak));
+        }
+    }
+}
+
+#[test]
+fn a_contact_merged_while_its_editor_was_open_stays_one() {
+    let store = Store::open_in_memory().unwrap();
+    let [jana, work] = ["jana@example.com", "jana@work.example"].map(|from| {
+        let id = store
+            .insert_incoming(&incoming(from, "Hello", "Hi.", 0))
+            .unwrap();
+        store.sender_of(id).unwrap().unwrap().contact_id
+    });
+    let opened = store.contact(jana).unwrap().unwrap();
+    store.merge_contacts(&[jana, work]).unwrap();
+    let edit = ContactEdit {
+        name: "Jana N.".into(),
+        opened: Some(opened.clone()),
+        ..edit_of(&opened)
+    };
+    assert_eq!(store.save_contact(&edit).unwrap(), jana);
+    let saved = store.contact(jana).unwrap().unwrap();
+    assert_eq!(saved.name, "Jana N.");
+    assert_eq!(saved.addresses, ["jana@example.com", "jana@work.example"]);
+    assert_eq!(store.contact(work).unwrap(), None);
+}
+
+#[test]
 fn a_contact_edited_keeps_its_name_and_its_addresses_in_their_order() {
     let store = sample_store();
     let jana = contact_of(&store, "jana.novakova@zoznam.sk");
