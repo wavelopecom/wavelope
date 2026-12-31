@@ -2393,6 +2393,28 @@ fn a_card_the_server_doesnt_list_is_gone_only_once_it_says_so() {
 }
 
 #[test]
+fn a_record_gone_while_the_server_couldnt_say_what_changed_is_written_again() {
+    let (as_it_was, card) = (ninas(1, json!({})), Some(ninas_card("Nina")));
+    let (_dir, store, mut engine, fake) =
+        changed_elsewhere(as_it_was, card, |method, arguments| match method {
+            "Email/changes" => Some(Ok(json!({"newState": "e1"}))),
+            "Email/query" => Some(Ok(json!({"ids": [], "queryState": "q1"}))),
+            "Email/get" => Some(Ok(
+                json!({"state": "e1", "list": [], "notFound": arguments["ids"]}),
+            )),
+            _ => None,
+        });
+    let client = engine.client.clone().unwrap();
+    engine.pass(&client).unwrap();
+    let writes_her = |set: &Value| set.to_string().contains("contact-nina-");
+    assert!(!fake.asked("Email/set").iter().any(writes_her));
+    // As `initial` leaves it, for the records to be read again.
+    store.delete_sync_value(RECORDS_READ).unwrap();
+    engine.pass(&client).unwrap();
+    assert!(fake.asked("Email/set").iter().any(writes_her));
+}
+
+#[test]
 fn a_card_is_written_once_its_contacts_record_is() {
     let refuses = Arc::new(AtomicBool::new(true));
     let refusing = refuses.clone();

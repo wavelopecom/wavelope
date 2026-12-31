@@ -41,7 +41,7 @@ The theme and the window's place belong to the Mac and stay there.
 - **The header alone makes no record,** since anyone can write it on mail they send. A message is one only if its id is known here already, or it's in the records' mailbox and has no field a server writes as it delivers mail (`Return-Path`, `Delivered-To`, `X-Delivered-To`, `Authentication-Results`). Anything else is mail and changes nothing.
 - **A known record moved** to another mailbox is moved back. One moved before a new Mac first syncs is mail to that Mac. Records are found as they're read, since Stalwart doesn't search custom headers.
 - **One that can't be read** (damaged, or a later format) is logged and passed over.
-- **Only a tombstone deletes.** A record that's simply gone from the server is written again.
+- **Only a tombstone deletes.** A record that's simply gone from the server is written again. When the server can't say what changed, those it doesn't list are asked for by their ids.
 - **Read before the mail** on a first sync, tombstones first, so a blocked sender's mail is filed as theirs when it comes in.
 - **A record changes the contact, not mail.** The Mac that made the change moved the mail already.
 - **Triggers** mark a record changed in the transaction that changed it. The sync writes its current state, and nothing if the fields come out the same.

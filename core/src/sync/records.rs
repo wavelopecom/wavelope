@@ -14,7 +14,7 @@ use anyhow::{Context as _, Result};
 use chrono::Utc;
 use serde_json::{Map, Value, json};
 
-use super::{Engine, Event, call, or_passed_over};
+use super::{Engine, Event, call, or_left_out, or_passed_over};
 use crate::headers;
 use crate::jmap::{self, Client};
 use crate::store::records::{
@@ -148,50 +148,65 @@ impl Engine {
     /// Every record the account has, in their mailbox (tombstones first, so a merge's goes
     /// before the contact it went into), before any of its mail is brought in: a blocked
     /// sender's mail is then filed as theirs as it comes, not refiled after. Mail delivered to
-    /// their mailbox comes in as mail does, after them.
+    /// their mailbox comes in as mail does, after them. Those known here that aren't there are
+    /// asked for too: moved, or gone with no one to say so.
     pub(super) fn read_records(&mut self, client: &Client) -> Result<()> {
-        if let Some(mailbox) = self.records_mailbox.clone() {
+        let mut ids = Vec::new();
+        if let Some(mailbox) = &self.records_mailbox {
             let query = json!({"accountId": client.account, "filter": {"inMailbox": mailbox},
                                "sort": [{"property": "receivedAt", "isAscending": true}]});
-            let mut found = Vec::new();
-            for ids in
-                (self.list_all(client, "Email/query", &query)?).chunks(client.max_get().min(PAGE))
-            {
-                self.go_on()?;
-                let responses = client.request(vec![call(
-                    "Email/get",
-                    json!({"accountId": client.account, "ids": ids,
-                           "properties": PROPERTIES, "bodyProperties": BODY_PROPERTIES}),
-                    "g",
-                )])?;
-                let got: jmap::Got<jmap::Email> = responses.get("g")?;
-                found.extend(got.list);
+            ids = self.list_all(client, "Email/query", &query)?;
+        }
+        let listed: BTreeSet<String> = ids.iter().cloned().collect();
+        let known = (self.store().record_rows()?.into_iter()).filter_map(|row| row.jmap_id);
+        ids.extend(known.filter(|id| !listed.contains(id)));
+        let mut records: Vec<(jmap::Email, RecordHeader)> = Vec::new();
+        let mut mail: Vec<String> = Vec::new();
+        for email in self.record_messages(client, &ids)? {
+            match self.record_of(&email)? {
+                Some(header) => records.push((email, header)),
+                None if delivered(&email) => mail.push(email.id),
+                None => {}
             }
-            let mut records: Vec<(jmap::Email, RecordHeader)> = Vec::new();
-            let mut mail: Vec<String> = Vec::new();
-            for email in found {
-                match self.record_of(&email)? {
-                    Some(header) => records.push((email, header)),
-                    None if delivered(&email) => mail.push(email.id),
-                    None => {}
-                }
-            }
-            // Tombstones first: a merge's goes before the contact it went into.
-            records.sort_by_key(|(_, header)| header.kind != RecordKind::Tombstone);
-            log::info!("sync: the account has {} records", records.len());
-            let mut changed = false;
-            for (email, header) in &records {
-                changed |= self.take_or_leave_record(client, email, header)?;
-            }
-            if changed {
-                self.tell(Event::Changed);
-            }
-            for ids in mail.chunks(self.batch.min(client.max_get())) {
-                self.bring_in(client, ids, &[])?;
-            }
+        }
+        // Tombstones first: a merge's goes before the contact it went into.
+        records.sort_by_key(|(_, header)| header.kind != RecordKind::Tombstone);
+        log::info!("sync: the account has {} records", records.len());
+        let mut changed = false;
+        for (email, header) in &records {
+            changed |= self.take_or_leave_record(client, email, header)?;
+        }
+        if changed {
+            self.tell(Event::Changed);
+        }
+        for ids in mail.chunks(self.batch.min(client.max_get())) {
+            self.bring_in(client, ids, &[])?;
         }
         self.store()
             .set_sync_value(RECORDS_READ, &FORMAT.to_string())
+    }
+
+    /// The records' messages `ids`, those the server has: any other is written again
+    /// (`Store::record_message_gone`), and one that can't be read is said in the log.
+    fn record_messages(&self, client: &Client, ids: &[String]) -> Result<Vec<jmap::Email>> {
+        let mut found = Vec::new();
+        for ids in ids.chunks(client.max_get().min(PAGE)) {
+            self.go_on()?;
+            let responses = client.request(vec![call(
+                "Email/get",
+                json!({"accountId": client.account, "ids": ids,
+                       "properties": PROPERTIES, "bodyProperties": BODY_PROPERTIES}),
+                "g",
+            )])?;
+            let got = responses.each::<jmap::Email>("g")?;
+            for (id, email) in got.list {
+                found.extend(or_left_out(&id, email)?);
+            }
+            for id in &got.not_found {
+                self.store().record_message_gone(id)?;
+            }
+        }
+        Ok(found)
     }
 
     /// `take_record`, or, the record itself at fault (without its JSON, in a later format, not
