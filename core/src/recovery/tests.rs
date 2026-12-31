@@ -1251,3 +1251,90 @@ fn upkeep_clears_what_was_cut_short_and_goes_on_past_a_damaged_generation() {
     let expected = digest(&path);
     assert_eq!(built(dir.path(), &path, clock.now()), expected);
 }
+
+/// The database another program is to open (`another_program_reads`).
+const ANOTHER_PROGRAM: &str = "WAVELOPE_TEST_ANOTHER_PROGRAM";
+
+/// How many rows of `t` another program sees, which opens the database at `path`, reads it and
+/// closes it with SQLite as it comes: the last to close a database, by its locks, checkpoints the
+/// log and deletes it. It's this test's own program, run for `the_other_program` alone.
+fn another_program_reads(path: &Path) -> usize {
+    let ran = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "recovery::tests::the_other_program"])
+        .env(ANOTHER_PROGRAM, path)
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{ran:?}");
+    let seen = path.with_extension("seen");
+    let rows = std::fs::read_to_string(&seen).unwrap().parse().unwrap();
+    std::fs::remove_file(&seen).unwrap();
+    rows
+}
+
+/// What `another_program_reads` runs: nothing on its own.
+#[test]
+fn the_other_program() {
+    let Some(path) = std::env::var_os(ANOTHER_PROGRAM).map(PathBuf::from) else {
+        return;
+    };
+    let connection = Connection::open(&path).unwrap();
+    let rows: usize = connection
+        .query_row("SELECT count(*) FROM t", [], |row| row.get(0))
+        .unwrap();
+    connection.close().unwrap();
+    std::fs::write(path.with_extension("seen"), rows.to_string()).unwrap();
+}
+
+/// A process's locks on a file go as it closes the file, wherever it does: with SQLite's gone,
+/// another program would take itself for the last on the database, and delete the log the app
+/// writes to.
+#[test]
+fn taking_a_base_leaves_sqlite_its_locks_on_the_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let (path, app) = database(dir.path());
+    let clock = TestClock::new(START);
+    let mut archiver = archiver(&path, &clock, small());
+    archiver.flush().unwrap();
+    insert(&app, "one");
+    assert_eq!(another_program_reads(&path), 1);
+    assert!(wal::path_of(&path).exists(), "the log's still there");
+    insert(&app, "two");
+    assert_eq!(
+        another_program_reads(&path),
+        2,
+        "what the app commits after"
+    );
+    archiver.flush().unwrap();
+    assert_eq!(Archive::of(&path).generations().unwrap().len(), 1);
+    assert_eq!(built(dir.path(), &path, clock.now()), digest(&path));
+}
+
+/// Where a database can't be cloned (another file system than APFS), copied with the same care.
+#[test]
+fn a_database_that_can_t_be_cloned_is_copied_with_sqlite_s_locks_left_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let _archiving = Archiving::new();
+    let (path, app) = database(dir.path());
+    insert(&app, "one");
+    (app.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))).unwrap();
+    insert(&app, "two");
+    let copies = ["first", "again"].map(|name| dir.path().join(name));
+    for copy in &copies {
+        archiver::copy_kept_open(&path, copy).unwrap();
+        assert!(
+            archiver::copy_kept_open(&path, copy).is_err(),
+            "not over it"
+        );
+    }
+    assert_eq!(another_program_reads(&path), 2);
+    assert!(wal::path_of(&path).exists(), "the log's still there");
+    // Read last: closing it is what drops the locks.
+    let whole = std::fs::read(&path).unwrap();
+    assert!(whole.len() >= 4096);
+    assert!(
+        copies
+            .iter()
+            .all(|copy| std::fs::read(copy).unwrap() == whole)
+    );
+}

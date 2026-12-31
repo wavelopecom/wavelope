@@ -187,7 +187,7 @@ Paths are under `src/`.
 - **Contacts** have one address or more, in order, and an address belongs to one contact, ignoring case. A message names the address it came from, so its sender is whoever has that address.
 - **Writes.** Every change queues what the server must be told (`pending_changes`) in the same transaction. A newer change to the same field replaces the pending one under a new id, so acknowledging the old one leaves it pending. Transactions take the write lock at once, and nested ones are savepoints.
 - **Ids** of messages, threads, attachments and queued changes are never reused.
-- **Checkpoints** are the archive's alone. Open a database only with `Store::open` or `store::connect`.
+- **Checkpoints** are the archive's alone. Open a database only with `Store::open` or `store::connect`. Never open its file itself (`File::open`, `fs::copy`): closing it drops SQLite's locks on it, and another program could then delete the log.
 - **Schema.** `SCHEMA` is version 1, and `MIGRATIONS` has every step since. A database from a newer version isn't opened.
 
 ## Tests

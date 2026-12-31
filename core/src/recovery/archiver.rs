@@ -11,8 +11,10 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::os::unix::fs::FileExt as _;
+use std::io::Seek as _;
+use std::os::unix::fs::{FileExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use anyhow::{Context as _, Result, bail};
 use rusqlite::{Connection, OpenFlags};
@@ -464,7 +466,8 @@ impl Archiver {
                 (wal.header.page_size, end, pages, latest)
             }
             None => {
-                let page_size = page_size_of(&self.database)?;
+                let page_size =
+                    (self.reader).pragma_query_value(None, "page_size", |row| row.get(0))?;
                 let pages = file_pages(&self.database, page_size)?;
                 let position = Position {
                     salts: (0, 0),
@@ -475,8 +478,7 @@ impl Archiver {
             }
         };
         fs::remove_file(raw).ok();
-        // A clone on APFS: at once, and nothing written until it's changed.
-        fs::copy(&self.database, raw)
+        copy_database(&self.database, raw)
             .with_context(|| format!("copying {}", self.database.display()))?;
         let file = File::options().write(true).open(raw)?;
         if let Some(wal) = &wal {
@@ -585,15 +587,57 @@ fn connect(database: &Path) -> Result<Connection> {
     Ok(connection)
 }
 
-/// The page size the database's header says (bytes 16–17; 1 for 65536).
-pub fn page_size_of(database: &Path) -> Result<u32> {
-    let file = File::open(database)?;
-    let mut bytes = [0; 2];
-    file.read_exact_at(&mut bytes, 16)?;
-    Ok(match u16::from_be_bytes(bytes) {
-        1 => 65536,
-        size => u32::from(size),
-    })
+/// The database's file copied to `raw`, a new one: on APFS a clone, at once, with nothing written
+/// until it's changed.
+///
+/// The file isn't opened for it, here or anywhere: a process's locks on a file all go as it closes
+/// the file, whichever descriptor had them, SQLite's with them. Another program would then take
+/// itself for the last on the database, and delete the log the app goes on writing to.
+fn copy_database(database: &Path, raw: &Path) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    if clone_file(database, raw).is_ok() {
+        return Ok(());
+    }
+    copy_kept_open(database, raw)
+}
+
+/// `from` cloned to `to`, by their names alone. An error where it can't be (not APFS).
+#[cfg(target_os = "macos")]
+fn clone_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt as _;
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    // SAFETY: both are strings that end in a NUL, and outlive the call.
+    match unsafe { libc::clonefile(from.as_ptr(), to.as_ptr(), 0) } {
+        0 => Ok(()),
+        _ => Err(std::io::Error::last_os_error()),
+    }
+}
+
+/// Databases opened to be copied, never closed again (`copy_database` says why): one of each.
+static KEPT_OPEN: Mutex<Vec<File>> = Mutex::new(Vec::new());
+
+/// `database` copied to `raw` where it can't be cloned, through a file that stays open.
+pub fn copy_kept_open(database: &Path, raw: &Path) -> std::io::Result<()> {
+    let which = |meta: fs::Metadata| (meta.dev(), meta.ino());
+    let wanted = which(fs::metadata(database)?);
+    let mut kept = super::locked(&KEPT_OPEN);
+    let there = (kept.iter()).position(|file| file.metadata().is_ok_and(|it| which(it) == wanted));
+    let at = match there {
+        Some(at) => at,
+        None => {
+            kept.push(File::open(database)?);
+            kept.len() - 1
+        }
+    };
+    let mut from = &kept[at];
+    from.rewind()?;
+    let mut to = (File::options().write(true).create_new(true))
+        .mode(0o600)
+        .open(raw)?;
+    std::io::copy(&mut from, &mut to)?;
+    Ok(())
 }
 
 /// How many pages the database's file holds.
