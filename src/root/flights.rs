@@ -11,6 +11,7 @@ use crate::debug_log;
 use crate::email_view::EmailView;
 use crate::flight::{self, Arrival, Cargo, Direction, Flight, Lift, Other};
 use crate::navigation::Drawer;
+use crate::power_through;
 use crate::store::{EmailId, Mailbox};
 use crate::ui;
 
@@ -265,8 +266,9 @@ impl Root {
     }
 
     /// Gone on from a message sorted, at `now`: how far down the next page still is, sliding up
-    /// into its place, and how much of the one left shows, fading out over it. Over once it's
-    /// there, or once the page is another.
+    /// into its place (less than 0 from above, powering through up the list), and how much of the
+    /// one left shows, fading out over it, or over the list, which is in its place at once. Over
+    /// once it's there, or once the page is another.
     pub(super) fn going_on(
         &mut self,
         now: Instant,
@@ -281,7 +283,12 @@ impl Root {
             (Page::List, None) => true,
             _ => false,
         };
-        let rising = flight::rising(t).filter(|_| still);
+        let rising = (went_on.slides.filter(|_| still))
+            .and_then(|way| Some((way, flight::rising(t)?)))
+            .map(|(way, off)| match way {
+                power_through::Direction::Down => off,
+                power_through::Direction::Up => -off,
+            });
         let left = flight::fading(t)
             .filter(|_| still)
             .zip(went_on.left.clone());

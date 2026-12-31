@@ -312,7 +312,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.mouse_to((row.0, row.1 + 2000));
 
     ui.step(
-        "Archiving from its page goes on to the message under it; ⌘Z brings it back, and its page, its envelope flying back to its sheet",
+        "Archiving from its page goes back to the list, the message under it selected; ⌘Z brings it back, and its page, its envelope flying back to its sheet",
     );
     let placed = |ui: &Ui| format!("{} {}", ui.mailbox_of(invoice), ui.seen_of(invoice));
     ui.log_mark();
@@ -326,17 +326,17 @@ pub fn run(ui: &mut Ui) -> Checked {
     let flew = ui.log_since(&format!("flew email {invoice} to archive"));
     ui.check("it flies to the Archive drawer", flew)?;
     ui.equals("archived and read", placed(ui).as_str(), "archive 1")?;
-    let next = ui.log_since(&format!("opened email {partnership}"));
-    ui.check(
-        "the page goes on to the message under it in the list, the new sender's",
-        next,
+    let list = ui.log_since("showed list");
+    ui.check("the page goes back to the list", list)?;
+    let selected = ui.selected();
+    ui.equals(
+        "the row that took its place selected, the new sender's",
+        selected,
+        Some(partnership),
     )?;
+    let opened = ui.log_since("opened email");
+    ui.check("which isn't opened", !opened)?;
     ui.wait(ms(500));
-    let rose = ui.rose(&format!("date of email {partnership}"));
-    ui.check(
-        "its page slides up into the place of the one archived",
-        rose,
-    )?;
     ui.key_logs(
         "cmd-z",
         "⌘Z brings it back",

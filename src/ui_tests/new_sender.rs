@@ -195,10 +195,12 @@ pub fn run(ui: &mut Ui) -> Checked {
     let flew = ui.log_since(&format!("flew email {recruiter} to junk"));
     ui.check("and flies to the Spam drawer, turning red", flew)?;
     let invoice = ui.id_of("Faktúra 2026/11");
-    let next = ui.log_since(&format!("opened email {invoice}"));
-    ui.check(
-        "the page goes on to the message under it in Sort through, the invoice",
-        next,
+    let list = ui.log_since("showed list");
+    ui.check("the page goes back to Sort through", list)?;
+    ui.equals(
+        "the message under it selected, the invoice",
+        ui.selected(),
+        Some(invoice),
     )?;
     let change = ui.sql(&format!(
         "select change from pending_changes where email_id = {recruiter} order by id desc limit 1"
@@ -216,7 +218,6 @@ pub fn run(ui: &mut Ui) -> Checked {
          through approves them",
     );
     let partnership = ui.id_of("Partnership opportunity");
-    ui.key_logs("escape", "back to Sort through", "showed list")?;
     ui.key("g");
     for _ in 0..12 {
         if ui.selected() == Some(partnership) {

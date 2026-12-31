@@ -125,8 +125,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
 
     ui.step(
-        "A message sorted from its page gives its place to the next one: back goes to the list",
+        "Powering through, a message sorted from its page gives its place to the next one: back goes to the list",
     );
+    ui.key_logs("p", "p: powering through", "power through: down")?;
     ui.key_logs("a", "a archives it", &format!("archived email {row}"))?;
     let next = ui.log_since("opened email ");
     ui.check("and the page goes on to the next", next)?;
@@ -138,6 +139,15 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     let archived = ui.log_since(&format!("went back to email {row}"));
     ui.check("not the message archived", !archived)?;
+
+    ui.step(
+        "Sorted with that off, it gives it to the list; undone, back from it is the list again",
+    );
+    ui.key_logs("enter", "Return opens a message", "opened email ")?;
+    let sorted = ui.selected().expect("its row selected");
+    ui.key_logs("a", "a: the list", "showed list")?;
+    ui.key_logs("cmd-z", "⌘Z: back on it", &format!("opened email {sorted}"))?;
+    side_button_logs(ui, false, "back: the list", "went back to list inbox")?;
 
     ui.step("Contacts: back from a contact's page to the index, forward to it again");
     ui.key_logs("$", "⇧4: the contacts' index", "showed tab contacts")?;

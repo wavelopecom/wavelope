@@ -8,7 +8,8 @@
 //! (`drawers = CODE` in the main window's key context, `drawer_bindings`), so ⇧S is Sort through on
 //! the Inbox's pages, and Sent on Writings'. Moving an approved sender's mail to Spam, or blocking
 //! them, asks first. `q` approves a new sender, `w` writes a new message (⌘N anywhere), `⇧N` moves
-//! the sender's mail to News, after asking (and in News, takes them out of it).
+//! the sender's mail to News, after asking (and in News, takes them out of it). `p` and `P` power
+//! through the list, down it or up it.
 //!
 //! Plain letters work wherever the keyboard isn't in a text field. In a text field the letters
 //! type, so there the same keys with ⌘ do it (⌘S, ⌘D, …), except where the field uses that
@@ -62,6 +63,8 @@ actions!(
         PreviousEmail,
         NextThread,
         PreviousThread,
+        PowerThroughDown,
+        PowerThroughUp,
         NextContact,
         PreviousContact,
         FirstEmail,
@@ -266,6 +269,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-r", Reply, any),
         KeyBinding::new("r", Reply, plain),
         KeyBinding::new("f", Forward, plain),
+        // Power through: from a list's top down, or its bottom up; on a thread, from there, turned
+        // round, or off (`root/power_through.rs`).
+        KeyBinding::new("p", PowerThroughDown, plain),
+        KeyBinding::new("shift-p", PowerThroughUp, plain),
         // Reading: j and k go from message to message of the thread, g and G to its first and
         // last; h and l to the previous and next thread (in the list).
         KeyBinding::new("j", NextEmail, reading),

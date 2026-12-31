@@ -59,6 +59,7 @@ New mail lands in **Sort through** and stays there, read or not, until you put i
 | `t` | To the Trash; from Spam, deleted for good |
 | `⌘Z` / `⇧⌘Z` | Undo, redo |
 | `v` | Mark rows, for a key to act on them all |
+| `p` / `P` | Power through the list, from the newest or the oldest: sorting a thread opens the next |
 
 ### Senders
 

@@ -58,6 +58,7 @@ mod new_sender;
 mod news;
 mod one_editor;
 mod pills;
+mod power_through;
 mod preview;
 mod recipients;
 mod reply;
@@ -122,6 +123,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("memo", memo::run),
     ("blocked-recipients", blocked_recipients::run),
     ("later", later::run),
+    ("power-through", power_through::run),
     ("landing", landing::run),
     ("kept-reply", landing::kept_reply),
     ("one-editor", one_editor::run),
@@ -1101,6 +1103,20 @@ impl Ui {
             println!("    drawn at {ys:?}");
         }
         rose
+    }
+
+    /// `rose`, the other way: in two frames or more well above where it ended up, coming down
+    /// into place.
+    pub fn came_down(&self, what: &str) -> bool {
+        let ys: Vec<i32> = self.positions_since(what).iter().map(|&(_, y)| y).collect();
+        let Some(&end) = ys.last() else {
+            return false;
+        };
+        let came_down = ys.iter().filter(|&&y| y < end - 40).count() >= 2;
+        if !came_down {
+            println!("    drawn at {ys:?}");
+        }
+        came_down
     }
 
     /// Whether, since `log_mark`, `what` was drawn last at least 20 points from where it was drawn

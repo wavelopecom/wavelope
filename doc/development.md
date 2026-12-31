@@ -57,6 +57,7 @@ Paths are under `core/src/`.
 | `lib.rs` | `LogErr`, the debug log, and the switch that keeps the front end's tests off the network |
 | `mail.rs` | what the keys do to mail and contacts, what asks first, undo and redo (`Actions`) |
 | `navigation.rs` | the tabs, their drawers and keys |
+| `power_through.rs` | going through a list as it's sorted: which way, and which thread is next |
 | `store.rs` | the database: opening it, mail coming in, senders, remote content, search |
 | `store/schema.rs` | the tables and their migrations |
 | `store/model.rs`, `store/mailbox.rs`, `store/rows.rs` | what the app reads and writes, the mailboxes, rows read into structs |
@@ -131,6 +132,7 @@ Paths are under `src/`.
 | `root/landing.rs` | where the page goes for what was undone, redone, sent or taken out of Spam to show |
 | `root/contact_moves.rs` | contacts moved between drawers |
 | `root/drawers.rs` | the drawers along the bottom, and one coming up for a flight |
+| `root/power_through.rs` | Power through's keys, for how long it's on, and its ring and arrow on the open drawer |
 | `find_bar.rs` | the find field in the toolbar, the main window's and a message's own window's |
 | `tab_pill.rs` | the open tab's pill, sliding |
 | `sender_fade.rs` | the color at the window's top with a new or blocked sender's thread open, or spam |

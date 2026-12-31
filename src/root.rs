@@ -10,9 +10,10 @@
 //! an envelope (a list's row in the list, the rows under it rising into its room; a sheet on the
 //! page), which flies to the mailbox's drawer (or its tab, with its drawer out of sight).
 //! Undoing that flies it back out, to where the message shows again. Sorting the message open
-//! (moving it into another drawer or mailbox) goes on to the next one in the list it was opened
-//! from (`go_on`), its page sliding up into the place of the one sorted, which fades as its sheet
-//! shrinks (`WentOn`); undoing it goes back to it.
+//! (moving it into another drawer or mailbox) goes back to the list it was opened from, or with
+//! Power through on (`power_through.rs`) on to the next one there (`go_on`), that page sliding
+//! into the place of the one sorted, which fades as its sheet shrinks (`WentOn`); undoing it goes
+//! back to it.
 //!
 //! Another tab open slides the open tab's pill over to it (`tab_pill.rs`). Tab and ⇧Tab go
 //! from drawer to drawer of the tab's. 0 opens the ⋮ menu, which the keys move through
@@ -48,9 +49,10 @@ use crate::images::ImageRequest;
 use crate::keys::*;
 use crate::layout;
 use crate::mail::{self, MailAction, MailEvent, SpamDeletion};
-use crate::mail_list::{self, ListMode, MailList, MailListEvent};
+use crate::mail_list::{ListMode, MailList, MailListEvent};
 use crate::marks;
 use crate::navigation::{Drawer, Tab};
+use crate::power_through::Direction;
 use crate::sender_fade::SenderFade;
 use crate::settings_page::SettingsPage;
 use crate::store::{
@@ -72,6 +74,7 @@ mod history;
 mod landing;
 mod more_menu;
 mod pages;
+mod power_through;
 mod toolbar;
 
 use flights::InFlight;
@@ -328,12 +331,14 @@ impl Back {
 }
 
 /// A message sorted from its page (moved into another drawer or mailbox), and where the page went
-/// on to: the next message in the list it was opened from, or that list (`None`), emptied. While
+/// on to: the list it was opened from (`None`), or the next message in it, powering through. While
 /// the page is still there, ⌘Z goes back to the message as it puts it back.
 struct MovedOn {
     sorted: EmailId,
     to: Option<EmailId>,
     list: ListMode,
+    /// It was the last to power through, that way: ⌘Z has that on again.
+    ended: Option<Direction>,
 }
 
 /// What shows a message as something's about to be done to it (`Root::act_on`, `Root::redo`): what
@@ -350,14 +355,17 @@ struct Before {
     at: Option<EmailId>,
 }
 
-/// The page went on from a message sorted (`go_on`), at `at`: the page gone on to slides up into
-/// its place (`flight::rising`), as the page left fades out over it (`flight::fading`).
+/// The page went on from a message sorted (`go_on`), at `at`: the page gone on to slides into its
+/// place (`flight::rising`), as the page left fades out over it (`flight::fading`).
 struct WentOn {
     /// The page left, fading out: only drawn now (`EmailView::leave`).
     left: Option<Entity<EmailView>>,
     /// The page gone on to: the next message's, or the list (`None`). Another page, and it's
     /// over.
     to: Option<Entity<EmailView>>,
+    /// The way through the list the next message is: up from below, or down from above. The list
+    /// gone back to doesn't slide.
+    slides: Option<Direction>,
     at: Instant,
 }
 
@@ -441,8 +449,9 @@ pub struct Root {
     landing: Landing,
     /// Messages sorted from their pages, the last one last, for ⌘Z to go back to.
     moved_on: Vec<MovedOn>,
-    /// The page going on from a message sorted on it, to the next.
+    /// The page going on from a message sorted on it, to the next or the list.
     went_on: Option<WentOn>,
+    power_through: power_through::PowerThrough,
     /// Where the page (under the toolbar) was drawn last, in the window: where a message shrinks
     /// into its envelope on it.
     page_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -564,6 +573,7 @@ impl Root {
             landing: Landing::default(),
             moved_on: Vec::new(),
             went_on: None,
+            power_through: power_through::PowerThrough::default(),
             page_bounds: Rc::default(),
             anchors: Rc::default(),
             slide: None,
@@ -724,6 +734,7 @@ impl Root {
         }
         self.page = Page::List;
         self.open_menu = None;
+        self.set_power_through(None, cx);
         window.focus(&self.list.focus_handle(cx), cx);
         log::debug!("showed list");
         cx.notify();
@@ -976,9 +987,9 @@ impl Root {
         );
     }
 
-    /// The message open (its thread) was sorted, `sorted` the one undo shows again: on to the
-    /// message under it in the list it was opened from (`listed` as it was, `at` the row), or
-    /// that list's first, or the list itself with nothing left in it (`next_after_sorting`).
+    /// The message open (its thread) was sorted, `sorted` the one undo shows again: back to the
+    /// list it was opened from. Powering through, on to the thread next to it there (`listed` as
+    /// it was, `at` the row: `Direction::next`), and after the last, to the list, that off.
     fn go_on(
         &mut self,
         sorted: EmailId,
@@ -992,18 +1003,27 @@ impl Root {
             Page::Email(view) => Some(view.clone()),
             _ => None,
         };
+        let way = self.powering_through(cx);
         self.list.update(cx, |list, cx| list.reload(cx));
         let now = self.list.read(cx).ids();
-        let to = mail_list::next_after_sorting(listed, &now, thread, at);
+        let to = way.and_then(|way| way.next(listed, &now, thread, at));
         // The page gone on to takes the sorted message's place in the history.
         self.history.replace_next();
         match to {
-            Some(next) => self.open_email(next, window, cx),
+            Some(next) => {
+                self.open_email(next, window, cx);
+                self.power_through_went_on(cx);
+            }
             None => self.show_list(window, cx),
         }
         let list = self.list.read(cx).mode().clone();
-        self.moved_on.push(MovedOn { sorted, to, list });
-        // The next page slides up into its place, as it fades.
+        self.moved_on.push(MovedOn {
+            sorted,
+            to,
+            list,
+            ended: way.filter(|_| to.is_none()),
+        });
+        // The next page slides into its place, as it fades.
         if !cx.reduce_motion() {
             if let Some(left) = &left {
                 left.update(cx, |left, _| left.leave());
@@ -1014,6 +1034,7 @@ impl Root {
             };
             self.went_on = Some(WentOn {
                 left,
+                slides: way.filter(|_| to.is_some()),
                 to,
                 at: crate::now(cx),
             });
@@ -1021,20 +1042,23 @@ impl Root {
     }
 
     /// "Permanently delete this thread", under the thread open in the Trash: after asking, it's
-    /// deleted for good, and the page goes back to the list it was opened from, the Trash's, the
-    /// row that took its place selected (or the last). ⌘Z has nothing to put back.
+    /// deleted for good, and the page goes on as from one sorted (`go_on`): back to the list it was
+    /// opened from, the Trash's, the row that took its place selected (or the last), or powering
+    /// through, to the next. ⌘Z has nothing to put back.
     fn delete_thread(&mut self, _: &DeleteThread, window: &mut Window, cx: &mut Context<Self>) {
         let Page::Email(view) = &self.page else {
             return;
         };
         let id = view.read(cx).id();
         confirm::delete_thread(self, id, window, cx, move |this, window, cx| {
+            let before = this.before(id, cx);
             let result = mail::mail(cx).update(cx, |mail, cx| mail.delete_thread(id, cx));
             // Nothing deleted (put back from the Trash meanwhile, say): the page stays.
             if (result.log_err("delete a thread")).is_some_and(|deleted| deleted > 0) {
-                this.list.update(cx, |list, cx| list.reload(cx));
-                this.history.replace_next();
-                this.show_list(window, cx);
+                let thread = before.open.unwrap_or_default();
+                this.go_on(id, &thread, &before.listed, before.at, window, cx);
+                // ⌘Z never shows it again.
+                this.moved_on.pop();
             }
         });
     }
@@ -1107,10 +1131,15 @@ impl Root {
         let came_back = done.to;
         // Sorted from its page, which went on and is still there: back to its page, the envelope
         // flying back to its sheet.
-        let moved_on = self
-            .moved_on
-            .pop_if(|moved_on| moved_on.sorted == id)
-            .is_some_and(|moved_on| self.still_moved_on(&moved_on, cx));
+        let moved_on = self.moved_on.pop_if(|moved_on| moved_on.sorted == id);
+        let ended = moved_on.as_ref().and_then(|moved_on| moved_on.ended);
+        let to_next = moved_on.as_ref().is_some_and(|it| it.to.is_some());
+        let in_its_place =
+            (moved_on.as_ref()).is_some_and(|moved_on| self.still_moved_on(moved_on, cx));
+        // Powering through the list still, a few threads on: back to it all the same.
+        let on_the_way = moved_on.is_some_and(|moved_on| {
+            self.powering_through(cx).is_some() && *self.list.read(cx).mode() == moved_on.list
+        });
         // Held out of the thread on the page, it's back in it there: the page goes to it.
         let back_in_page = done.held_out
             && match &self.page {
@@ -1120,13 +1149,16 @@ impl Root {
                 }
                 _ => false,
             };
-        if moved_on || back_in_page {
+        if in_its_place || on_the_way || back_in_page {
             self.list.update(cx, |list, cx| list.reload(cx));
-            // Back in the place the page went on from it to, as it was before.
-            if moved_on {
+            // Back in the place of the message the page went on to; from the list, after it.
+            if in_its_place && to_next {
                 self.history.replace_next();
             }
             self.open_email(id, window, cx);
+            if in_its_place && ended.is_some() {
+                self.set_power_through(ended, cx);
+            }
             if let Some(from) = came_back {
                 self.fly_back(id, &[], from, cx);
             }
@@ -1814,7 +1846,8 @@ impl Root {
     }
 
     /// Something was `done` to a message that showed as `before` says: flies it where it went, and
-    /// goes on from its page. Or stays with it, taken out of Spam (`Done::followed`).
+    /// goes on from its page. Or stays with it, taken out of Spam (`Done::followed`), unless I'm
+    /// powering through.
     fn acted(
         &mut self,
         done: &mail::Done,
@@ -1822,7 +1855,10 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if done.followed && self.stay_with(&[done.email_id], Mailbox::Junk, window, cx) {
+        if done.followed
+            && self.powering_through(cx).is_none()
+            && self.stay_with(&[done.email_id], Mailbox::Junk, window, cx)
+        {
             return;
         }
         // From the sheet the page shows, the envelope of what moved (a thread's: maybe not it).
@@ -2023,6 +2059,7 @@ impl Render for Root {
         // A flight's drawer not on the page comes up for it first.
         self.keep_visit(window, cx);
         self.resolve_return(window, cx);
+        let power_through = self.power_through_frame(window, cx);
         let now = crate::now(cx);
         let InFlight {
             frame,
@@ -2213,6 +2250,12 @@ impl Render for Root {
                     .on_action(cx.listener(Self::forward))
                     .on_action(cx.listener(Self::next_thread))
                     .on_action(cx.listener(Self::previous_thread))
+                    .on_action(cx.listener(|this, _: &PowerThroughDown, window, cx| {
+                        this.press_power_through(Direction::Down, window, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &PowerThroughUp, window, cx| {
+                        this.press_power_through(Direction::Up, window, cx)
+                    }))
                     .on_action(cx.listener(Self::next_contact))
                     .on_action(cx.listener(Self::previous_contact))
                     .on_action(cx.listener(Self::delete_thread))
@@ -2256,7 +2299,7 @@ impl Render for Root {
                             .child(content),
                     )
                     .children(on_page)
-                    // The page left fading out, over the one sliding up (it can't be clicked).
+                    // The page left fading out, over the one gone on to (it can't be clicked).
                     .children(left.map(|(fading, view)| {
                         div()
                             .absolute()
@@ -2271,7 +2314,14 @@ impl Render for Root {
                     }))
                     .child(fade.under_toolbar())
                     .children(match home_drawers {
-                        Some(tab) => Some(self.render_drawers(tab, home_sunk, gulp, &theme, cx)),
+                        Some(tab) => Some(self.render_drawers(
+                            tab,
+                            home_sunk,
+                            gulp,
+                            power_through,
+                            &theme,
+                            cx,
+                        )),
                         None => {
                             drawers::log_pulled_out(None);
                             None

@@ -36,6 +36,7 @@ pub mod marks;
 pub mod memo;
 pub mod navigation;
 pub mod original;
+pub mod power_through;
 pub mod quarantine;
 mod query;
 pub mod recovery;

@@ -438,11 +438,31 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.log_mark();
     ui.key("d");
     let flew = ui.log_since(&format!("flew email {dinner} to later"));
-    ui.check("d: into Get back to's drawer, there on the page", flew)?;
-    let came_up = ui.log_since("came up");
-    ui.check("no drawer coming up for it", !came_up)?;
+    ui.check("d: into Get back to's drawer", flew)?;
+    let list = ui.log_since("showed list");
+    ui.check("the page goes back to hers", list)?;
+    let came_up = ui.log_since("drawer later came up");
+    ui.check("over whose drawers Get back to's comes up for it", came_up)?;
+    ui.wait(Duration::from_millis(1300));
+    ui.key_logs(
+        "cmd-z",
+        "⌘Z: back in Sort through, its page back",
+        &format!("opened email {dinner}"),
+    )?;
+    let place = ui.mailbox_of(dinner);
+    ui.equals("in the inbox again", place.as_str(), "inbox")?;
+    ui.wait(Duration::from_millis(1300));
+    ui.key_logs(
+        "p",
+        "p: powering through her mail from it",
+        "power through: down",
+    )?;
+    ui.log_mark();
+    ui.key("d");
     let on = ui.log_since(&format!("opened email {photos}"));
-    ui.check("on to her next message, as from any list", on)?;
+    ui.check("d: on to her next message, as in any list", on)?;
+    let came_up = ui.log_since("came up");
+    ui.check("no drawer coming up: it's there on the page", !came_up)?;
     ui.wait(Duration::from_millis(1300));
     let pulled_out = ui.pulled_out();
     ui.equals(
@@ -452,11 +472,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.key_logs(
         "cmd-z",
-        "⌘Z: back in Sort through, its page back",
+        "⌘Z: back on the one before",
         &format!("opened email {dinner}"),
     )?;
-    let place = ui.mailbox_of(dinner);
-    ui.equals("in the inbox again", place.as_str(), "inbox")?;
     ui.wait(Duration::from_millis(1300));
 
     ui.step("Back from it goes back to her page, in Contacts, and the page back to the index");

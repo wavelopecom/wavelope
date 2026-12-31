@@ -619,7 +619,9 @@ scenario_thread() {
   sleep 0.6
   check "the column glides down to it rather than jumping" glided "$proposal_reply"
 
-  step "Archiving from its page goes on to the message under it; ⌘Z brings it back, and its page, its envelope flying back to its sheet"
+  # Sorting without it, back to the list, and all of Power through's keys: src/ui_tests/thread.rs,
+  # power_through.rs.
+  step "Powering through, archiving from its page goes on to the message under it; ⌘Z brings it back, and its page, its envelope flying back to its sheet"
   log_mark
   key $KEY_G shift
   check "G: the last, the contract" wait_for 3 log_since "showed email $contract in its thread"
@@ -629,6 +631,15 @@ scenario_thread() {
   key $KEY_H
   check "h again, the invoice" wait_for 3 log_since "opened email $invoice"
   sleep 0.5
+  log_mark
+  key $KEY_P shift
+  check "P: powering through from it, up" wait_for 3 log_since "power through: up"
+  key $KEY_P
+  check "p turns it round" wait_for 3 log_since "power through: down"
+  check "the arrow down on Sort through's drawer" \
+    wait_for 3 log_since "power through's arrow down on drawer inbox"
+  sleep 0.5
+  shot 06-power-through
   # Whether it's read by now is its countdown's (3 s): the checks leave that alone.
   log_mark
   key $KEY_A
@@ -654,6 +665,7 @@ scenario_thread() {
   log_mark
   key $KEY_ESCAPE
   check "Escape: the list" wait_for 3 log_since "showed list"
+  check "powering through no more" wait_for 3 log_since "power through: off"
 
   step "What Maria forwards is in a box under her note, on her sheet"
   # Tested off screen too, with j, k, G and the mouse passing it by, m and a forward of a forward

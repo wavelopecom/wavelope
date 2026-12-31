@@ -83,6 +83,10 @@ const SECTIONS: &[Section] = &[
             ),
             (&["Return", "Space"], "Open the selected message"),
             (
+                &["p", "P"],
+                "Power through: open the first, or the last, and sorting goes on to the next",
+            ),
+            (
                 &["4j", "4a", "5G"],
                 "A count first: 4 rows down; archive 4, from this one; the fifth",
             ),
@@ -126,6 +130,10 @@ const SECTIONS: &[Section] = &[
             (&["j", "k"], "Next, previous message of the thread"),
             (&["g", "G"], "First, last message of the thread"),
             (&["h", "l"], "Previous, next thread (the list's)"),
+            (
+                &["p", "P"],
+                "Power through from here, down or up the list; the same key ends it",
+            ),
             (&["Space", "⇧Space"], "Scroll down, up"),
             (&["⌃D", "⌃U"], "Half a page down, up, gliding"),
             (&["⌃Q"], "Show or hide the quote at the end of a reply"),

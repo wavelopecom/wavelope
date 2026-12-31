@@ -83,7 +83,9 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 ### Sorting
 
 - A key acts on the whole thread, from any of its messages, mine too. My own messages stay in Sent, but go to the Trash with their thread. In Spam, `t` deletes for good instead ([Trash and emptying Spam](#trash-and-emptying-spam)).
-- Sorting from an open message goes on to the one under it in the list, or to the first, or back to an empty list. Not spam (`q` in Spam) stays with it instead.
+- Sorting from an open message goes back to the list, with the row that took its place selected. Not spam (`q` in Spam) stays with it instead.
+- **Power through** goes on to the next thread instead, until the list's end. `p` on a list opens its first thread and goes down, toward older mail, and `P` opens its last and goes up. On an open thread they start from there. It goes through every thread in the list, read or not, with Not spam too.
+- While it's on, the open drawer has a gold ring and an arrow, down or up. The other of the two keys turns it round. The same key ends it and stays on the thread, and Escape ends it on the list, as opening another list or page does. `h` and `l` skip a thread, and what's skipped isn't come back to: after the last one that way, it ends on the list. `⌘Z` goes back to the thread sorted last, with it on again.
 - A move to where the thread already is, or can't go, does nothing and the message shakes. A draft can't be archived. A blocked sender's mail can only go to the Trash or be let in.
 - `s` takes a thread out of the archive, Spam, Blocked or the Trash to Sort through, and a newsletter out of News archive or Read later to Latest news.
 - `⌘Z` in the main window undoes the last action, on mail or contacts, one after another. In a message's own window it undoes only what's typed there. Rows marked and moved together are undone together.
@@ -235,6 +237,7 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 | `g` / `G` | The first, last row |
 | `⌃D` / `⌃U` | Half a page down, up, the selection going along |
 | Return or Space | Open |
+| `p` / `P` | Power through the list from its first thread down, from its last up |
 | `4j`, `4a`, `5G` | A count first: that far, that many rows from the selected one, or to that row |
 | `v` | Start or stop marking rows; a key then acts on all marked, and Escape unmarks them |
 | `⇧`-click | Start marking at that row; while marking, mark every row from the last selected one to it |
@@ -247,6 +250,7 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 |---|---|
 | `j` / `k`, `g` / `G` | The thread's next, previous, first, last message |
 | `h` / `l` | The previous, next thread of the list |
+| `p` / `P` | Power through the list from this thread, down or up; the same key again ends it |
 | Space / `⇧Space`, `↓` / `↑`, `⌃D` / `⌃U` | Scroll |
 | `⌃Q` | Show or hide the quote |
 | `⇧O` | The original |

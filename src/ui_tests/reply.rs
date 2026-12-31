@@ -203,6 +203,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         at.is_some_and(|y| (y - sent_end).abs() <= 3),
     )?;
     ui.shot("thread-reply");
+    ui.key_logs("p", "p: powering through", "power through: down")?;
     ui.key_logs(
         "a",
         "a on my reply archives Jana's message",
