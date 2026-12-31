@@ -16,6 +16,7 @@
 #                              nothing's opened again
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source script/app.sh
 usage="usage: script/install [--no-build] [--to DIR]"
 build=1
 to=/Applications
@@ -66,7 +67,7 @@ else
 fi
 rm -rf "$installed"
 mv "$next" "$installed"
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$installed" >/dev/null 2>&1 || true
+launch_services -f "$installed"
 plist="$installed/Contents/Info.plist"
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist" 2>/dev/null || echo "?")
 build=$(/usr/libexec/PlistBuddy -c 'Print :WavelopeBuild' "$plist" 2>/dev/null || echo "?")

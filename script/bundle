@@ -6,6 +6,7 @@
 # line says (core/src/app_log.rs), and About Wavelope (src/about.rs).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source script/app.sh
 
 build=$(git describe --always --dirty 2>/dev/null || echo unknown)
 WAVELOPE_BUILD=$build cargo build --release
@@ -43,5 +44,5 @@ PLIST
 # Ad-hoc signature so macOS treats the bundle as one unit.
 codesign --force --sign - "$app" >/dev/null
 # Nor should "Open With" or Launch Services pick the build over the installed app.
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" >/dev/null 2>&1 || true
+launch_services -u "$app"
 echo "built $app"
