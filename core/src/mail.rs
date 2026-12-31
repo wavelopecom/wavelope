@@ -257,6 +257,25 @@ pub struct Done {
 }
 
 impl Done {
+    /// Done to `email`, whose thread is in `to` now, if that's not where it was; `revert` puts
+    /// it back.
+    fn new(
+        email: &Email,
+        label: impl Into<Cow<'static, str>>,
+        to: Option<Mailbox>,
+        revert: Vec<Revert>,
+    ) -> Self {
+        Done {
+            email_id: email.id,
+            thread_id: email.thread_id,
+            label: label.into(),
+            to,
+            held_out: false,
+            followed: false,
+            revert,
+        }
+    }
+
     /// The message isn't where it was.
     pub fn moved(&self) -> bool {
         self.to.is_some()
@@ -1119,13 +1138,8 @@ fn put_back_in_thread(
     let mut revert = Vec::new();
     undo_refiled(Refiled::PutBack(back), &mut revert);
     Ok(Some(Done {
-        email_id: email.id,
         thread_id,
-        label: label.into(),
-        to,
-        held_out: false,
-        followed: false,
-        revert,
+        ..Done::new(email, label, to, revert)
     }))
 }
 
@@ -1152,15 +1166,12 @@ fn let_in(store: &Store, email: &Email, sender: &Sender) -> Result<Option<Done>>
     let to = store
         .thread_state(email.thread_id)?
         .and_then(|state| state.mailbox);
-    Ok(Some(Done {
-        email_id: email.id,
-        thread_id: email.thread_id,
-        label: format!("{address} isn't blocked now").into(),
+    Ok(Some(Done::new(
+        &email,
+        format!("{address} isn't blocked now"),
         to,
-        held_out: false,
-        followed: false,
         revert,
-    }))
+    )))
 }
 
 fn toggle_read(store: &Store, email: &Email) -> Result<Done> {
@@ -1168,18 +1179,15 @@ fn toggle_read(store: &Store, email: &Email) -> Result<Done> {
     store.set_seen(email.id, seen)?;
     let word = if seen { "read" } else { "unread" };
     log::info!("marked email {} {word}", email.id);
-    Ok(Done {
-        email_id: email.id,
-        thread_id: email.thread_id,
-        label: format!("Marked as {word}").into(),
-        to: None,
-        held_out: false,
-        followed: false,
-        revert: vec![Revert::Seen {
+    Ok(Done::new(
+        email,
+        format!("Marked as {word}"),
+        None,
+        vec![Revert::Seen {
             id: email.id,
             seen: email.seen,
         }],
-    })
+    ))
 }
 
 /// The thread read, all of it, if any of it is unread; read already, its newest message that came
@@ -1211,15 +1219,7 @@ fn toggle_thread_read(store: &Store, email: &Email) -> Result<Done> {
             revert.push(Revert::Seen { id, seen: !seen });
         }
     }
-    Ok(Done {
-        email_id: email.id,
-        thread_id: email.thread_id,
-        label: format!("Marked as {word}").into(),
-        to: None,
-        held_out: false,
-        followed: false,
-        revert,
-    })
+    Ok(Done::new(email, format!("Marked as {word}"), None, revert))
 }
 
 /// The thread to Spam (from the Trash too), remembering the drawer it was in, for `q` to take it
@@ -1245,13 +1245,9 @@ fn spam(store: &Store, email: &Email) -> Result<Option<Done>> {
     let mut revert = Vec::new();
     undo_refiled(Refiled::HeldOut(out), &mut revert);
     Ok(Some(Done {
-        email_id: email.id,
         thread_id: held,
-        label: "Moved to Spam".into(),
-        to: Some(Mailbox::Junk),
         held_out: true,
-        followed: false,
-        revert,
+        ..Done::new(email, "Moved to Spam", Some(Mailbox::Junk), revert)
     }))
 }
 
@@ -1281,15 +1277,12 @@ fn approve_sender(store: &Store, email: &Email) -> Result<Option<Done>> {
     let revert = vec![sender_revert(&sender)];
     store.set_sender_approved(sender.contact_id, true)?;
     log::info!("approved sender {address}");
-    Ok(Some(Done {
-        email_id: email.id,
-        thread_id: email.thread_id,
-        label: format!("Approved {address}").into(),
-        to: None,
-        held_out: false,
-        followed: false,
+    Ok(Some(Done::new(
+        email,
+        format!("Approved {address}"),
+        None,
         revert,
-    }))
+    )))
 }
 
 /// `q` on a blocked sender's mail: they're a new sender again, not approved, whatever they were
@@ -1319,13 +1312,8 @@ fn stop_blocking(store: &Store, email: &Email, sender: &Sender) -> Result<Done> 
         None => (email.thread_id, None),
     };
     Ok(Done {
-        email_id: email.id,
         thread_id,
-        label: format!("{address} isn't blocked now").into(),
-        to,
-        held_out: false,
-        followed: false,
-        revert,
+        ..Done::new(email, format!("{address} isn't blocked now"), to, revert)
     })
 }
 
@@ -1383,13 +1371,13 @@ fn news(store: &Store, email: &Email) -> Result<Option<Done>> {
     revert.extend(refiled.into_iter().map(Revert::from));
     log::info!("moved sender {address} to news");
     Ok(Some(Done {
-        email_id: email.id,
         thread_id,
-        label: format!("{address} goes to News now").into(),
-        to: moved.then_some(Mailbox::News),
-        held_out: false,
-        followed: false,
-        revert,
+        ..Done::new(
+            email,
+            format!("{address} goes to News now"),
+            moved.then_some(Mailbox::News),
+            revert,
+        )
     }))
 }
 
@@ -1418,15 +1406,12 @@ fn out_of_news(store: &Store, email: &Email) -> Result<Option<Done>> {
         revert.extend(filed.revert);
         moved = true;
     }
-    Ok(Some(Done {
-        email_id: email.id,
-        thread_id: email.thread_id,
-        label: format!("{address} goes to the Inbox now").into(),
-        to: moved.then_some(Mailbox::Inbox),
-        held_out: false,
-        followed: false,
+    Ok(Some(Done::new(
+        email,
+        format!("{address} goes to the Inbox now"),
+        moved.then_some(Mailbox::Inbox),
         revert,
-    }))
+    )))
 }
 
 /// Blocks the sender, all their mail to Blocked (but the Trash's), now and from now on. Blocked
@@ -1450,13 +1435,14 @@ fn block(store: &Store, email: &Email) -> Result<Option<Done>> {
     note_refiled(refiled, &mut revert);
     log::info!("blocked sender {address}");
     Ok(Some(Done {
-        email_id: email.id,
         thread_id: went.map_or(email.thread_id, |(id, _)| id),
-        label: format!("Blocked {address}").into(),
-        to: went.map(|_| Mailbox::Blocked),
         held_out: went.is_some_and(|(_, held_out)| held_out),
-        followed: false,
-        revert,
+        ..Done::new(
+            email,
+            format!("Blocked {address}"),
+            went.map(|_| Mailbox::Blocked),
+            revert,
+        )
     }))
 }
 
@@ -1472,15 +1458,12 @@ fn delete(store: &Store, email: &Email) -> Result<Option<Done>> {
             return Ok(None);
         };
         log::info!("deleted draft {} for good", email.id);
-        return Ok(Some(Done {
-            email_id: email.id,
-            thread_id: email.thread_id,
-            label: "Deleted the draft".into(),
-            to: None,
-            held_out: false,
-            followed: false,
-            revert: vec![Revert::Draft(Arc::new(gone))],
-        }));
+        return Ok(Some(Done::new(
+            email,
+            "Deleted the draft",
+            None,
+            vec![Revert::Draft(Arc::new(gone))],
+        )));
     }
     if is_spam(store, email.id)? {
         return Ok(None);
@@ -1533,15 +1516,12 @@ fn move_thread(
         .context("the thread is gone")?;
     let moved = store.set_thread_state(email.thread_id, state)?;
     log_moves(&moved);
-    Ok(Some(Done {
-        email_id: email.id,
-        thread_id: email.thread_id,
-        label: label.into(),
+    Ok(Some(Done::new(
+        email,
+        label,
         to,
-        held_out: false,
-        followed: false,
-        revert: vec![Revert::from((email.thread_id, before))],
-    }))
+        vec![Revert::from((email.thread_id, before))],
+    )))
 }
 
 /// Says where each message went: `archived email N`, `restored email N to MAILBOX` (out of the
