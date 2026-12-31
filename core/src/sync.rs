@@ -755,7 +755,7 @@ impl Engine {
     fn disconnect(&mut self) {
         self.client = None;
         if let Some(push) = self.push.take() {
-            push.retired.store(true, Ordering::Relaxed);
+            push.retire();
         }
     }
 

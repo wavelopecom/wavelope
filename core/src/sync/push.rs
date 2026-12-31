@@ -2,8 +2,10 @@
 //! sync at each change. A stream that ended, went silent, or tells of nothing though it pings
 //! is started again; without one the sync looks every `POLL`.
 
+use std::mem::DropGuard;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use anyhow::Result;
@@ -13,7 +15,7 @@ use super::{Engine, Wake};
 use crate::jmap::Client;
 
 /// How long it waits for a wake before looking anyway: with the push stream, and without.
-pub(super) const POLL_WITH_PUSH: Duration = Duration::from_secs(5 * 60);
+pub(super) const POLL_WITH_PUSH: Duration = Duration::from_mins(5);
 pub(super) const POLL: Duration = Duration::from_secs(30);
 /// The push stream's ping, in seconds; a stream silent for three of them is taken for dead.
 pub(super) const PING: u32 = 30;
@@ -22,7 +24,8 @@ pub(super) const PING: u32 = 30;
 /// Fastmail's did for half an hour (2026-12-21), is started again.
 pub(super) const ECHO: i64 = 60;
 
-/// The push stream's thread, as the sync sees it.
+/// The push stream's thread, as the sync sees it, and as it says itself.
+#[derive(Clone)]
 pub(super) struct Push {
     /// It's still reading the stream.
     pub(super) running: Arc<AtomicBool>,
@@ -36,6 +39,27 @@ pub(super) struct Push {
 }
 
 impl Push {
+    /// One started at `now`.
+    pub(super) fn new(now: i64) -> Self {
+        Push {
+            running: Arc::new(AtomicBool::new(true)),
+            heard: Arc::new(AtomicI64::new(now)),
+            changed: Arc::new(AtomicI64::new(now)),
+            retired: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Its thread is to let it go: another takes its place, or none does.
+    pub(super) fn retire(&self) {
+        self.retired.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether it's running and was heard from lately: silent for three pings, it's dead.
+    fn fresh(&self, now: i64) -> bool {
+        self.running.load(Ordering::Relaxed)
+            && now - self.heard.load(Ordering::Relaxed) < 3 * i64::from(PING)
+    }
+
     /// Whether it's deaf to a change sent from here at `sent`: it hasn't told of one since,
     /// `ECHO` seconds on, though it's running.
     pub(super) fn deaf(&self, sent: Option<i64>, now: i64) -> bool {
@@ -45,14 +69,48 @@ impl Push {
             })
     }
 
+    /// Reads the stream till it ends, `stop` is set or another takes its place, and wakes the
+    /// sync at each change.
+    fn read(&self, client: &Client, stop: &AtomicBool, wake: &Sender<Wake>) -> Result<()> {
+        const TYPES: [&str; 3] = ["Email", "Mailbox", "ContactCard"];
+        let types = match client.session.contacts_account() {
+            Some(_) => &TYPES[..],
+            None => &TYPES[..2],
+        };
+        let Some(mut events) = client.events(&types.join(","), PING)? else {
+            return Ok(());
+        };
+        log::info!("sync: listening for the server's changes");
+        // What came since the pass that started it, it doesn't tell of.
+        if wake.send(Wake::Server).is_err() {
+            return Ok(());
+        }
+        while let Some(event) = events.next()? {
+            // Stopped, or another stream took its place: this one goes (within a ping).
+            if stop.load(Ordering::Relaxed) || self.retired.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            let now = Utc::now().timestamp();
+            self.heard.store(now, Ordering::Relaxed);
+            let told = event.is_some_and(|change| {
+                (change.changed.values())
+                    .any(|types| TYPES.iter().any(|it| types.contains_key(*it)))
+            });
+            if told {
+                self.changed.store(now, Ordering::Relaxed);
+                if wake.send(Wake::Server).is_err() {
+                    return Ok(());
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn should_wait(&self, now: i64) -> bool {
         // A failed stream wakes the sync. Let polling take over before reconnecting.
+        let failed = !self.running.load(Ordering::Relaxed);
         let quiet = now - self.heard.load(Ordering::Relaxed);
-        if self.running.load(Ordering::Relaxed) {
-            quiet < 3 * i64::from(PING)
-        } else {
-            quiet < POLL.as_secs() as i64
-        }
+        self.fresh(now) || (failed && quiet < POLL.as_secs() as i64)
     }
 }
 
@@ -60,12 +118,8 @@ impl Engine {
     /// How long it waits for a wake before looking anyway: longer while the push stream is
     /// heard from.
     pub(super) fn poll(&self) -> Duration {
-        let pushing = !self.deaf()
-            && self.push.as_ref().is_some_and(|push| {
-                push.running.load(Ordering::Relaxed)
-                    && Utc::now().timestamp() - push.heard.load(Ordering::Relaxed)
-                        < 3 * i64::from(PING)
-            });
+        let now = Utc::now().timestamp();
+        let pushing = !self.deaf() && self.push.as_ref().is_some_and(|push| push.fresh(now));
         if pushing { POLL_WITH_PUSH } else { POLL }
     }
 
@@ -106,76 +160,31 @@ impl Engine {
                 return;
             }
             // Silent, its thread may still be reading: it's let go too.
-            push.retired.store(true, Ordering::Relaxed);
+            push.retire();
         }
         // What was sent before a new stream is no stream's to tell of: the pass that starts it
         // has asked the server.
         self.echo = None;
-        let running = Arc::new(AtomicBool::new(true));
-        let heard = Arc::new(AtomicI64::new(now));
-        let changed = Arc::new(AtomicI64::new(now));
-        let retired = Arc::new(AtomicBool::new(false));
-        let wake = self.wake.clone();
-        let stop = self.stop.clone();
-        let client = client.clone();
-        let (thread_running, thread_heard) = (running.clone(), heard.clone());
-        let (thread_changed, thread_retired) = (changed.clone(), retired.clone());
+        let push = Push::new(now);
+        let (stream, wake) = (push.clone(), self.wake.clone());
+        let (stop, client) = (self.stop.clone(), client.clone());
         let started = std::thread::Builder::new()
             .name("sync push".into())
             .spawn(move || {
-                let result = (|| -> Result<()> {
-                    let types = match client.session.contacts_account() {
-                        Some(_) => "Email,Mailbox,ContactCard",
-                        None => "Email,Mailbox",
-                    };
-                    let Some(mut events) = client.events(types, PING)? else {
-                        return Ok(());
-                    };
-                    log::info!("sync: listening for the server's changes");
-                    // What came since the pass that started it, it doesn't tell of.
-                    if wake.send(Wake::Server).is_err() {
-                        return Ok(());
+                // However it ends, a panic too, the sync is told, so it starts it again (or looks
+                // without it), unless another took its place.
+                let _ended = DropGuard::new((stream.clone(), wake.clone()), |(stream, wake)| {
+                    stream.running.store(false, Ordering::Relaxed);
+                    if !stream.retired.load(Ordering::Relaxed) {
+                        wake.send(Wake::Server).ok();
                     }
-                    while let Some(event) = events.next()? {
-                        // Stopped, or another stream took its place: this one goes (within a
-                        // ping).
-                        if stop.load(Ordering::Relaxed) || thread_retired.load(Ordering::Relaxed) {
-                            return Ok(());
-                        }
-                        let now = Utc::now().timestamp();
-                        thread_heard.store(now, Ordering::Relaxed);
-                        if let Some(change) = event
-                            && change.changed.values().any(|types| {
-                                types.contains_key("Email")
-                                    || types.contains_key("Mailbox")
-                                    || types.contains_key("ContactCard")
-                            })
-                        {
-                            thread_changed.store(now, Ordering::Relaxed);
-                            if wake.send(Wake::Server).is_err() {
-                                return Ok(());
-                            }
-                        }
-                    }
-                    Ok(())
-                })();
-                if let Err(error) = result {
+                });
+                if let Err(error) = stream.read(&client, &stop, &wake) {
                     log::warn!("sync: the push stream ended: {error:#}");
-                }
-                thread_running.store(false, Ordering::Relaxed);
-                // Tell the sync, so it starts it again (or looks without it), unless another
-                // took its place.
-                if !thread_retired.load(Ordering::Relaxed) {
-                    wake.send(Wake::Server).ok();
                 }
             });
         if started.is_ok() {
-            self.push = Some(Push {
-                running,
-                heard,
-                changed,
-                retired,
-            });
+            self.push = Some(push);
         }
     }
 }
