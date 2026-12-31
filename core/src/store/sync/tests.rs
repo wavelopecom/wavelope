@@ -366,6 +366,54 @@ fn mine_whose_answer_was_lost_is_found_whatever_the_server_has_of_it() {
 }
 
 #[test]
+fn a_draft_edited_after_a_save_whose_answer_was_lost_is_still_the_one_the_server_made() {
+    let (store, map) = store();
+    let written = |body: &str| Draft {
+        to: "Jana <jana@example.com>".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Plan".into(),
+        body: body.into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: None,
+    };
+    let id = store.save_draft(None, &written("Sat"), at(1)).unwrap();
+    let message_id = store.outgoing(id).unwrap().unwrap().message_id;
+    store
+        .set_server_copy(id, &"D1".parse().unwrap(), &ids(&["D"]), &ids(&["$draft"]))
+        .unwrap();
+    let due = || store.due_changes(Utc::now(), 10).unwrap();
+    let queued = due().pop().unwrap();
+    // Its save is tried, and the server makes D2, but the answer is lost. Typed on meanwhile.
+    store.tried(queued.id).unwrap();
+    store
+        .save_draft(Some(id), &written("Saturday"), at(2))
+        .unwrap();
+    let again = due().pop().unwrap();
+    assert_ne!(again.id, queued.id);
+    assert_eq!(again.attempts, 1, "it looks for the one before");
+    let mut copy = server("D2", "D2", &["D"], "me@example.com", 2);
+    (copy.message_id, copy.keywords) = (Some(message_id), ids(&["$draft"]));
+    assert_eq!(
+        store.import_server_email(&map, &copy).unwrap(),
+        Imported::Adopted(id),
+        "not a second draft"
+    );
+    // Saved, it starts anew.
+    store.acknowledge(again.id).unwrap();
+    store
+        .save_draft(Some(id), &written("Sunday"), at(3))
+        .unwrap();
+    let drafts = |due: Vec<Pending>| -> Vec<u32> {
+        (due.iter().filter(|it| it.change == Change::Draft))
+            .map(|it| it.attempts)
+            .collect()
+    };
+    assert_eq!(drafts(due()), [0]);
+}
+
+#[test]
 fn a_copy_that_came_in_as_mail_of_its_own_goes_as_its_found_to_be_mine() {
     let (store, map) = store();
     let copy = server("S1", "X", &["A"], "me@example.com", 6);

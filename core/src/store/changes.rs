@@ -445,6 +445,17 @@ impl Store {
             Change::Draft | Change::Send => Some("draft"),
             Change::Destroy(_) => None,
         };
+        // A save of the draft tried before may have been made on the server, its answer lost: the
+        // one that takes its place still looks for it (`Engine::send_draft`, `written_here`).
+        let attempts: u32 = match change {
+            Change::Draft => (self.connection)
+                .prepare_cached(
+                    "SELECT coalesce(max(attempts), 0) FROM pending_changes
+                     WHERE email_id = ?1 AND change = 'draft'",
+                )?
+                .query_row([email_id], |row| row.get(0))?,
+            _ => 0,
+        };
         if let Some(pattern) = superseded {
             self.connection
                 .prepare_cached(
@@ -453,8 +464,9 @@ impl Store {
                 .execute(params![email_id, pattern])?;
         }
         self.connection.execute(
-            "INSERT INTO pending_changes (email_id, change, created_at) VALUES (?1, ?2, ?3)",
-            params![email_id, change.code(), timestamp(Utc::now())],
+            "INSERT INTO pending_changes (email_id, change, created_at, attempts)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![email_id, change.code(), timestamp(Utc::now()), attempts],
         )?;
         Ok(())
     }
