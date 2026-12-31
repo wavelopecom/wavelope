@@ -1,6 +1,6 @@
 //! Editing, discarding and sending drafts, including their queued changes and undo snapshots.
 
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use chrono::{DateTime, Utc};
 use rusqlite::{OptionalExtension, params};
 
@@ -393,33 +393,35 @@ impl Store {
 
     /// Puts the message with `id` (mine, sent) in the thread of `original`, the one it answers,
     /// bringing that thread out of the Trash if it's there: back where it was, or, with nothing
-    /// saying where (it came in to the Trash), where its sender's mail goes. Nothing for the
-    /// server: it works the thread out from the headers.
+    /// saying where (it came in to the Trash), where its sender's mail goes. What's in it of
+    /// anyone blocked stays there. Nothing for the server: it works the thread out from the
+    /// headers.
     fn join_thread_of(&self, id: EmailId, original: EmailId) -> Result<()> {
         let Some(thread) = self.thread_of(original)? else {
             return Ok(());
         };
-        let place: Option<(Option<Mailbox>, Option<Mailbox>)> = self
-            .connection
-            .query_row(
-                "SELECT mailbox, trashed_from FROM threads WHERE id = ?1",
-                [thread],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        if let Some((Some(Mailbox::Trash), back)) = place {
-            self.set_thread_state(
-                thread,
-                ThreadState {
-                    mailbox: match back {
-                        Some(back) => Some(back),
-                        None => self.new_mails_place(thread)?,
-                    },
-                    ..ThreadState::default()
-                },
-            )?;
+        // Mine first: holding the rest out of the thread mustn't leave it empty, and gone.
+        self.move_to_thread(id, thread)?;
+        let state = self.thread_state(thread)?.context("the thread is gone")?;
+        if state.mailbox != Some(Mailbox::Trash) {
+            return Ok(());
         }
-        self.move_to_thread(id, thread)
+        let left = self.separate_blocked(thread, state)?;
+        let place = self.new_mails_place(thread)?;
+        let mailbox = match state.trash.and_then(|trash| trash.from) {
+            // Theirs left there, mine alone is in no drawer.
+            _ if place.is_none() && !left.is_empty() => None,
+            // It was in Blocked, and nobody in it is blocked: they've been let in since.
+            Some(Mailbox::Blocked) | None => place,
+            Some(back) => Some(back),
+        };
+        let state = ThreadState {
+            mailbox,
+            ..ThreadState::default()
+        };
+        // Mine was never in the Trash there: nothing of it to tell.
+        self.set_thread_state_except(thread, state, Some(id))?;
+        Ok(())
     }
 
     /// The References of a reply to `original` (RFC 5322): its References, then its Message-ID.

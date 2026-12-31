@@ -3790,6 +3790,23 @@ fn drawers() -> [Mailbox; 8] {
     ]
 }
 
+/// Sends a reply to message `to`, to someone who hasn't written.
+fn reply_to(store: &Store, to: EmailId) -> EmailId {
+    let draft = Draft {
+        to: "someone@example.com".into(),
+        cc: String::new(),
+        bcc: String::new(),
+        subject: "Re: Hello".into(),
+        body: "Hello.".into(),
+        rich: None,
+        language: Language::EnglishUs,
+        in_reply_to: Some(to),
+    };
+    let id = store.save_draft(None, &draft, at(10)).unwrap();
+    store.send_draft(id, "", at(11)).unwrap();
+    id
+}
+
 #[test]
 fn a_reply_takes_mail_that_came_in_to_the_trash_to_sort_through_or_the_news() {
     let store = Store::open_in_memory().unwrap();
@@ -3801,23 +3818,8 @@ fn a_reply_takes_mail_that_came_in_to_the_trash_to_sort_through_or_the_news() {
             })
             .unwrap()
     };
-    let reply = |to: EmailId| {
-        let draft = Draft {
-            to: "someone@example.com".into(),
-            cc: String::new(),
-            bcc: String::new(),
-            subject: "Re: Hello".into(),
-            body: "Hello.".into(),
-            rich: None,
-            language: Language::EnglishUs,
-            in_reply_to: Some(to),
-        };
-        let id = store.save_draft(None, &draft, at(10)).unwrap();
-        store.send_draft(id, "", at(11)).unwrap();
-        id
-    };
     let jana = into_trash("jana@example.com", 0);
-    let mine = reply(jana);
+    let mine = reply_to(&store, jana);
     assert_eq!(thread_of(&store, mine), thread_of(&store, jana));
     assert_eq!(place(&store, jana), Mailbox::Inbox);
     let listed = store.emails(Mailbox::Inbox, 10).unwrap();
@@ -3825,8 +3827,52 @@ fn a_reply_takes_mail_that_came_in_to_the_trash_to_sort_through_or_the_news() {
     let weekly = into_trash("weekly@example.com", 1);
     let sender = store.contact_of("weekly@example.com").unwrap().unwrap();
     store.set_sender_news(sender, true).unwrap();
-    reply(weekly);
+    reply_to(&store, weekly);
     assert_eq!(place(&store, weekly), Mailbox::News);
+}
+
+#[test]
+fn a_reply_takes_a_thread_out_of_the_trash_but_for_a_blocked_senders_mail() {
+    let store = Store::open_in_memory().unwrap();
+    let mail = |from, thread, minutes| {
+        store
+            .insert_incoming(&Incoming {
+                thread,
+                ..incoming(from, "Hello", "Hi.", minutes)
+            })
+            .unwrap()
+    };
+    let state = |id| store.thread_state(thread_of(&store, id)).unwrap().unwrap();
+    let block = |id, blocked| {
+        let sender = store.sender_of(id).unwrap().unwrap().contact_id;
+        store.set_sender_blocked(sender, blocked).unwrap();
+    };
+    let jana = mail("jana@example.com", None, 0);
+    let thread = thread_of(&store, jana);
+    let ivan = mail("ivan@example.com", Some(thread), 1);
+    move_thread(&store, jana, Mailbox::Archive);
+    move_thread(&store, jana, Mailbox::Trash);
+    let trashed = state(jana);
+    // Blocked since, his stays there as the thread goes back where it was, its days as they were.
+    block(ivan, true);
+    let mine = reply_to(&store, jana);
+    assert_eq!(state(jana), ThreadState::at(Mailbox::Archive));
+    assert_eq!(thread_of(&store, jana), thread);
+    assert_eq!(thread_of(&store, mine), thread);
+    assert_eq!(state(ivan), trashed);
+    assert_eq!(store.pending_changes(mine).unwrap(), ["send"]);
+    assert_eq!(store.pending_changes(jana).unwrap(), ["mailbox=archive"]);
+    // Answering his, to someone else: mine alone comes out, in no drawer.
+    let mine = reply_to(&store, ivan);
+    assert_eq!(state(mine), ThreadState::default());
+    assert_eq!(state(ivan), trashed);
+    // From Blocked, its sender let in since: to Sort through, not back there.
+    let eva = mail("eva@example.com", None, 2);
+    block(eva, true);
+    move_thread(&store, eva, Mailbox::Trash);
+    block(eva, false);
+    reply_to(&store, eva);
+    assert_eq!(state(eva), ThreadState::at(Mailbox::Inbox));
 }
 
 #[test]
