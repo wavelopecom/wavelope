@@ -130,8 +130,9 @@ impl TextField {
         cx.notify();
     }
 
-    /// Return in the link popup: its words linked to what's typed (`rich::typed_url`), or with nothing
-    /// typed the link taken off, and the cursor after them. Not a URL: it shakes, and stays.
+    /// Return in the link popup: its words linked to what's typed (`rich::typed_url`), or with
+    /// nothing typed the link taken off, and the cursor after them. Not a URL: it shakes, and
+    /// stays.
     fn apply_link_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(popup) = &mut self.link_popup else {
             return;
