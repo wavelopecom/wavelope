@@ -25,6 +25,18 @@ use super::{Attachment, Change, EmailId, Store, cache::file_name};
 /// How the folder of a file copied starts, till it's an attachment's (`<id>-…`).
 const UNATTACHED: &str = "0-";
 
+/// Attaching a folder is refused with this: only a file can be.
+#[derive(Debug)]
+pub struct IsFolder;
+
+impl std::fmt::Display for IsFolder {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "A folder can't be attached")
+    }
+}
+
+impl std::error::Error for IsFolder {}
+
 /// A file copied into a folder of its own in `Attachments/`, no row's yet: dropped, it goes.
 struct Copied {
     dir: TempDir,
@@ -36,11 +48,11 @@ struct Copied {
 
 impl Store {
     /// Attaches the file at `source` to draft `id`, copied now: its row, as it is. A folder is
-    /// refused (`A folder can't be attached`), as is a draft that's left Drafts.
+    /// refused (`IsFolder`), as is a draft that's left Drafts.
     pub fn attach_file(&self, id: EmailId, source: &Path) -> Result<Attachment> {
         let meta = fs::metadata(source).with_context(|| format!("reading {}", source.display()))?;
         if meta.is_dir() {
-            bail!("A folder can't be attached");
+            return Err(IsFolder.into());
         }
         ensure!(meta.is_file(), "{} isn't a file", source.display());
         let name = source

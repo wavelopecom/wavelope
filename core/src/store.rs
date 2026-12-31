@@ -39,6 +39,7 @@ mod sync;
 mod tests;
 
 pub use agents::AgentQuestion;
+pub use attaching::IsFolder;
 pub use dots::SEEN_AFTER;
 pub use logos::Logo;
 pub use mailbox::Mailbox;

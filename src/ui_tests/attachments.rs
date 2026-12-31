@@ -236,7 +236,9 @@ fn writing(ui: &mut Ui) -> Checked {
         "floor-plan.pdf".into(),
     )?;
     let refused = ui.log_since("couldn't attach a file: A folder can't be attached");
-    ui.check("the folder refused, and said why under the rows", refused)?;
+    ui.check("the folder refused", refused)?;
+    let said = ui.log_since("compose: said Photos: a folder can't be attached");
+    ui.check("and said why under the rows", said)?;
     let copied = ui.sql(&format!(
         "select path from attachments where email_id = {draft}"
     ));
@@ -361,6 +363,22 @@ fn writing(ui: &mut Ui) -> Checked {
     ui.key_logs("cmd-enter", "⌘Return", "refused sending: its attachments")?;
     let still = ui.sql(&format!("select mailbox from {MAIL} where id = {draft}"));
     ui.equals("still a draft", still, "drafts".into())?;
+
+    ui.step("Several refused at once: each is said, not only the last");
+    let slides = ui.file("slides.pdf");
+    std::fs::write(&slides, [b' '; 200]).unwrap();
+    let given = vec![slides, ui.file("Photos")];
+    ui.cx
+        .update(|cx| cx.set_global(crate::compose::PanelFiles(given)));
+    ui.log_mark();
+    ui.key("cmd-shift-a");
+    let said = ui.log_since(
+        "compose: said slides.pdf is 200 bytes, and your server takes 100 bytes with a message. \
+         / Photos: a folder can't be attached",
+    );
+    ui.check("the one too large, and the folder", said)?;
+    ui.wait(ms(100));
+    ui.shot("writing-two-refused");
     ui.execute("DELETE FROM sync_state WHERE key = 'max_size_attachments'");
 
     ui.step("Closed, the draft keeps its files");

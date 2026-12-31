@@ -49,7 +49,7 @@ use crate::layout;
 use crate::mail;
 use crate::memo;
 use crate::rich::{self, Rich};
-use crate::store::{Attachment, Email, EmailId, Store, StoreContext as _};
+use crate::store::{Attachment, Email, EmailId, IsFolder, Store, StoreContext as _};
 use crate::text_field::Paste;
 use crate::theme::{Theme, ui_px};
 use crate::ui::{self, icon};
@@ -285,8 +285,8 @@ impl ComposeView {
         if !lost.is_empty() {
             log::warn!("the new draft is without {} files", lost.len());
             let gone = format!("No longer here, to attach again: {}", lost.join(", "));
-            self.files_notice = Some(gone.into());
-            self.lost_files = self.files_notice.clone();
+            self.lost_files = Some(gone.clone().into());
+            self.say(gone);
         }
         self.files = files;
     }
@@ -361,6 +361,7 @@ impl ComposeView {
             debug_log(format_args!("compose: pasted an image"));
             cx.stop_propagation();
             let name = pasted_name(image.format);
+            self.files_notice = None;
             self.attach(&name, cx, |store, id| {
                 store.attach_data(id, &name, image.format.mime_type(), &image.bytes)
             });
@@ -418,7 +419,7 @@ impl ComposeView {
                 && let Some(why) = self.limits.refusal(&name, size, before, true)
             {
                 log::info!("refused attaching a file: too large for the server");
-                self.files_notice = Some(why.into());
+                self.say(why);
                 continue;
             }
             self.attach(&name, cx, |store, id| store.attach_file(id, &path));
@@ -444,18 +445,22 @@ impl ComposeView {
             }
             Err(error) => {
                 log::warn!("couldn't attach a file: {error:#}");
-                let why = format!("{error:#}");
-                self.files_notice = Some(
-                    match why.as_str() {
-                        "A folder can't be attached" => {
-                            format!("{name}: a folder can't be attached")
-                        }
-                        _ => format!("Couldn't attach {name}: {why}"),
-                    }
-                    .into(),
-                );
+                self.say(match error.is::<IsFolder>() {
+                    true => format!("{name}: a folder can't be attached"),
+                    false => format!("Couldn't attach {name}: {error:#}"),
+                });
             }
         }
+    }
+
+    /// Says `what` of the files under the rows, on a line of its own under what's said already.
+    fn say(&mut self, what: String) {
+        let said = match &self.files_notice {
+            Some(said) => format!("{said}\n{what}"),
+            None => what,
+        };
+        debug_log(format_args!("compose: said {}", said.replace('\n', " / ")));
+        self.files_notice = Some(said.into());
     }
 
     /// Takes `file` off the message, for good.

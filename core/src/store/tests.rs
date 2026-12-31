@@ -1427,7 +1427,7 @@ fn a_drafts_files_are_copied_here_removed_kept_through_a_discard_and_sent() {
         .unwrap();
     // A folder is refused.
     let error = store.attach_file(id, dir.path()).unwrap_err();
-    assert_eq!(error.to_string(), "A folder can't be attached");
+    assert!(error.is::<IsFolder>());
     // A forward's: the same blob, no file of its own.
     let original = Attachment {
         id: 0,
