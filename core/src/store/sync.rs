@@ -1237,6 +1237,15 @@ impl Store {
         Ok(())
     }
 
+    /// Change `id` isn't to be tried again before `at`: its answer was lost, and the server may
+    /// be at it still.
+    pub fn try_again_at(&self, id: i64, at: DateTime<Utc>) -> Result<()> {
+        self.connection
+            .prepare_cached("UPDATE pending_changes SET retry_at = ?2 WHERE id = ?1")?
+            .execute(params![id, timestamp(at)])?;
+        Ok(())
+    }
+
     /// Count this attempt once, even when `tried` recorded it before a non-idempotent request.
     pub fn postpone(&self, pending: &Pending, error: &str, retry_at: DateTime<Utc>) -> Result<()> {
         self.connection

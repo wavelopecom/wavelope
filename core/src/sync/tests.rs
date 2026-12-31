@@ -2063,6 +2063,75 @@ fn a_change_that_fails_by_itself_doesnt_hold_up_the_rest() {
     assert!(fake.asked("Email/set").len() > 1, "by halves");
 }
 
+/// The server's answers about a message made there to send (`made-m`), a draft still, with the
+/// Message-ID `plans@example.com`.
+fn made_to_send(method: &str, arguments: &Value) -> Value {
+    match method {
+        "Identity/get" => json!({"state": "i", "list": [{"id": "I1", "email": "me@example.com"}]}),
+        "Email/query" => json!({"ids": ["made-m"], "queryState": "q"}),
+        "Email/get" => got(arguments, |id| {
+            let mut email = fake_email(id, "Saturday?");
+            email["mailboxIds"] = json!({"D": true});
+            email["keywords"] = json!({"$draft": true, "$seen": true});
+            email["messageId"] = json!(["plans@example.com"]);
+            email
+        }),
+        _ => all_set(arguments),
+    }
+}
+
+#[test]
+fn a_message_the_server_is_slow_to_send_isnt_sent_twice() {
+    for (status, times) in [("pending", 1), ("final", 1), ("canceled", 2)] {
+        let slow = AtomicBool::new(true);
+        let (dir, store, mut engine, fake) = with_fake(move |method, arguments| {
+            Ok(match method {
+                "EmailSubmission/set" if slow.swap(false, Ordering::Relaxed) => {
+                    std::thread::sleep(Duration::from_millis(1200));
+                    all_set(arguments)
+                }
+                "EmailSubmission/query" => json!({"ids": ["X1", "X2"], "queryState": "q"}),
+                "EmailSubmission/get" => json!({"state": "x", "list": [
+                    {"id": "X1", "emailId": "another", "undoStatus": "final"},
+                    {"id": "X2", "emailId": "made-m", "undoStatus": status}]}),
+                _ => made_to_send(method, arguments),
+            })
+        });
+        let id = sent_here(&store);
+        let db = Connection::open(dir.path().join("mail.sqlite")).unwrap();
+        db.execute("UPDATE emails SET message_id = '<plans@example.com>'", [])
+            .unwrap();
+        let client = fake.client(&[jmap::CORE, jmap::MAIL, jmap::SUBMISSION]);
+        engine.client = Some(Arc::new(client.answered_within(Duration::from_millis(600))));
+        assert!(engine.send_changes().is_err(), "no answer");
+        // Not again while the server may be at it.
+        let left = queue(&dir.path().join("mail.sqlite"));
+        assert_eq!(left, [("send".to_string(), 1, None, true)]);
+        let again = store.next_retry().unwrap().unwrap() - Utc::now();
+        assert!(again > chrono::Duration::minutes(4), "{again}");
+        db.execute("UPDATE pending_changes SET retry_at = NULL", [])
+            .unwrap();
+        engine.client = Some(Arc::new(fake.client(&[
+            jmap::CORE,
+            jmap::MAIL,
+            jmap::SUBMISSION,
+        ])));
+        engine.send_changes().unwrap();
+        assert!(!store.waits_to_be_sent(id).unwrap());
+        assert_eq!(fake.asked("EmailSubmission/set").len(), times, "{status}");
+        assert_eq!(queue(&dir.path().join("mail.sqlite")), []);
+        if times == 1 {
+            // It's put in Sent there, no draft any more.
+            let moves = |set: &Value| set["update"]["made-m"].clone();
+            let moved = fake.asked("Email/set").iter().map(moves).next_back();
+            assert_eq!(
+                moved.unwrap(),
+                json!({"mailboxIds/D": null, "mailboxIds/S": true, "keywords/$draft": null})
+            );
+        }
+    }
+}
+
 #[test]
 fn a_submission_refused_asks_for_the_identity_again() {
     let (dir, store, mut engine, fake) = with_fake(|method, arguments| {
@@ -2071,19 +2140,10 @@ fn a_submission_refused_asks_for_the_identity_again() {
             "Identity/get" => {
                 json!({"state": "i", "list": [{"id": "new", "email": "me@example.com"}]})
             }
-            // Made by the first try.
-            "Email/query" => json!({"ids": ["made-m"], "queryState": "q"}),
-            "Email/get" => got(arguments, |id| {
-                let mut email = fake_email(id, "Saturday?");
-                email["mailboxIds"] = json!({"D": true});
-                email["keywords"] = json!({"$draft": true});
-                email["messageId"] = json!(["plans@example.com"]);
-                email
-            }),
             "EmailSubmission/set" if submits["identityId"] == "gone" => {
                 json!({"notCreated": {"s": {"type": "invalidProperties"}}})
             }
-            _ => all_set(arguments),
+            _ => made_to_send(method, arguments),
         })
     });
     let id = sent_here(&store);

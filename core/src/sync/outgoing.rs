@@ -24,6 +24,9 @@ use crate::uploads;
 
 /// How many of the server's messages are listed at once, looking for one by its Message-ID.
 const FINDING: usize = 200;
+/// How long a message whose sending wasn't answered in time is left alone: the server may be
+/// handing it on still.
+const SUBMITTING: chrono::Duration = chrono::Duration::minutes(5);
 /// Why messages written here aren't sent with a read-only token (`Store::hold_sends`).
 const READ_ONLY: &str = "the token is read-only";
 
@@ -703,8 +706,9 @@ impl Engine {
     /// Sends a message: made on the server in Drafts, then submitted, the submission moving it to
     /// Sent and clearing `$draft`; the draft's last revision destroyed. Tried again after a try
     /// whose answer was lost, it looks for it first by its Message-ID: sent already, it's adopted;
-    /// made and not sent, it's submitted. One moved to the Trash before it's submitted isn't:
-    /// its sending is held there (`Store::due_changes`).
+    /// made and not sent, it's submitted, unless it was then (`submitted`). A try the server is
+    /// slow to answer isn't followed by another at once: it may be at it. One moved to the Trash
+    /// before it's submitted isn't: its sending is held there (`Store::due_changes`).
     pub(super) fn send_mail(&mut self, client: &Client, pending: &Pending) -> Result<()> {
         let Some(mut outgoing) = self.store().outgoing(pending.email)? else {
             return self.store().acknowledge(pending.id);
@@ -740,8 +744,16 @@ impl Engine {
                 self.mark_answered(client, &outgoing);
                 return Ok(());
             }
-            made = found.into_iter().find(Found::draft).map(|found| found.id);
+            made = found.into_iter().find(Found::draft);
+            if let Some(draft) = &made
+                && self.submitted(client, &draft.id)?
+            {
+                self.sent_as_a_draft(pending, draft)?;
+                self.mark_answered(client, &outgoing);
+                return Ok(());
+            }
         }
+        let made = made.map(|found| found.id);
         self.store().tried(pending.id)?;
         // Its files first: it never goes without one.
         if made.is_none() {
@@ -779,7 +791,15 @@ impl Engine {
             "onSuccessUpdateEmail": {"#s": on_success},
         });
         calls.push(call("EmailSubmission/set", submission_args, "s"));
-        let responses = client.request(calls)?;
+        let responses = match client.request(calls) {
+            Err(error) if jmap::answer_timed_out(&error) => {
+                log::warn!("sync: no answer to sending email {}", pending.email);
+                let again = Utc::now() + SUBMITTING;
+                self.store().try_again_at(pending.id, again)?;
+                return Err(error);
+            }
+            responses => responses?,
+        };
         // The message's id there, and the thread it's in (the server says as it makes one; an
         // existing one's is asked for before the next changes: `fetch_threads`).
         let Made { id, thread } = match made {
@@ -887,6 +907,56 @@ impl Engine {
             None => log::info!("sync: email {} was sent already", pending.email),
         }
         Ok(true)
+    }
+
+    /// Whether the server has a submission of its message `id` that wasn't called off (RFC 8621
+    /// §7): it was sent, or is about to be, though it's a draft there yet. Where it can't say,
+    /// it's taken for one that wasn't.
+    fn submitted(&self, client: &Client, id: &JmapEmailId) -> Result<bool> {
+        let id = id.to_string();
+        let ask = |method: &str, mut arguments: Value| {
+            arguments["accountId"] = json!(client.account);
+            client.request(vec![call(method, arguments, "0")])
+        };
+        let listed = ask(
+            "EmailSubmission/query",
+            json!({"filter": {"emailIds": [id]}}),
+        );
+        let listed = listed.and_then(|responses| responses.get::<jmap::Queried>("0"));
+        let unsaid = format_args!("whether it was submitted isn't known");
+        let Some(mut listed) = or_passed_over(listed, unsaid)? else {
+            return Ok(false);
+        };
+        listed.ids.truncate(client.max_get());
+        if listed.ids.is_empty() {
+            return Ok(false);
+        }
+        let got = ask(
+            "EmailSubmission/get",
+            json!({"ids": listed.ids, "properties": ["id", "emailId", "undoStatus"]}),
+        );
+        let got = got.and_then(|responses| responses.get::<jmap::Got<Value>>("0"));
+        let submissions = or_passed_over(got, unsaid)?.map_or_default(|got| got.list);
+        Ok((submissions.iter()).any(|submission| {
+            submission["emailId"] == id && submission["undoStatus"] != "canceled"
+        }))
+    }
+
+    /// Message `pending` was submitted, and is a draft on the server still, `draft`: it's sent,
+    /// and is put in its place there with the next changes (`Store::update_from_server`).
+    fn sent_as_a_draft(&self, pending: &Pending, draft: &Found) -> Result<()> {
+        let (mailboxes, keywords) = (&draft.mailboxes, &draft.keywords);
+        self.store().in_transaction(|store| {
+            store.adopt_server_copy(pending.email, &draft.id, mailboxes, keywords)?;
+            store.acknowledge(pending.id)?;
+            store.update_from_server(&self.map, pending.email, mailboxes, keywords)
+        })?;
+        log::info!(
+            "sync: email {} was submitted already, as {}",
+            pending.email,
+            draft.id
+        );
+        Ok(())
     }
 
     /// The message the server made of `outgoing` to send it: its id there, and its thread's, if

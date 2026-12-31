@@ -128,6 +128,20 @@ pub fn not_reached(error: &anyhow::Error) -> bool {
     })
 }
 
+/// Whether `error` is an answer that didn't come in time, to a request that went: the server may
+/// be doing what it was asked still.
+pub fn answer_timed_out(error: &anyhow::Error) -> bool {
+    use ureq::Timeout::{Global, PerRead, RecvBody, RecvResponse};
+    error.chain().any(|cause| {
+        matches!(
+            cause.downcast_ref(),
+            Some(ureq::Error::Timeout(
+                Global | PerRead | RecvBody | RecvResponse
+            ))
+        )
+    })
+}
+
 /// A method's error (`["error", {"type": …}, id]`): `kind` is its type, as RFC 8620 §3.6.2 and
 /// RFC 8621 name them (`notFound`, `cannotCalculateChanges`, `stateMismatch`, …).
 #[derive(Clone, Debug, Deserialize)]

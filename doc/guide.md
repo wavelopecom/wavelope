@@ -341,7 +341,7 @@ security add-generic-password -s "Wavelope: https://api.fastmail.com" -a you@fas
 - `$seen`, `$answered`, `$junk` and `$notjunk` go both ways. `wavelope_trashed_from_…`, `wavelope_blocked_from_…` and `wavelope_spam_from_…` say where a thread was before.
 - Someone I've written to from another app comes in approved.
 
-**Sending.** A draft is saved on the server as it's saved here, its files uploaded first. After a send whose answer was lost, the message is looked for by its Message-ID, wherever it is now, so it isn't sent twice. Mail goes as the server's identity for its From address. A send the server refuses waits and says why.
+**Sending.** A draft is saved on the server as it's saved here, its files uploaded first. After a send whose answer was lost, the message is looked for by its Message-ID, wherever it is now, and whether the server has it to send, so it isn't sent twice. One the server is over a minute with is left to it for 5 minutes. Mail goes as the server's identity for its From address. A send the server refuses waits and says why.
 
 **Records.** What isn't mail is kept on the server too, so another Mac has it: contacts worth keeping, signatures, language rules, the spellchecker's words, three settings (diacritics as you type, full dates, small square images) and when threads went to the Trash. Each is a message in a mailbox called Wavelope, which some apps show. The later revision wins between two Macs, and deleting a contact leaves a tombstone for 90 days. See [doc/remote-sync.md](remote-sync.md).
 
