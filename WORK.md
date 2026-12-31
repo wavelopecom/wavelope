@@ -6,7 +6,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
-- [ ] Twenty-three questions from the review of 2026-12-31, each with a recommendation: [doc/open-questions.md](doc/open-questions.md). The first six can lose or resend mail.
+- [ ] Twenty-three questions from the review of 2026-12-31, each with a recommendation: [doc/open-questions.md](doc/open-questions.md). The first six can lose mail or a decision, or send a message twice.
 - [ ] The installed app is signed with a certificate now: install a build, choose Always Allow when macOS asks about the token, then install a build from a later commit. It shouldn't ask again.
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui. Its next step, the editor on an iPhone, is paused with the rest of the iPhone work. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Senders HEY had screened out may be among those the import approved, and so be cards in Fastmail's address book: nothing in the export tells them apart.
