@@ -1619,3 +1619,31 @@ fn where_a_thread_was_is_read_as_waterway_wrote_it_too() {
         "wavelope_trashed_from_inbox"
     );
 }
+
+#[test]
+fn a_message_that_cant_be_stored_isnt_the_databases_failure_and_a_full_disk_is() {
+    let (store, map) = store();
+    let bring = |id: &str| {
+        let email = server(id, id, &["inbox"], "nina@example.org", 1);
+        store.import_server_email(&map, &email).map(|_| ())
+    };
+    let pragma = |sql: &str| {
+        store
+            .connection
+            .query_row(sql, [], |row| row.get::<_, i64>(0))
+    };
+    (store.connection)
+        .execute_batch(
+            "CREATE TRIGGER refused BEFORE INSERT ON emails WHEN NEW.jmap_id = 'm1'
+             BEGIN SELECT RAISE(ABORT, 'not this one'); END",
+        )
+        .unwrap();
+    assert!(!database_failed(&bring("m1").unwrap_err()));
+    // No room for another page: every message fails, and none of them is at fault.
+    let pages = pragma("PRAGMA page_count").unwrap();
+    pragma(&format!("PRAGMA max_page_count = {pages}")).unwrap();
+    let error = (0..1000).find_map(|n| bring(&format!("f{n}")).err());
+    assert!(database_failed(&error.expect("it's full")));
+    let asked_wrong = store.connection.execute("SELECT 1 FROM nowhere", []);
+    assert!(database_failed(&asked_wrong.unwrap_err().into()));
+}

@@ -12,7 +12,7 @@ use std::fmt;
 use std::io::{BufRead, BufReader, Read};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use chrono::{DateTime, FixedOffset, Utc};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -770,16 +770,39 @@ impl Responses {
             .find(|(_, _, call)| call == id)
             .with_context(|| format!("no answer to {id}"))?;
         if name == "error" {
-            let error: MethodError = serde_json::from_value(arguments.clone())?;
-            return Err(error.into());
+            return Err(MethodError::deserialize(arguments)?.into());
         }
         Ok(arguments)
     }
 
     /// The answer to the call `id`, read as `T`.
     pub fn get<T: DeserializeOwned>(&self, id: &str) -> Result<T> {
-        let value = self.value(id)?;
-        serde_json::from_value(value.clone()).with_context(|| format!("reading the answer to {id}"))
+        T::deserialize(self.value(id)?).with_context(|| format!("reading the answer to {id}"))
+    }
+
+    /// The answer to the call `id`, a `Foo/get`, each of its objects read by itself, with its id:
+    /// one that can't be read is an error of its own, and the others are still there. The error
+    /// says what's wrong without what's there: it goes in the log, which has nothing of a message.
+    pub fn each<T: DeserializeOwned>(&self, id: &str) -> Result<Got<(String, Result<T>)>> {
+        let Got {
+            state, not_found, ..
+        } = self.get::<Got<serde::de::IgnoredAny>>(id)?;
+        let objects = self.value(id)?["list"].as_array();
+        let list = (objects.into_iter().flatten())
+            .map(|object| {
+                let id = object["id"].as_str().context("an object without an id")?;
+                let read = T::deserialize(object).map_err(|error| {
+                    let error = error.to_string();
+                    anyhow!("{}", error.split('"').next().unwrap_or_default().trim())
+                });
+                Ok((id.to_string(), read))
+            })
+            .collect::<Result<_>>()?;
+        Ok(Got {
+            state,
+            list,
+            not_found,
+        })
     }
 }
 
@@ -914,7 +937,9 @@ pub struct Email {
     pub mailbox_ids: HashMap<String, bool>,
     #[serde(default)]
     pub keywords: HashMap<String, bool>,
+    #[serde(default, deserialize_with = "date_or_none")]
     pub received_at: Option<DateTime<Utc>>,
+    #[serde(default, deserialize_with = "date_or_none")]
     pub sent_at: Option<DateTime<FixedOffset>>,
     pub message_id: Option<Vec<String>>,
     pub in_reply_to: Option<Vec<String>>,
@@ -1017,6 +1042,16 @@ where
     T: Deserialize<'de> + Default,
 {
     Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+/// A date as the server gives it: none for one that can't be, as a Date header's zone of `+9959`,
+/// which a server may pass on. The message is worth more than its date.
+pub fn date_or_none<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: std::str::FromStr,
+{
+    Ok(Option::<String>::deserialize(deserializer)?.and_then(|text| text.parse().ok()))
 }
 
 /// `Foo/set`'s answer.
@@ -1301,6 +1336,23 @@ mod tests {
         let change = events.next().unwrap().unwrap().unwrap();
         assert_eq!(change.changed["c"]["Email"], "s2");
         assert!(events.next().unwrap().is_none(), "the end");
+    }
+
+    #[test]
+    fn each_object_is_read_by_itself_and_what_cant_be_isnt_quoted() {
+        let list = json!([{"id": "M1", "threadId": "T1"},
+                          {"id": "M2", "threadId": "T2", "textBody": "Something private."},
+                          {"id": "M3"}]);
+        let answer = json!({"state": "s1", "list": list, "notFound": ["M4"]});
+        let responses = Responses::of(vec![("Email/get".into(), answer, "0".into())]);
+        let got = responses.each::<Email>("0").unwrap();
+        assert_eq!((got.state.as_str(), got.not_found.len()), ("s1", 1));
+        let ids: Vec<&str> = got.list.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, ["M1", "M2", "M3"]);
+        assert!(got.list[0].1.is_ok());
+        let why = |at: usize| format!("{:#}", got.list[at].1.as_ref().unwrap_err());
+        assert_eq!(why(1), "invalid type: string");
+        assert_eq!(why(2), "missing field `threadId`");
     }
 
     #[test]

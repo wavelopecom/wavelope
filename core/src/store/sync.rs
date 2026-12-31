@@ -195,6 +195,30 @@ const PLACES: [Mailbox; 8] = [
     Mailbox::NewsArchive,
 ];
 
+/// Whether `error` is the database's own, whatever was written: it's full, busy or damaged, or was
+/// asked wrong. What a message alone can do (break a constraint, hold a value that can't be read)
+/// isn't.
+pub fn database_failed(error: &anyhow::Error) -> bool {
+    use rusqlite::{Error, ErrorCode};
+    (error.chain()).any(|cause| match cause.downcast_ref::<Error>() {
+        Some(Error::SqliteFailure(failure, _)) => !matches!(
+            failure.code,
+            ErrorCode::ConstraintViolation | ErrorCode::TypeMismatch | ErrorCode::TooBig
+        ),
+        Some(error) => !matches!(
+            error,
+            Error::FromSqlConversionFailure(..)
+                | Error::ToSqlConversionFailure(_)
+                | Error::IntegralValueOutOfRange(..)
+                | Error::InvalidColumnType(..)
+                | Error::Utf8Error(..)
+                | Error::NulError(_)
+                | Error::QueryReturnedNoRows
+        ),
+        None => false,
+    })
+}
+
 /// Space-separated, as `server_mailboxes` and `keywords` keep them.
 fn joined(list: &[String]) -> String {
     list.join(" ")

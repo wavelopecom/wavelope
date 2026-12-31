@@ -41,7 +41,7 @@ use crate::jmap::{self, Client, call};
 use crate::rich::TextFormat;
 use crate::store::{
     EmailId, Imported, JmapEmailId, Mailbox, Role, ServerAttachment, ServerEmail, Store,
-    SyncAccount,
+    SyncAccount, database_failed,
 };
 
 /// How many messages are brought in to a transaction, and a `MailEvent::Changed`.
@@ -477,6 +477,20 @@ fn or_passed_over<T>(result: Result<T>, what: std::fmt::Arguments) -> Result<Opt
         Err(error) if ends_the_pass(&error) => Err(error),
         Err(error) => {
             log::error!("sync: {what}: {error:#}");
+            Ok(None)
+        }
+    }
+}
+
+/// What came of message `id`, read or stored, or none if it failed by itself: that's said in the
+/// log, and it's left out, for the others to come in. The database's own failure is an error:
+/// each of the others would fail the same.
+fn or_left_out<T>(id: &str, result: Result<T>) -> Result<Option<T>> {
+    match result {
+        Ok(done) => Ok(Some(done)),
+        Err(error) if database_failed(&error) => Err(error),
+        Err(error) => {
+            log::error!("sync: left out message {id}: {error:#}");
             Ok(None)
         }
     }
@@ -990,7 +1004,8 @@ impl Engine {
     /// Brings in the messages `ids` from the server (whole), then those `updated` (their place
     /// and keywords). Missing copies are removed before the batch is applied. Returns how many
     /// were new here. Too much for one answer (`jmap::TooLarge`), they come in by halves; a
-    /// message too large by itself is left out, and said, for the rest to come in.
+    /// message too large by itself, or that can't be read or stored, is left out, and said, for
+    /// the rest to come in: anyone can send one.
     fn bring_in(&mut self, client: &Client, ids: &[String], updated: &[String]) -> Result<usize> {
         match self.bring_in_at_once(client, ids, updated) {
             Err(error) if error.is::<jmap::TooLarge>() && !ids.is_empty() => {
@@ -1039,9 +1054,13 @@ impl Engine {
         let whole: Vec<jmap::Email> = match ids.is_empty() {
             true => Vec::new(),
             false => {
-                let got: jmap::Got<jmap::Email> = responses.get("whole")?;
-                check_results(ids, got.list.iter().map(|email| &email.id), &got.not_found)?;
-                got.list
+                let got = responses.each::<jmap::Email>("whole")?;
+                check_results(ids, got.list.iter().map(|(id, _)| id), &got.not_found)?;
+                let mut whole = Vec::with_capacity(got.list.len());
+                for (id, email) in got.list {
+                    whole.extend(or_left_out(&id, email)?);
+                }
+                whole
             }
         };
         #[derive(serde::Deserialize)]
@@ -1094,9 +1113,11 @@ impl Engine {
         if records_changed {
             self.tell(Event::Changed);
         }
-        let emails = (mail.into_iter())
-            .map(server_email)
-            .collect::<Result<Vec<_>>>()?;
+        let mut emails = Vec::with_capacity(mail.len());
+        for email in mail {
+            let id = email.id.clone();
+            emails.extend(or_left_out(&id, server_email(email))?);
+        }
         let store = self.store.as_ref().expect("opened");
         let map = &self.map;
         let mut log = Vec::new();
@@ -1109,7 +1130,11 @@ impl Engine {
         store.in_transaction(|store| {
             let my_addresses = store.my_addresses()?;
             for email in &emails {
-                let imported = store.import_server_email(map, email)?;
+                let jmap_id = email.jmap_id.to_string();
+                let imported = store.import_server_email(map, email);
+                let Some(imported) = or_left_out(&jmap_id, imported)? else {
+                    continue;
+                };
                 if let Imported::Added(id) | Imported::Updated(id) = &imported
                     && (my_addresses.iter())
                         .any(|mine| mine.eq_ignore_ascii_case(&email.from.email))
@@ -1123,7 +1148,7 @@ impl Engine {
                 {
                     doubtful.push((*id, why));
                 }
-                log.push((imported, email.jmap_id.to_string()));
+                log.push((imported, jmap_id));
             }
             for state in &states {
                 let Ok(jmap_id) = state.id.parse::<JmapEmailId>() else {
@@ -1132,13 +1157,15 @@ impl Engine {
                 let Some(id) = store.email_by_jmap_id(&jmap_id)? else {
                     continue;
                 };
-                store.update_from_server(
+                let updated = store.update_from_server(
                     map,
                     id,
                     &enabled_keys(&state.mailbox_ids),
                     &enabled_keys(&state.keywords),
-                )?;
-                log.push((Imported::Updated(id), state.id.clone()));
+                );
+                if or_left_out(&state.id, updated)?.is_some() {
+                    log.push((Imported::Updated(id), state.id.clone()));
+                }
             }
             Ok(())
         })?;
@@ -1172,11 +1199,10 @@ impl Engine {
     /// Asks the server for the header sections of the mail here that came before they were kept
     /// (`Store::without_headers`: brought in by an older Wavelope), a batch at a time, mail from
     /// an address of mine first: what loads in it waits for them. One the server doesn't have
-    /// any more gets an empty one.
+    /// any more, or whose can't be read, gets an empty one.
     fn fetch_headers(&mut self, client: &Client) -> Result<()> {
         #[derive(serde::Deserialize)]
         struct Fetched {
-            id: String,
             headers: Option<Vec<jmap::Header>>,
         }
         loop {
@@ -1194,7 +1220,7 @@ impl Engine {
                        "properties": ["id", "headers"]}),
                 "h",
             )])?;
-            let got: jmap::Got<Fetched> = responses.get("h")?;
+            let got = responses.each::<Fetched>("h")?;
             let store = self.store.as_ref().expect("opened");
             let server = &self.account.server;
             let mut mine = Vec::new();
@@ -1203,10 +1229,9 @@ impl Engine {
                 for (id, jmap_id) in &missing {
                     let jmap_id = jmap_id.to_string();
                     let section = (got.list.iter())
-                        .find(|fetched| fetched.id == jmap_id)
-                        .map(|fetched| {
-                            header_section(fetched.headers.as_deref().unwrap_or_default())
-                        })
+                        .find(|(id, _)| *id == jmap_id)
+                        .and_then(|(_, fetched)| fetched.as_ref().ok()?.headers.as_deref())
+                        .map(header_section)
                         .unwrap_or_default();
                     store.set_headers(*id, &section)?;
                     if let Some(email) = store.email(*id)?

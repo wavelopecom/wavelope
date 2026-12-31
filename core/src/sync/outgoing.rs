@@ -556,6 +556,7 @@ impl Engine {
             #[serde(default)]
             keywords: HashMap<String, bool>,
             message_id: Option<Vec<String>>,
+            #[serde(default, deserialize_with = "jmap::date_or_none")]
             received_at: Option<DateTime<Utc>>,
         }
         let wanted = unbracketed(message_id);

@@ -1976,6 +1976,45 @@ fn a_batch_too_large_for_one_answer_comes_in_by_halves() {
 }
 
 #[test]
+fn a_message_that_cant_be_read_or_stored_doesnt_hold_up_the_others() {
+    let (dir, store, mut engine, _fake) = with_fake(|method, arguments| match method {
+        "Mailbox/changes" => Ok(json!({"newState": "m1"})),
+        "Email/changes" => Ok(json!({"newState": "e2", "created": ["M1", "M2", "M3", "M4", "M5"]})),
+        _ => Ok(got(arguments, |id| {
+            let mut email = fake_email(id, "Hello.");
+            match id {
+                // `Date: Mon, 14 Dec 2026 09:00:00 +9959`, as a server may pass it on.
+                "M2" => email["sentAt"] = json!("2026-12-14T09:00:00+99:59"),
+                "M3" => email["textBody"] = json!("not a list"),
+                "M5" => email["sentAt"] = json!("2026-12-14T09:00:00+01:00"),
+                _ => {}
+            }
+            email
+        })),
+    });
+    let db = Connection::open(dir.path().join("mail.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER refused BEFORE INSERT ON emails WHEN NEW.subject = 'M4'
+         BEGIN SELECT RAISE(ABORT, 'not this one'); END",
+    )
+    .unwrap();
+    store.set_sync_value("email_state", "e1").unwrap();
+    engine.pull(&engine.client.clone().unwrap()).unwrap();
+    let sent_at = |id: &str| -> Option<Option<String>> {
+        let query = "SELECT sent_at FROM emails WHERE jmap_id = ?1";
+        db.query_row(query, [id], |row| row.get(0)).ok()
+    };
+    assert_eq!(sent_at("M1"), Some(None));
+    assert_eq!(sent_at("M2"), Some(None), "here, without its date");
+    assert_eq!(sent_at("M3"), None, "it can't be read");
+    assert_eq!(sent_at("M4"), None, "it can't be stored");
+    let written = sent_at("M5").unwrap().unwrap();
+    assert!(written.starts_with("2026-12-14T08:00:00"), "{written}");
+    let state = store.sync_value("email_state").unwrap();
+    assert_eq!(state.as_deref(), Some("e2"), "the sync goes on");
+}
+
+#[test]
 fn a_change_that_fails_by_itself_doesnt_hold_up_the_rest() {
     let (dir, store, mut engine, fake) = with_fake(|method, arguments| match method {
         "Email/get" => Ok(got(arguments, |id| fake_email(id, "Hello."))),
