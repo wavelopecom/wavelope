@@ -74,11 +74,12 @@ pub fn run(ui: &mut Ui) -> Checked {
         to.as_str(),
         "Jana Nováková <jana.novakova@zoznam.sk>",
     )?;
-    // Hers is still the current message while the reply is written: 3 seconds of it, and it's read.
+    // Hers is still the current message while the reply is written: 2.35 seconds of it, and it's
+    // read.
     ui.advance(ms(2500));
-    let seen = ui.log_since(&format!("email {dinner} seen after 3 s"));
+    let seen = ui.log_since(&format!("email {dinner} seen after 2.35 s"));
     ui.check(
-        "open for more than 3 seconds while replying, Jana's is read",
+        "open for more than 2.35 seconds while replying, Jana's is read",
         seen,
     )?;
     ui.shot("reply");
@@ -219,9 +220,9 @@ pub fn run(ui: &mut Ui) -> Checked {
         "the page goes on to the thread under it in the list, the build",
         next,
     )?;
-    ui.advance(ms(3000));
-    let seen = ui.log_since(&format!("email {build} seen after 3 s"));
-    ui.check("on the page 3 seconds, the build is read", seen)?;
+    ui.advance(ms(2350));
+    let seen = ui.log_since(&format!("email {build} seen after 2.35 s"));
+    ui.check("on the page 2.35 seconds, the build is read", seen)?;
     ui.key_logs(
         "cmd-z",
         "⌘Z brings it back",
@@ -263,7 +264,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("h", "h goes back up", &format!("opened email {build}"))?;
     let seen = ui.seen_of(q4);
     ui.equals(
-        "the Q4 numbers, left within 3 seconds, are still unread",
+        "the Q4 numbers, left within 2.35 seconds, are still unread",
         seen.as_str(),
         "0",
     )?;

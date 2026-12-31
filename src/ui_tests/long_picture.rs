@@ -29,7 +29,7 @@ fn open(ui: &mut Ui, id: i64) -> Checked {
 }
 
 /// Message `id`, open with its end under the page's: not counted down, however long it's there,
-/// until it's scrolled to its end; then read after 3 seconds.
+/// until it's scrolled to its end; then read after 2.35 seconds.
 fn read_at_its_end(ui: &mut Ui, id: i64) -> Checked {
     let marking = format!("marking email {id} as read");
     let pill = format!("countdown of email {id}");
@@ -45,9 +45,9 @@ fn read_at_its_end(ui: &mut Ui, id: i64) -> Checked {
     ui.wait(Duration::from_millis(300));
     let started = ui.log_since(&marking);
     ui.check("scrolled to its end, it is", started)?;
-    ui.wait(Duration::from_secs(3));
+    ui.wait(Duration::from_millis(2350));
     let seen = ui.seen_of(id);
-    ui.equals("and read 3 seconds later", seen.as_str(), "1")
+    ui.equals("and read 2.35 seconds later", seen.as_str(), "1")
 }
 
 pub fn run(ui: &mut Ui) -> Checked {
@@ -94,9 +94,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(Duration::from_millis(300));
     let started = ui.log_since(&format!("marking email {id} as read"));
     ui.check("it's being marked read", started)?;
-    ui.wait(Duration::from_secs(3));
+    ui.wait(Duration::from_millis(2350));
     let seen = ui.seen_of(id);
-    ui.equals("and is, 3 seconds later", seen.as_str(), "1")?;
+    ui.equals("and is, 2.35 seconds later", seen.as_str(), "1")?;
     ui.key("escape");
 
     ui.step("In the message above it in its thread: it moves the current one, which waits for it");

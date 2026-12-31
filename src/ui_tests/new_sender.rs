@@ -1,14 +1,13 @@
 //! A new sender's message: the window's top fading in purple and what it says of them under the
-//! subject, both gone once they're approved; its images chips until the sender's approved,
-//! marked read 3 seconds (on gpui's clock) after its end is on the page, its corner unfolding; its
-//! date in the margin, a click showing it in full and back; approving the sender by key and by the
+//! subject, both gone once they're approved; its images chips until the sender's approved, marked
+//! read 2.35 seconds (on gpui's clock) after its end is on the page, its corner unfolding; its date
+//! in the margin, a click showing it in full and back; approving the sender by key and by the
 //! button there, ⌘Z after each; the Spam button and `x` moving it to Spam without asking, the page
-//! going on to the message under it, its sender a spammer; `q` on the row of a
-//! thread replied to (my reply, once it's read) approving its new sender; and one left before its
-//! 3 seconds are up, still unread. A domain that looks like another has its `xn--` form beside it,
-//! and a link that says another address its own after it, where ⌘F finds it.
-//! Selecting a word with a double-click (macOS counts the clicks) and copying it to the pasteboard
-//! are the VM's.
+//! going back to the list, its sender a spammer; `q` on the row of a thread replied to (my reply,
+//! once it's read) approving its new sender; and one left before its 2.35 seconds are up, still
+//! unread. A domain that looks like another has its `xn--` form beside it, and a link that says
+//! another address its own after it, where ⌘F finds it. Selecting a word with a double-click (macOS
+//! counts the clicks) and copying it to the pasteboard are the VM's.
 
 use std::time::Duration;
 
@@ -63,9 +62,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("but it's unread for now", seen.as_str(), "0")?;
     ui.wait(ms(800));
     ui.shot("new-sender-marking");
-    ui.advance(ms(2300));
-    let seen = ui.log_has(&format!("email {recruiter} seen after 3 s"));
-    ui.check("after 3 seconds open (on gpui's clock), it's read", seen)?;
+    ui.advance(ms(1700));
+    let seen = ui.log_has(&format!("email {recruiter} seen after 2.35 s"));
+    ui.check("after 2.35 seconds open (on gpui's clock), it's read", seen)?;
     let seen = ui.seen_of(recruiter);
     ui.equals("in the database too", seen.as_str(), "1")?;
     let edge = ui.on_bottom_edge(recruiter);
@@ -272,7 +271,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.equals("a new sender again", ui.sql(lukas).as_str(), "0")?;
 
-    ui.step("Left before its 3 seconds are up, a message isn't marked read; back on it, they start over");
+    ui.step("Left before its 2.35 seconds are up, a message isn't marked read; back on it, they start over");
     let note = ui.deliver("someone@example.com", "Just a note");
     ui.key("g");
     let selected = ui.selected();
@@ -281,7 +280,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("enter");
     ui.wait(ms(500));
     let started = ui.log_since(&marking);
-    ui.check("opened, its 3 seconds start", started)?;
+    ui.check("opened, its 2.35 seconds start", started)?;
     ui.key_logs("escape", "Escape: the list", "showed list")?;
     ui.wait(ms(100));
     ui.advance(Duration::from_secs(5));
@@ -293,9 +292,14 @@ pub fn run(ui: &mut Ui) -> Checked {
     let back = ui.log_since(&format!("went back to email {note}"));
     ui.check("the mouse's back button: its page again", back)?;
     let started = ui.log_since(&marking);
-    ui.check("its 3 seconds start over", started)?;
-    ui.advance(ms(3000));
-    ui.wait(ms(100));
+    ui.check("its 2.35 seconds start over", started)?;
+    ui.advance(ms(1750));
+    ui.equals(
+        "2.25 seconds on, unread still",
+        ui.seen_of(note).as_str(),
+        "0",
+    )?;
+    ui.advance(ms(300));
     ui.equals("and it's read", ui.seen_of(note).as_str(), "1")?;
 
     ui.step(

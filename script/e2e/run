@@ -601,8 +601,8 @@ scenario_thread() {
   check "its drawer, Sort through, still pulled out" wait_for 3 pulled_out_is inbox
   sleep 0.5
   shot 05-thread
-  check "its end on the page 3 seconds, the contract is read" \
-    wait_for 5 log_has "email $contract seen after 3 s"
+  check "its end on the page 2.35 seconds, the contract is read" \
+    wait_for 5 log_has "email $contract seen after 2.35 s"
   check "the Dock's badge one fewer, 6" wait_for 3 dock_badge_is 6
 
   step "In a thread, the column glides from message to message"
@@ -640,7 +640,7 @@ scenario_thread() {
     wait_for 3 log_since "power through's arrow down on drawer inbox"
   sleep 0.5
   shot 06-power-through
-  # Whether it's read by now is its countdown's (3 s): the checks leave that alone.
+  # Whether it's read by now is its countdown's (2.35 s): the checks leave that alone.
   log_mark
   key $KEY_A
   sleep 0.12
@@ -828,7 +828,7 @@ scenario_attachment() {
   check "into the Attachments folder" equals "$(dirname "$(dirname "$downloaded")")" "$(cd "$dir" && pwd -P)/Attachments"
   check "with its filename" equals "$(basename "$downloaded")" "faktura-2026-11.pdf"
   check "marked as downloaded" xattr -p com.apple.quarantine "$downloaded"
-  check "open for 3 seconds, the invoice is read" wait_for 5 log_has "email $invoice seen after 3 s"
+  check "open for 2.35 seconds, the invoice is read" wait_for 5 log_has "email $invoice seen after 2.35 s"
   # It opened in the background (WAVELOPE_OPEN_IN_BACKGROUND). (Don't click the toolbar to make
   # sure: next to the traffic lights is the back button.)
   check "Wavelope is still in front" app_in_front
@@ -881,9 +881,9 @@ scenario_reply() {
   reply=$(sql "select id from $MAIL where mailbox = 'drafts' order by id desc limit 1")
   check "in Slovak" equals "$(sql "select language from emails where id = $reply")" sk_SK
   check "to Jana, as a message's header has it (the field shows her pill, Jana Nováková)" equals "$(sql "select to_addresses from emails where id = $reply")" "Jana Nováková <jana.novakova@zoznam.sk>"
-  # Hers is still the current message while the reply is written: 3 seconds of it, and it's read.
-  check "open for more than 3 seconds while replying, Jana's is read" \
-    wait_for 4 log_since "email $dinner seen after 3 s"
+  # Hers is still the current message while the reply is written: 2.35 seconds of it, and it's read.
+  check "open for more than 2.35 seconds while replying, Jana's is read" \
+    wait_for 4 log_since "email $dinner seen after 2.35 s"
   shot 07-reply
   check "the draft has the quote of Jana's message, hidden as the reply's written" \
     bash -c "sqlite3 '$db' 'select body from emails where id = $reply' | grep -q '^> Ahoj,'"

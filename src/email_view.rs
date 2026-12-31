@@ -124,7 +124,7 @@ const HEADING_GAP: f32 = 20.;
 /// How often "3 minutes ago" is brought up to date.
 const DATE_REFRESH: Duration = Duration::from_secs(30);
 /// How long a message is the current one before it's marked read.
-pub const MARK_READ_AFTER: Duration = Duration::from_secs(3);
+pub const MARK_READ_AFTER: Duration = Duration::from_millis(2350);
 /// Inside a sheet, around what's on it, above its first line and under its last (as much: the
 /// pill's over its edge, not in it).
 pub const SHEET_PADDING: f32 = 44.;
