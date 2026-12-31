@@ -10,9 +10,8 @@ use anyhow::{Context as _, Result};
 use chrono::{DateTime, Duration, Utc};
 
 use crate::address::{self, Address};
-use crate::rich::TextFormat;
 use crate::spelling::Language;
-use crate::store::{ContactEdit, ContactId, Draft, Incoming, Mailbox, Store, ThreadId};
+use crate::store::{ContactEdit, ContactId, Draft, Incoming, Store, ThreadId};
 
 const ONDREJ: &str = "Ondrej Baláž <ondrej@balaz.example>";
 const KATARINA: &str = "Katarína Slováková <katarina@slovakova.example>";
@@ -281,23 +280,12 @@ pub fn add(store: &Store, now: DateTime<Utc>) -> Result<Vec<ContactId>> {
                 };
                 let from = address(message.from)?;
                 let id = store.insert_incoming(&Incoming {
-                    mailbox: Mailbox::Inbox,
                     thread,
                     seen: message.seen,
-                    from,
                     reply_to: message.reply_to,
                     to: &list(message.to),
                     cc: &list(message.cc),
-                    subject: scenario.subject,
-                    text: message.text,
-                    html: "",
-                    format: TextFormat::default(),
-                    remote_images: 0,
-                    received_at: at,
-                    jmap_id: None,
-                    bcc: "",
-                    message_id: None,
-                    references: "",
+                    ..super::plain(from, scenario.subject, message.text, at)
                 })?;
                 at += Duration::minutes(APART);
                 thread = store.thread_of(id)?;
@@ -353,6 +341,7 @@ pub fn add(store: &Store, now: DateTime<Utc>) -> Result<Vec<ContactId>> {
 mod tests {
     use super::*;
     use crate::memo::Memo;
+    use crate::store::Mailbox;
 
     #[test]
     fn the_scenarios_top_sort_through_each_with_the_memo_it_says() {

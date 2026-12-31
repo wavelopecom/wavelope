@@ -40,6 +40,47 @@ struct Sample {
     attachments: &'static [(&'static str, &'static str, Content)],
 }
 
+impl Sample {
+    fn incoming(&self, received_at: DateTime<Utc>) -> Incoming<'_> {
+        let from = Address::new(self.from.0, self.from.1);
+        Incoming {
+            mailbox: self.mailbox,
+            seen: self.seen,
+            to: self.to,
+            remote_images: self.remote_images,
+            ..plain(from, self.subject, self.body, received_at)
+        }
+    }
+}
+
+/// A message to me in the inbox, read, with only text: what the sample's others differ from.
+fn plain<'a>(
+    from: Address,
+    subject: &'a str,
+    text: &'a str,
+    received_at: DateTime<Utc>,
+) -> Incoming<'a> {
+    Incoming {
+        jmap_id: None,
+        bcc: "",
+        mailbox: Mailbox::Inbox,
+        thread: None,
+        seen: true,
+        from,
+        reply_to: "",
+        to: ME,
+        cc: "",
+        subject,
+        text,
+        html: "",
+        format: TextFormat::default(),
+        remote_images: 0,
+        received_at,
+        message_id: None,
+        references: "",
+    }
+}
+
 /// A message sent from here, with its language's signature.
 struct SentSample {
     to: &'static str,
@@ -804,23 +845,10 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                 .find(|(subject, _, _)| *subject == sample.subject)
                 .map_or(("", ""), |&(_, cc, reply_to)| (cc, reply_to));
             let id = store.insert_incoming(&Incoming {
-                mailbox: sample.mailbox,
-                thread: None,
-                seen: sample.seen,
-                from: Address::new(sample.from.0, sample.from.1),
                 reply_to,
-                to: sample.to,
                 cc,
-                subject: sample.subject,
-                text: sample.body,
                 html: html_part(sample.subject),
-                format: TextFormat::default(),
-                remote_images: sample.remote_images,
-                received_at: ago(sample.hours_ago),
-                jmap_id: None,
-                bcc: "",
-                message_id: None,
-                references: "",
+                ..sample.incoming(ago(sample.hours_ago))
             })?;
             by_subject.insert(sample.subject, id);
             for (number, (name, mime_type, content)) in sample.attachments.iter().enumerate() {
@@ -849,47 +877,22 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
                  Notification {} of the sample archive.",
                 index + 1
             );
+            let from = Address::new("Forge", "notifications@forge.dev");
+            let received_at = ago(24. * (0.3 + index as f64 * NOTIFICATION_DAYS_APART));
             store.insert_incoming(&Incoming {
                 mailbox: Mailbox::Archive,
-                thread: None,
-                seen: true,
-                from: Address::new("Forge", "notifications@forge.dev"),
-                reply_to: "",
-                to: ME,
-                cc: "",
-                subject,
-                text: &body,
-                html: "",
-                format: TextFormat::default(),
                 remote_images: 1,
-                received_at: ago(24. * (0.3 + index as f64 * NOTIFICATION_DAYS_APART)),
-                jmap_id: None,
-                bcc: "",
-                message_id: None,
-                references: "",
+                ..plain(from, subject, &body, received_at)
             })?;
         }
         // The trash: a message deleted, and one of mine (a draft discarded is deleted for good).
-        let deleted = store.insert_incoming(&Incoming {
-            mailbox: Mailbox::Inbox,
-            thread: None,
-            seen: true,
-            from: Address::new("Sarah Miller", "sarah@millerlabs.io"),
-            reply_to: "",
-            to: ME,
-            cc: "",
-            subject: "Lunch moved to Thursday",
-            text: "Hey,\n\nSomething came up on Wednesday, can we do Thursday instead? Same \
-                   place, 12:30.\n\nSarah",
-            html: "",
-            format: TextFormat::default(),
-            remote_images: 0,
-            received_at: ago(24. * 6.),
-            jmap_id: None,
-            bcc: "",
-            message_id: None,
-            references: "",
-        })?;
+        let deleted = store.insert_incoming(&plain(
+            Address::new("Sarah Miller", "sarah@millerlabs.io"),
+            "Lunch moved to Thursday",
+            "Hey,\n\nSomething came up on Wednesday, can we do Thursday instead? Same place, \
+             12:30.\n\nSarah",
+            ago(24. * 6.),
+        ))?;
         let trash = |id| -> Result<()> {
             let thread = store.thread_of(id)?.context("the message is gone")?;
             store.set_thread_state(thread, ThreadState::at(Mailbox::Trash))?;
@@ -899,23 +902,14 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
         // As the server has mine sent from elsewhere: nothing waiting to be sent.
         let mine = store.insert_incoming(&Incoming {
             mailbox: Mailbox::Sent,
-            thread: None,
-            seen: true,
-            from: Address::new("Me", "me@example.com"),
-            reply_to: "",
             to: "Sarah Miller <sarah@millerlabs.io>",
-            cc: "",
-            subject: "Parking on Thursday",
-            text: "Hi Sarah,\n\nThe garage is closed on Thursday: park on the street, the blue \
-                   zone is free after noon.",
-            html: "",
-            format: TextFormat::default(),
-            remote_images: 0,
-            received_at: ago(24. * 5.),
-            jmap_id: None,
-            bcc: "",
-            message_id: None,
-            references: "",
+            ..plain(
+                Address::new("Me", "me@example.com"),
+                "Parking on Thursday",
+                "Hi Sarah,\n\nThe garage is closed on Thursday: park on the street, the blue zone \
+                 is free after noon.",
+                ago(24. * 5.),
+            )
         })?;
         trash(mine)?;
         let flag = |address: &str, approved, news, blocked| -> Result<()> {
@@ -971,25 +965,7 @@ pub fn seed_at(store: &Store, now: DateTime<Utc>) -> Result<()> {
             ago(5.),
         )?;
         for sample in NEWS_KEPT {
-            store.insert_incoming(&Incoming {
-                mailbox: sample.mailbox,
-                thread: None,
-                seen: sample.seen,
-                from: Address::new(sample.from.0, sample.from.1),
-                reply_to: "",
-                to: sample.to,
-                cc: "",
-                subject: sample.subject,
-                text: sample.body,
-                html: "",
-                format: TextFormat::default(),
-                remote_images: sample.remote_images,
-                received_at: ago(sample.hours_ago),
-                jmap_id: None,
-                bcc: "",
-                message_id: None,
-                references: "",
-            })?;
+            store.insert_incoming(&sample.incoming(ago(sample.hours_ago)))?;
         }
         Ok(())
     })
