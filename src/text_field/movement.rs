@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use gpui::{Context, Pixels, Point, Window, point, px};
-use unicode_segmentation::UnicodeSegmentation;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 use super::layout::FieldLayout;
 use super::{
@@ -88,18 +88,11 @@ impl TextField {
     }
 
     pub(super) fn previous_boundary(&self, offset: usize) -> usize {
-        self.content
-            .grapheme_indices(true)
-            .rev()
-            .find_map(|(index, _)| (index < offset).then_some(index))
-            .unwrap_or(0)
+        previous_boundary(&self.content, offset)
     }
 
     pub(super) fn next_boundary(&self, offset: usize) -> usize {
-        self.content
-            .grapheme_indices(true)
-            .find_map(|(index, _)| (index > offset).then_some(index))
-            .unwrap_or(self.content.len())
+        next_boundary(&self.content, offset)
     }
 
     pub(super) fn previous_word_start(&self, offset: usize) -> usize {
@@ -414,6 +407,18 @@ pub(super) fn one_for_each_line(paragraphs: &mut Vec<Paragraph>, text: &str) {
     paragraphs.resize(text.split('\n').count(), Paragraph::default());
 }
 
+/// Where the letter before `offset` starts, whatever it's made of (`é` in two, a flag).
+fn previous_boundary(text: &str, offset: usize) -> usize {
+    let before = GraphemeCursor::new(offset, text.len(), true).prev_boundary(text, 0);
+    before.ok().flatten().unwrap_or(0)
+}
+
+/// Where the letter at `offset` ends.
+fn next_boundary(text: &str, offset: usize) -> usize {
+    let after = GraphemeCursor::new(offset, text.len(), true).next_boundary(text, 0);
+    after.ok().flatten().unwrap_or(text.len())
+}
+
 /// Where ⌃A goes: the start of the paragraph, or of the previous one when already at a start.
 fn previous_paragraph_start(text: &str, offset: usize) -> usize {
     match paragraph_start(text, offset) {
@@ -433,6 +438,22 @@ fn next_paragraph_end(text: &str, offset: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrows_go_by_whole_letters() {
+        let text = "e\u{301}a\r\n👩‍👩‍👧🇸🇰🇨🇿 č👍🏽\u{FFFC}x";
+        let starts: Vec<usize> = (text.grapheme_indices(true).map(|(at, _)| at))
+            .chain([text.len()])
+            .collect();
+        // From inside a letter too (one made of several), to its ends.
+        for offset in (0..=text.len()).filter(|at| text.is_char_boundary(*at)) {
+            let before = starts.iter().rfind(|&&at| at < offset);
+            let after = starts.iter().find(|&&at| at > offset);
+            assert_eq!(previous_boundary(text, offset), *before.unwrap_or(&0));
+            assert_eq!(next_boundary(text, offset), *after.unwrap_or(&text.len()));
+        }
+        assert_eq!((previous_boundary("", 0), next_boundary("", 0)), (0, 0));
+    }
 
     #[test]
     fn ctrl_a_and_ctrl_e_go_on_to_the_next_paragraph() {

@@ -12,9 +12,9 @@ use gpui::{
 };
 
 use super::TextField;
-use super::movement::paragraph_at;
+use super::movement::{paragraph_at, paragraph_start};
 use super::pictures::{self, Shown};
-use crate::rich::{self, Kind, Paragraph, Span};
+use crate::rich::{self, Kind, Paragraph};
 use crate::theme::{self, theme};
 
 /// The shaped text from the last paint, one entry per hard line ("\n"-separated).
@@ -206,11 +206,8 @@ impl FieldLayout {
     }
 
     pub(super) fn line_for_offset(&self, offset: usize) -> &HardLine {
-        self.lines
-            .iter()
-            .rev()
-            .find(|line| line.start <= offset)
-            .unwrap_or(&self.lines[0])
+        let next = self.lines.partition_point(|line| line.start <= offset);
+        &self.lines[next.saturating_sub(1)]
     }
 
     /// The height of the row `offset` is on.
@@ -1011,6 +1008,22 @@ struct RunContext<'a> {
     drawn: &'a [Range<usize>],
 }
 
+/// Of `items` along `text`, those over `range`, a line of it or a part of one: they're in order,
+/// each in one line, so they're looked for from the start of this one, not of the text.
+fn over<'a, T>(
+    items: &'a [T],
+    range_of: impl Fn(&T) -> &Range<usize>,
+    text: &str,
+    range: &Range<usize>,
+) -> Vec<&'a T> {
+    let line = paragraph_start(text, range.start);
+    let first = items.partition_point(|item| range_of(item).start < line);
+    (items[first..].iter())
+        .take_while(|item| range_of(item).start < range.end)
+        .filter(|item| range.start < range_of(item).end)
+        .collect()
+}
+
 /// The text runs over `range` of the field's text: its spans, misspellings, composed text and
 /// muted parts.
 fn runs(
@@ -1029,17 +1042,17 @@ fn runs(
     } = context;
     let marked = field.marked_range.as_ref();
     // Of what the text has all along it, what's over this stretch: each run looks through that.
-    let over = |other: &&Range<usize>| other.start < range.end && range.start < other.end;
-    let over_range = |ranges: &'_ [Range<usize>]| -> Vec<Range<usize>> {
-        ranges.iter().filter(over).cloned().collect()
+    let spans = over(&field.spans, |span| &span.range, &field.content, &range);
+    let drawn = over(drawn, |drawn| drawn, &field.content, &range);
+    let misspelled = over(&field.misspelled, |word| word, &field.content, &range);
+    // A few, over many lines each.
+    let parts = |parts: &[Range<usize>]| -> Vec<Range<usize>> {
+        (parts.iter())
+            .filter(|part| part.start < range.end && range.start < part.end)
+            .cloned()
+            .collect()
     };
-    let spans: Vec<&Span> = (field.spans.iter())
-        .filter(|span| over(&&span.range))
-        .collect();
-    let drawn = over_range(drawn);
-    let misspelled = over_range(&field.misspelled);
-    let muted_parts = over_range(&field.muted);
-    let faint_parts = over_range(&field.faint);
+    let (muted_parts, faint_parts) = (parts(&field.muted), parts(&field.faint));
     let mut runs = Vec::new();
     let mut run_start = range.start;
     let first = boundaries.partition_point(|&boundary| boundary <= range.start);
@@ -1071,7 +1084,7 @@ fn runs(
         }
         // Room for an image drawn: in the system's font (where its letters are as wide as
         // `pictures::room` reckons), and nothing of it shows.
-        if drawn.iter().any(within) {
+        if drawn.iter().copied().any(within) {
             runs.push(TextRun {
                 len: run.len(),
                 font: Font {
@@ -1087,7 +1100,7 @@ fn runs(
             continue;
         }
         let is_marked = marked.is_some_and(within);
-        let is_misspelled = misspelled.iter().any(within);
+        let is_misspelled = misspelled.iter().copied().any(within);
         let is_muted = muted || style.image || muted_parts.iter().any(within);
         let is_faint = faint_parts.iter().any(within);
         // The em space an image's picture is drawn over: in the system's font, where it's an em
