@@ -307,11 +307,8 @@ impl FieldLayout {
     /// Highlight rectangles for a selection, relative to the text origin.
     pub(super) fn selection_rects(&self, range: Range<usize>) -> Vec<Bounds<Pixels>> {
         let mut rects = Vec::new();
-        for line in &self.lines {
-            let line_end = line.start + line.len;
-            if range.end < line.start || range.start > line_end {
-                continue;
-            }
+        let first = (self.lines).partition_point(|line| line.start + line.len < range.start);
+        for line in (self.lines[first..].iter()).take_while(|line| line.start <= range.end) {
             if let Some(figure) = &line.figure {
                 let origin = point(line.indent, line.y);
                 rects.extend(

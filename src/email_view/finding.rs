@@ -5,10 +5,11 @@
 //! message's count goes under its writer (`margin.rs`), and each match is ticked along the
 //! window's right edge, the part of the thread on the page a shade behind them (`render_ticks`).
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use gpui::{AnyElement, App, Bounds, Context, Entity, Pixels, div, prelude::*, px};
+use gpui::{AnyElement, App, Bounds, Context, Entity, Pixels, Size, div, prelude::*, px, size};
 
 use super::scrolling::{Destination, offset_to_show};
 use super::{EmailView, GAP};
@@ -45,6 +46,15 @@ pub(super) struct Finding {
     /// The column glides to the match gone to once it's laid out (a quote just shown isn't), if
     /// it's off the page.
     glide: bool,
+    /// Where they are in the column, once they're all laid out (`tops`).
+    laid_out: RefCell<Option<LaidOut>>,
+}
+
+/// Where each match is in a column `size` big, its top (`EmailView::place_of`): worked out again
+/// only once the column's another size, not for thousands of a letter in every frame.
+struct LaidOut {
+    size: Size<Pixels>,
+    tops: Vec<Option<Pixels>>,
 }
 
 /// A match.
@@ -94,6 +104,7 @@ impl EmailView {
             current,
             wrapped: None,
             glide: false,
+            laid_out: RefCell::default(),
         });
         self.go_to_found(cx);
     }
@@ -148,6 +159,7 @@ impl EmailView {
             finding.current = last.map(|last| finding.current.unwrap_or(0).min(last));
             finding.counts = counts(&found);
             finding.found = found;
+            finding.laid_out.take();
         }
         self.mark_found(cx);
     }
@@ -319,6 +331,24 @@ impl EmailView {
         ))
     }
 
+    /// Where the top of each match of `finding` is in the column, which is `size` big.
+    fn tops(&self, finding: &Finding, size: Size<Pixels>, cx: &App) -> Vec<Option<Pixels>> {
+        let mut laid_out = finding.laid_out.borrow_mut();
+        if let Some(known) = laid_out.as_ref().filter(|known| known.size == size) {
+            return known.tops.clone();
+        }
+        let tops: Vec<Option<Pixels>> = (finding.found.iter())
+            .map(|found| Some(self.place_of(found, cx)?.top()))
+            .collect();
+        // One not laid out yet is asked for again with the next frame.
+        let all = tops.iter().all(Option::is_some);
+        *laid_out = all.then(|| LaidOut {
+            size,
+            tops: tops.clone(),
+        });
+        tops
+    }
+
     /// Each frame, before the column glides: where the match gone to puts the column (the
     /// subject's, at its top), and once it's laid out, the glide to it if it's off the page.
     pub(super) fn follow_found(&mut self, cx: &App) {
@@ -392,10 +422,11 @@ impl EmailView {
         // One for all those on a point of the edge (a letter's in a long thread are thousands),
         // and the one gone to always.
         let mut drawn = HashSet::new();
-        let ticks = (finding.found.iter().enumerate()).filter_map(|(index, found)| {
-            let place = self.place_of(found, cx)?;
+        let tops = self.tops(finding, size(page.size.width, whole), cx);
+        let ticks = (finding.found.iter().zip(tops).enumerate()).filter_map(|(index, at)| {
+            let (found, top) = at;
             let current = finding.current == Some(index);
-            let at = on_track(place.top() - page.top());
+            let at = on_track(top? - page.top());
             if !drawn.insert(at.as_f32().round() as i32) && !current {
                 return None;
             }
