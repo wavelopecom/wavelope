@@ -847,7 +847,10 @@ fn drafts_are_saved_replaced_deleted_and_put_back() {
         first["id"], second["id"],
         "a new revision replaces the last"
     );
-    assert_eq!(first["messageId"], second["messageId"], "the same message");
+    assert_ne!(
+        first["messageId"], second["messageId"],
+        "a revision has a Message-ID of its own: another Mac's isn't taken for it"
+    );
 
     let gone = live.store.delete_draft(id).unwrap().unwrap();
     live.cycle();

@@ -322,6 +322,15 @@ pub enum ComposeEvent {
     Sent { id: EmailId },
 }
 
+/// The draft being written was sent, changed or deleted in another app (or here, from Drafts).
+#[derive(Clone, Copy, Default)]
+struct Gone {
+    /// What's written since is kept as another draft: it's gone for good, whatever's put back.
+    replaced: bool,
+    /// Since when ⌘Return pointed at it, instead of sending: the next one sends.
+    pointed: Option<Instant>,
+}
+
 /// Where a message is written: on a page of its own, which scrolls; or at the bottom of a
 /// thread, in the thread's column (`ScrollHandle` is the column's).
 pub enum Place {
@@ -337,6 +346,10 @@ pub struct ComposeView {
     forward_of: Option<EmailId>,
     /// What the database holds for the draft.
     saved: Option<Draft>,
+    /// The draft it was is no longer here: said over the band (`band.rs`).
+    gone: Option<Gone>,
+    /// How tall that is there, as it was drawn last.
+    gone_height: Rc<Cell<f32>>,
     /// What writing started with, and its files' names: none for a draft gone on with.
     started: Option<(Draft, Vec<String>)>,
     /// Since when something written waits to be saved.
@@ -663,6 +676,8 @@ impl ComposeView {
             in_reply_to: draft.in_reply_to,
             forward_of,
             saved: start.draft_id.map(|_| draft.clone()),
+            gone: None,
+            gone_height: Rc::default(),
             started: None,
             unsaved_since: None,
             to,
@@ -738,6 +753,7 @@ impl ComposeView {
     /// What it shows from the database besides the draft, as it is now: the contacts, my
     /// signature and what the server takes. Any may change while it's written.
     fn read_again(&mut self, cx: &mut Context<Self>) {
+        self.look_for_draft(cx);
         let contacts = cx.store().contacts();
         if let Some(contacts) = contacts.log_err("read the contacts") {
             self.contacts = contacts;
@@ -1577,6 +1593,9 @@ impl ComposeView {
         if self.draft_id != Some(id) {
             log::debug!("saved draft {id}");
         }
+        if self.draft_id.is_some_and(|before| before != id) {
+            self.gone.get_or_insert_default().replaced = true;
+        }
         // Which message it forwards, for an agent it's sent to (`Store::agent_question`).
         if let Some(original) = self.forward_of.filter(|_| self.draft_id != Some(id)) {
             (cx.store().set_forward_of(id, original)).log_err("keep what's forwarded");
@@ -1598,6 +1617,18 @@ impl ComposeView {
             let in_drafts = cx.store().in_drafts(id);
             in_drafts.log_err("look for the draft").unwrap_or(true)
         })
+    }
+
+    /// Notes whether its draft is still one here (`Gone`): deleted here and put back, it is again.
+    fn look_for_draft(&mut self, cx: &App) {
+        if self.finished || self.gone.is_some_and(|gone| gone.replaced) {
+            return;
+        }
+        let gone = self.draft_id.is_some() && !self.still_draft(cx);
+        if gone && self.gone.is_none() {
+            log::info!("the draft being written is gone: sent, changed or deleted elsewhere");
+        }
+        self.gone = gone.then(|| self.gone.unwrap_or_default());
     }
 
     /// Done for now: keeps what's written as a draft, and drops a draft that's been emptied, or
@@ -1751,6 +1782,16 @@ impl ComposeView {
 
     fn send(&mut self, _: &Send, window: &mut Window, cx: &mut Context<Self>) {
         if self.finished {
+            return;
+        }
+        // Sent in another app, it'd go twice: said first.
+        self.look_for_draft(cx);
+        if let Some(gone) = self.gone.as_mut()
+            && gone.pointed.is_none()
+        {
+            gone.pointed = Some(crate::now(cx));
+            log::info!("refused sending: its draft is gone");
+            cx.notify();
             return;
         }
         // Saved first, as it is (sent as it started, all the same): a save still to come would
@@ -2319,6 +2360,7 @@ impl Render for ComposeView {
                 debug_log(format_args!("{done} the {} row", field.name()));
             }
         }
+        self.keep_above_band(cx);
         // The heading's menu is the text's: it goes with the cursor.
         if self.band_menu == Some(BandMenu::Heading) && self.text_in_use(window, cx).is_none() {
             self.band_menu = None;

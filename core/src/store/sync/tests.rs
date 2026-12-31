@@ -850,29 +850,78 @@ fn a_draft_put_back_as_its_server_copy_was_destroyed_goes_to_the_server_again() 
     assert_eq!(store.pending_changes(id).unwrap(), ["draft"]);
 }
 
-#[test]
-fn a_draft_gets_a_message_id_for_the_server_kept_for_its_revisions() {
-    let (store, _) = store();
-    let draft = Draft {
+/// A draft to Jana saying `body`.
+fn to_jana(body: &str) -> Draft {
+    Draft {
         to: "jana@example.sk".into(),
         cc: String::new(),
         bcc: String::new(),
         subject: "Hi".into(),
-        body: "Hi.".into(),
+        body: body.into(),
         rich: None,
         language: Language::EnglishUs,
         in_reply_to: None,
+    }
+}
+
+#[test]
+fn a_draft_gets_a_message_id_for_each_revision_kept_while_its_tried_again() {
+    let (store, _) = store();
+    let save = |id, minutes| {
+        let id = store.save_draft(id, &to_jana("Hi."), at(minutes)).unwrap();
+        let mut due = store.due_changes(Utc::now(), 10).unwrap();
+        assert_eq!(due.len(), 1);
+        (id, due.remove(0))
     };
-    let id = store.save_draft(None, &draft, at(0)).unwrap();
-    let first = store.outgoing(id).unwrap().unwrap();
+    let as_sent = |pending: &Pending| store.outgoing_draft(pending).unwrap().unwrap();
+    let (id, pending) = save(None, 0);
+    let first = as_sent(&pending);
     assert!(first.message_id.starts_with('<') && first.message_id.ends_with("@example.com>"));
-    store.save_draft(Some(id), &draft, at(1)).unwrap();
-    assert_eq!(
-        store.outgoing(id).unwrap().unwrap().message_id,
-        first.message_id
-    );
     assert_eq!(first.role, Role::Draft);
     assert_eq!(first.mailbox, Mailbox::Drafts);
+    // Tried, the answer lost, and saved again since: found by the same one.
+    store.tried(pending.id).unwrap();
+    let (_, again) = save(Some(id), 1);
+    assert_eq!(as_sent(&again).message_id, first.message_id);
+    // Saved while that was on its way, and that one's answer known: a new revision.
+    store.tried(again.id).unwrap();
+    let (_, next) = save(Some(id), 2);
+    assert_eq!(next.attempts, 2);
+    store.draft_saved(&again).unwrap();
+    let next = store.due_changes(Utc::now(), 10).unwrap().remove(0);
+    assert_eq!(next.attempts, 0);
+    assert_ne!(as_sent(&next).message_id, first.message_id);
+}
+
+#[test]
+fn a_draft_edited_here_and_on_another_mac_is_kept_as_both() {
+    let (store, map) = store();
+    let mut theirs = server("D1", "X", &["D"], "me@example.com", 0);
+    (theirs.message_id, theirs.keywords) = (Some("<one@example.com>".into()), ids(&["$draft"]));
+    let id = import(&store, &map, &theirs);
+    // Edited here, offline. On another Mac too: D2 took D1's place, with its Message-ID (an app
+    // that keeps it) or not.
+    store
+        .save_draft(Some(id), &to_jana("Mine."), at(1))
+        .unwrap();
+    for (jmap_id, message_id) in [("D2", "<one@example.com>"), ("D3", "<three@example.com>")] {
+        let before = theirs.jmap_id.clone();
+        store.server_destroyed(&before).unwrap();
+        theirs = server(jmap_id, jmap_id, &["D"], "me@example.com", 2);
+        (theirs.message_id, theirs.keywords) = (Some(message_id.into()), ids(&["$draft"]));
+        theirs.text = format!("Theirs, {jmap_id}.");
+        assert!(matches!(
+            brought_in(&store, &map, &theirs).unwrap(),
+            Imported::Added(_)
+        ));
+        let drafts = store.emails_after(Mailbox::Drafts, None, 10).unwrap();
+        let mut said: Vec<&str> = drafts.iter().map(|it| it.preview.as_str()).collect();
+        said.sort_unstable();
+        assert_eq!(said, ["Mine.", format!("Theirs, {jmap_id}.").as_str()]);
+        // Mine goes to the server as a draft of its own, and takes nothing of theirs away.
+        assert_eq!(store.server_copy(id).unwrap().unwrap().jmap_id, None);
+        assert_eq!(store.pending_changes(id).unwrap(), ["draft"]);
+    }
 }
 
 #[test]

@@ -633,7 +633,7 @@ impl Engine {
     /// destroyed, which the server's copy can't be changed but replaced. Tried again after it
     /// failed, revisions the server made without telling us (its answer lost) go too.
     fn send_draft(&mut self, client: &Client, pending: &Pending) -> Result<()> {
-        let Some(mut outgoing) = self.store().outgoing(pending.email)? else {
+        let Some(mut outgoing) = self.store().outgoing_draft(pending)? else {
             return self.store().acknowledge(pending.id);
         };
         if outgoing.role != Role::Draft {
@@ -694,7 +694,7 @@ impl Engine {
                 // Deleted or sent while the save was in flight.
                 store.retire_draft(pending.email, &jmap_id)?;
             }
-            store.acknowledge(pending.id)?;
+            store.draft_saved(pending)?;
             Ok(here)
         })?;
         if still_here {

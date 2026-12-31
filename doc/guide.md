@@ -133,6 +133,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 ### Writing
 
 - A new message is a page under Writings. A reply is written at the bottom of its thread. Escape or `⌘W` closes it and keeps the draft, unless nothing was written. If saving fails, the editor stays open with the error.
+- A draft sent, changed or deleted in another app while it's open here is said to be so over the band at the bottom. What's written goes on as a draft of its own. The first `⌘Return` only points at that, as the message may have gone already, and the next one sends it.
 - A new message or a forward sent goes on to its own page, in Sent, and Escape from there is Sent, with it selected. A reply stays in its thread, under Sent if it was opened from Drafts. A new message or a forward closed instead, with a draft kept, goes on to Drafts.
 - A reply closed with a draft kept shows as "Draft" under the message it answers, with what's written in it. A click on it, or `r` on that message, goes on with it instead of starting another. With several, it's the one written last, and the others are in Drafts. If it's being written in another window, that window comes to the front.
 - There's one reply, to everyone: the Reply-To (unless that's only me) or sender in To, everyone else in Cc, without me and anyone blocked. A follow-up to my own goes to whom it went, never its Bcc.
@@ -342,7 +343,7 @@ security add-generic-password -s "Wavelope: https://api.fastmail.com" -a you@fas
 - `$seen`, `$answered`, `$junk` and `$notjunk` go both ways. `wavelope_trashed_from_…`, `wavelope_blocked_from_…` and `wavelope_spam_from_…` say where a thread was before.
 - Someone I've written to from another app comes in approved.
 
-**Sending.** A draft is saved on the server as it's saved here, its files uploaded first. After a send whose answer was lost, the message is looked for by its Message-ID, wherever it is now, and whether the server has it to send, so it isn't sent twice. One the server is over a minute with is left to it for 5 minutes. Mail goes as the server's identity for its From address. A send the server refuses waits and says why.
+**Sending.** A draft is saved on the server as it's saved here, its files uploaded first. Edited on two Macs before they've synced, it's kept as two drafts. After a send whose answer was lost, the message is looked for by its Message-ID, wherever it is now, and whether the server has it to send, so it isn't sent twice. One the server is over a minute with is left to it for 5 minutes. Mail goes as the server's identity for its From address. A send the server refuses waits and says why.
 
 **Records.** What isn't mail is kept on the server too, so another Mac has it: contacts worth keeping, signatures, language rules, the spellchecker's words, three settings (diacritics as you type, full dates, small square images) and when threads went to the Trash. Each is a message in a mailbox called Wavelope, which some apps show. The later revision wins between two Macs, and deleting a contact leaves a tombstone for 90 days. See [doc/remote-sync.md](remote-sync.md).
 

@@ -116,6 +116,11 @@ pub fn blocked_words(blocked: &[Sender]) -> String {
     format!("You blocked {names}: take them out, or unblock them, to send it.")
 }
 
+/// Said of a draft that's no longer here while it's written (`Store::in_drafts`): what's written
+/// is kept, as another. The first Send only points at it, as it may have been sent already.
+pub const DRAFT_GONE: &str =
+    "This draft was sent, changed or deleted in another app. Sending makes a new message.";
+
 /// Whether there's nothing in `draft` to keep. Its files aside.
 pub fn is_blank(draft: &Draft) -> bool {
     draft.to.is_empty()

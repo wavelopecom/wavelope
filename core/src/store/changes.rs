@@ -505,7 +505,8 @@ impl Store {
             Change::Destroy(_) => None,
         };
         // A save of the draft tried before may have been made on the server, its answer lost: the
-        // one that takes its place still looks for it (`Engine::send_draft`, `written_here`).
+        // one that takes its place still looks for it (`Engine::send_draft`, `written_here`), by
+        // the Message-ID it was tried with (`outgoing_draft`).
         let attempts: u32 = match change {
             Change::Draft => (self.connection)
                 .prepare_cached(

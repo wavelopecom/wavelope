@@ -10,6 +10,9 @@
 //! button is pressed in while the selection has what it does (`TextField::formats`), the
 //! heading's showing its level, and with the cursor in To, Cc, Bcc or Subject they're dimmed. The
 //! heading's and the language's open a menu above them; Escape or a click elsewhere closes it.
+//!
+//! Over it, and staying on the page with it, what there is to know before sending: that the draft
+//! was sent, changed or deleted in another app meanwhile.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -17,7 +20,7 @@ use std::rc::Rc;
 use gpui::{
     Anchor, AnyElement, App, Bounds, ClickEvent, ColorSpace, Context, Element, ElementId,
     GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, MouseButton, MouseDownEvent,
-    Pixels, ScrollHandle, SharedString, Stateful, Window, anchored, deferred, div, fill,
+    Pixels, ScrollHandle, SharedString, Stateful, Window, anchored, canvas, deferred, div, fill,
     linear_color_stop, linear_gradient, point, prelude::*, px, size, svg,
 };
 
@@ -26,16 +29,20 @@ use crate::confirm::{self, About};
 use crate::debug_log;
 use crate::email_view::SHEET_PADDING;
 use crate::layout;
+use crate::shake;
 use crate::spelling::{self, Language};
 use crate::text_field::{Format, Formats};
 use crate::theme::{self, Theme, UI_SCALE, ui_px};
 use crate::ui::{self, ButtonKind, icon};
+use wavelope_core::writing::DRAFT_GONE;
 
 /// Between the signature and the band.
 const ABOVE: f32 = 30.;
 /// Inside it, above and below its buttons, and at its ends.
 const PADDING_Y: f32 = 10.;
 const PADDING_X: f32 = 12.;
+/// Above and below what's said over it (`ComposeView::render_gone`).
+const GONE_PADDING: f32 = 9.;
 /// Its buttons' height: a key button's.
 const BUTTON: f32 = 34. * UI_SCALE;
 /// How tall it is, its hairline too: what the text keeps the cursor above while it's stuck at
@@ -163,8 +170,6 @@ impl ComposeView {
         let band = div()
             .id("compose band")
             .relative()
-            .mt(px(ABOVE))
-            .mx(px(-SHEET_PADDING))
             .px(px(PADDING_X))
             .py(px(PADDING_Y))
             .flex()
@@ -173,14 +178,6 @@ impl ComposeView {
             .bg(theme.compose_band)
             .border_t_1()
             .border_color(theme.separator)
-            // Over the text when it's stuck: the text under it takes no clicks, and the sheet
-            // doesn't take the cursor to the text's end.
-            .occlude()
-            .cursor_default()
-            .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                window.prevent_default();
-                cx.stop_propagation();
-            })
             .child(self.render_language(theme, cx))
             .child(hairline(theme).mx(px(6.)))
             .child(self.render_formatting(formats, writing, theme, cx))
@@ -190,14 +187,98 @@ impl ComposeView {
             .child(self.render_bin(theme, cx))
             .child(send)
             .children(layout::logged("band"));
+        let foot = div()
+            .mt(px(ABOVE))
+            .mx(px(-SHEET_PADDING))
+            // Over the text when it's stuck: the text under it takes no clicks, and the sheet
+            // doesn't take the cursor to the text's end.
+            .occlude()
+            .cursor_default()
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+            })
+            .children(self.render_gone(theme, window, cx))
+            .child(band);
         Sticky {
-            child: band.into_any_element(),
+            child: foot.into_any_element(),
             scroll: self.scroll.clone(),
             sheet: self.sheet_bounds.clone(),
             stuck: self.band_stuck.clone(),
             shadow: theme.sheet_shadow,
         }
         .into_any_element()
+    }
+
+    /// Over the band, that the draft is gone from here (`Gone`): it shakes as ⌘Return points at it.
+    fn render_gone(
+        &self,
+        theme: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let Some(gone) = self.gone else {
+            self.gone_height.set(0.);
+            return None;
+        };
+        let aside = (gone.pointed.filter(|_| !cx.reduce_motion())).map_or(0., |since| {
+            let elapsed = crate::now(cx).saturating_duration_since(since);
+            if elapsed < shake::DURATION {
+                window.request_animation_frame();
+            }
+            shake::at(elapsed)
+        });
+        let height = self.gone_height.clone();
+        let note = div()
+            .relative()
+            .px(px(SHEET_PADDING))
+            .py(px(GONE_PADDING))
+            .bg(theme.danger_background)
+            .border_t_1()
+            .border_color(theme.danger_border)
+            .text_size(ui_px(14.))
+            .line_height(ui_px(20.))
+            .text_color(theme.danger)
+            .child(
+                canvas(
+                    move |bounds, window, _| {
+                        // The cursor's kept above it from the next frame on.
+                        if height.replace(bounds.size.height.as_f32()) == 0. {
+                            window.request_animation_frame();
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .child(
+                div()
+                    .relative()
+                    .left(px(aside))
+                    .flex()
+                    .items_start()
+                    .gap(px(9.))
+                    .child(div().flex_none().pt(px(1.)).child(icon(
+                        "icons/shield-alert.svg",
+                        17.,
+                        theme.danger,
+                    )))
+                    .child(div().min_w_0().child(DRAFT_GONE)),
+            )
+            .children(layout::logged("draft gone note"));
+        Some(note.into_any_element())
+    }
+
+    /// The text keeps the cursor above the band as it's now, with what's over it.
+    pub(super) fn keep_above_band(&self, cx: &mut Context<Self>) {
+        let room = HEIGHT + self.gone_height.get();
+        let quote = self.under_signature.as_ref().map(|(field, _)| field);
+        for field in quote.into_iter().chain([&self.body]) {
+            field.update(cx, |field, _| field.set_room_below(room));
+        }
     }
 
     /// The language, as the contact editor's dropdown: its icon, its two letters, a chevron. A

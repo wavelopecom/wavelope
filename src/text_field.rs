@@ -582,6 +582,11 @@ impl TextField {
         self
     }
 
+    /// `keep_above`, changed: from the next scroll to the cursor on.
+    pub fn set_room_below(&mut self, room: f32) {
+        self.bottom_room = px(room);
+    }
+
     /// Soft-wraps, grows with its text, and takes line breaks (for a body).
     pub fn multiline(self, scroll_handle: ScrollHandle) -> Self {
         let mut this = self.wrapping(scroll_handle);

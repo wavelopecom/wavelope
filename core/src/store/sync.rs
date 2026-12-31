@@ -713,10 +713,11 @@ impl Store {
     }
 
     /// The message of mine here, and what it is, that the server's `email` (a `role` there) is a
-    /// copy of, by its Message-ID: one the server isn't known to have, or one whose saving or
+    /// copy of, by its Message-ID: one sent the server isn't known to have, or one whose saving or
     /// sending was tried and the answer lost. That one may have its last draft's copy still, and
-    /// what was sent may be anywhere by now, or made and not sent yet. Mine that came to me too
-    /// is mail, not the copy sent.
+    /// what was sent may be anywhere by now, or made and not sent yet. Mine that came to me too is
+    /// mail, not the copy sent. A draft with nothing tried isn't it: the server's was made
+    /// elsewhere (another Mac's revision of it), and comes in as a draft of its own.
     fn written_here(&self, email: &ServerEmail, role: Role) -> Result<Option<(EmailId, Role)>> {
         let Some(message_id) = &email.message_id else {
             return Ok(None);
@@ -730,7 +731,7 @@ impl Store {
             .prepare_cached(
                 "SELECT e.id, e.role FROM emails e
                  WHERE e.message_id = ?1 AND e.role <> 'received'
-                   AND ((e.role = ?2 AND e.jmap_id IS NULL)
+                   AND ((e.role = 'sent' AND ?2 = 'sent' AND e.jmap_id IS NULL)
                         OR EXISTS (SELECT 1 FROM pending_changes p
                                    WHERE p.email_id = e.id AND p.attempts > 0
                                      AND ((p.change = 'send' AND e.role = 'sent')
@@ -1232,6 +1233,18 @@ impl Store {
         Ok(())
     }
 
+    /// Draft change `pending` is done, the server's answer known. One that took its place while it
+    /// was on its way starts anew: it has no lost try to look for (`outgoing_draft`).
+    pub fn draft_saved(&self, pending: &Pending) -> Result<()> {
+        self.acknowledge(pending.id)?;
+        self.connection
+            .prepare_cached(
+                "UPDATE pending_changes SET attempts = 0 WHERE email_id = ?1 AND change = 'draft'",
+            )?
+            .execute([pending.email])?;
+        Ok(())
+    }
+
     /// Change `id` isn't to be tried again before `at`: its answer was lost, and the server may
     /// be at it still.
     pub fn try_again_at(&self, id: i64, at: DateTime<Utc>) -> Result<()> {
@@ -1374,9 +1387,24 @@ impl Store {
         Ok(())
     }
 
+    /// The draft change `pending` saves, as `outgoing`, with a Message-ID of this revision's own:
+    /// a new one as it's first tried, the same as it's tried again, which finds what a try whose
+    /// answer was lost made. So another Mac's revision of the draft is never taken for one made
+    /// here (`written_here`).
+    pub fn outgoing_draft(&self, pending: &Pending) -> Result<Option<Outgoing>> {
+        self.in_transaction(|store| {
+            if pending.attempts == 0 {
+                store.connection.execute(
+                    "UPDATE emails SET message_id = NULL WHERE id = ?1 AND role = 'draft'",
+                    [pending.email],
+                )?;
+            }
+            store.outgoing(pending.email)
+        })
+    }
+
     /// A draft or a message sent, as the server's to get it (`None` if it's gone). A draft
-    /// without a Message-ID gets one now, kept for its next revisions: the server's copy is
-    /// found by it.
+    /// without a Message-ID gets one now: the server's copy is found by it.
     pub fn outgoing(&self, id: EmailId) -> Result<Option<Outgoing>> {
         self.in_transaction(|store| {
             let Some(email) = store.email(id)? else {

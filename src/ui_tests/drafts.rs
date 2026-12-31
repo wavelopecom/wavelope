@@ -1,8 +1,9 @@
-//! A draft whose message changes under its editor: deleted on the server while it's written, what
-//! goes on being written is kept as a new draft (⌘W closes it, sending sends it), and one there's
-//! nothing left of to discard just closes. Sent from another window, ⇧⌘⌫ leaves the sent message
-//! alone. A forward whose files can't be kept isn't saved without them, nor sent: ⌘Return again
-//! sends it with them all. One of a message whose file is nowhere any more says so before it goes.
+//! A draft whose message changes under its editor: deleted on the server while it's written, the
+//! band says so, what goes on being written is kept as a new draft (⌘W closes it, the second
+//! ⌘Return sends it), and one there's nothing left of to discard just closes. Sent from another
+//! window, ⇧⌘⌫ leaves the sent message alone. A forward whose files can't be kept isn't saved
+//! without them, nor sent: ⌘Return again sends it with them all. One of a message whose file is
+//! nowhere any more says so before it goes.
 
 use std::time::Duration;
 
@@ -51,6 +52,9 @@ pub fn run(ui: &mut Ui) -> Checked {
     let id = write(ui, "Plans")?;
     delete_on_server(ui, id);
     ui.equals("gone from here too", drafts(ui, "Plans"), String::new())?;
+    let said = ui.at_since("draft gone note").is_some();
+    ui.check("said over the band", said)?;
+    ui.shot("draft-gone");
     ui.type_text(" again");
     ui.key_logs("cmd-w", "⌘W closes it", "closed compose")?;
     ui.equals("kept, whole", drafts(ui, "Plans"), "Hello again".into())?;
@@ -83,10 +87,24 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("cmd-shift-backspace", "⇧⌘⌫", "showed list")?;
     ui.equals("still sent", ui.mailbox_of(id), "sent".into())?;
 
-    ui.step("Deleted on the server, then sent: sent all the same");
+    ui.step(
+        "Gone from the server (sent in another app, maybe): ⌘Return points at that first, then sends it",
+    );
     let id = write(ui, "Sent anyway")?;
     delete_on_server(ui, id);
-    ui.key_logs("cmd-enter", "⌘Return sends it", "sent email")?;
+    ui.type_text(" there");
+    ui.advance(ms(1000));
+    ui.key_logs(
+        "cmd-enter",
+        "⌘Return doesn't send it",
+        "refused sending: its draft is gone",
+    )?;
+    ui.wait(ms(80));
+    ui.shot("draft-gone-pointed-at");
+    ui.wait(ms(500));
+    let kept = drafts(ui, "Sent anyway");
+    ui.equals("a draft still, whole", kept, "Hello there".into())?;
+    ui.key_logs("cmd-enter", "⌘Return again sends it", "sent email")?;
     let sent = ui.id_of("Sent anyway");
     ui.equals("in Sent", ui.mailbox_of(sent), "sent".into())?;
     ui.wait(ms(1300));
