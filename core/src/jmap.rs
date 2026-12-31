@@ -109,6 +109,23 @@ pub fn unreachable(error: &anyhow::Error) -> bool {
     })
 }
 
+/// Whether `error` is that the server wasn't reached at all, or stopped answering: there's no
+/// network, or none to it. What it answered, a refusal too, isn't.
+pub fn not_reached(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        if let Some(error) = cause.downcast_ref::<ureq::Error>() {
+            return matches!(
+                error,
+                ureq::Error::Io(_)
+                    | ureq::Error::Timeout(_)
+                    | ureq::Error::HostNotFound
+                    | ureq::Error::ConnectionFailed
+            );
+        }
+        cause.is::<std::io::Error>()
+    })
+}
+
 /// A method's error (`["error", {"type": …}, id]`): `kind` is its type, as RFC 8620 §3.6.2 and
 /// RFC 8621 name them (`notFound`, `cannotCalculateChanges`, `stateMismatch`, …).
 #[derive(Clone, Debug, Deserialize)]

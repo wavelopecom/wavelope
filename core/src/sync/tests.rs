@@ -3258,3 +3258,41 @@ fn an_offline_sync_tries_at_once_when_the_computer_wakes() {
     wake.send(Wake::Stop).unwrap();
     thread.join().unwrap();
 }
+
+#[test]
+fn offline_it_tries_every_half_a_minute_and_a_server_that_refuses_ever_less_often() {
+    let (_dir, _store, mut engine, heard) = offline(jmap::test_session(&[jmap::MAIL], false));
+    let mut backoff = super::BACKOFF.0;
+    let mut waits = |engine: &mut Engine, error: &anyhow::Error, times: usize| -> Vec<u64> {
+        (0..times)
+            .map(|_| engine.fail(error, &mut backoff).as_secs())
+            .collect()
+    };
+    let no_network = anyhow::Error::from(ureq::Error::HostNotFound).context("reaching the server");
+    assert_eq!(
+        waits(&mut engine, &no_network, 7),
+        [2, 4, 8, 16, 30, 30, 30]
+    );
+    // The server's there again, but busy, then refuses the token: it's left alone for longer.
+    let busy = anyhow::Error::from(jmap::HttpStatus {
+        status: 503,
+        body: String::new(),
+    });
+    assert_eq!(waits(&mut engine, &busy, 5), [30, 60, 120, 240, 300]);
+    let refused = anyhow::Error::from(jmap::Unauthorized);
+    assert_eq!(waits(&mut engine, &refused, 2), [300, 300]);
+    // The network's gone after that: no longer than half a minute.
+    let dropped = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
+    assert_eq!(waits(&mut engine, &dropped.into(), 2), [30, 30]);
+
+    // Tried again, it stays offline for Settings: it isn't connecting in between.
+    while heard.try_recv().is_ok() {}
+    assert!(engine.connect().is_err());
+    assert!(heard.try_recv().is_err());
+    engine.failed = None;
+    assert!(engine.connect().is_err());
+    assert!(matches!(
+        heard.try_recv(),
+        Ok(Event::Status(Status::Connecting))
+    ));
+}

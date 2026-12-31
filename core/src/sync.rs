@@ -50,8 +50,12 @@ const BATCH: usize = 50;
 const CHANGES: usize = 256;
 /// How many times a list that changes as it's gone through is begun again (`list_all`).
 const LISTING_TRIES: usize = 5;
-/// How long it waits after failing to reach the server: doubling from the first to the last.
+/// How long it waits after a pass failed: doubling from the first to the last, which spares a
+/// server that's busy, or refuses the token.
 const BACKOFF: (Duration, Duration) = (Duration::from_secs(2), Duration::from_secs(5 * 60));
+/// The longest it waits when the server isn't reached (`jmap::not_reached`): trying costs next to
+/// nothing then, and the network may be back any time.
+const OFFLINE_RETRY: Duration = Duration::from_secs(30);
 
 /// Where the sync is, for Settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -226,6 +230,8 @@ struct Engine {
     /// When a change was sent from here that the push stream hasn't told of yet (the first of
     /// them), in seconds since the epoch: a stream that doesn't within `ECHO` is deaf.
     echo: Option<i64>,
+    /// What the last pass failed with, till one goes well: the same again isn't logged.
+    failed: Option<String>,
     /// The server took a change in the pass of `send_changes` under way: the stream is to tell.
     accepted: bool,
     /// The server's mailboxes that are ours, by their ids there, and ours by theirs.
@@ -519,6 +525,7 @@ impl Engine {
             stop: Arc::new(AtomicBool::new(false)),
             push: None,
             echo: None,
+            failed: None,
             accepted: false,
             map: HashMap::new(),
             ours: HashMap::new(),
@@ -600,6 +607,7 @@ impl Engine {
             let timeout = match result {
                 Ok(()) => {
                     backoff = BACKOFF.0;
+                    self.failed = None;
                     match self.bringing_in() {
                         // More of the server's mail to bring in: at once, if nothing wakes it.
                         Some(status) => {
@@ -614,26 +622,7 @@ impl Engine {
                     }
                 }
                 Err(error) if error.downcast_ref::<Stopped>().is_some() => return,
-                Err(error) => {
-                    let unauthorized = error.downcast_ref::<jmap::Unauthorized>().is_some();
-                    log::error!("sync: failed: {error:#}");
-                    self.client = None;
-                    self.page = None;
-                    if let Ok(mut shared) = self.shared.lock() {
-                        *shared = None;
-                    }
-                    if unauthorized {
-                        self.tell(Event::Status(Status::SignIn(format!(
-                            "The server refused the token for {}",
-                            self.account.username
-                        ))));
-                    } else {
-                        self.tell(Event::Status(Status::Offline(format!("{error:#}"))));
-                    }
-                    let wait = backoff;
-                    backoff = (backoff * 2).min(BACKOFF.1);
-                    wait
-                }
+                Err(error) => self.fail(&error, &mut backoff),
             };
             wake = self.wait(timeout, &mut backoff);
             if self.events.is_closed() {
@@ -642,10 +631,43 @@ impl Engine {
         }
     }
 
+    /// A pass failed with `error`: says so, and lets go of the session. How long to wait before
+    /// the next: `backoff`, which doubles for the one after, up to `OFFLINE_RETRY` if the server
+    /// wasn't reached.
+    fn fail(&mut self, error: &anyhow::Error, backoff: &mut Duration) -> Duration {
+        let said = format!("{error:#}");
+        // Offline for hours, it fails the same way every half a minute.
+        if self.failed.as_ref() != Some(&said) {
+            log::error!("sync: failed: {said}");
+        }
+        self.client = None;
+        self.page = None;
+        if let Ok(mut shared) = self.shared.lock() {
+            *shared = None;
+        }
+        self.tell(Event::Status(
+            match error.downcast_ref::<jmap::Unauthorized>() {
+                Some(_) => Status::SignIn(format!(
+                    "The server refused the token for {}",
+                    self.account.username
+                )),
+                None => Status::Offline(said.clone()),
+            },
+        ));
+        self.failed = Some(said);
+        let longest = match jmap::not_reached(error) {
+            true => OFFLINE_RETRY,
+            false => BACKOFF.1,
+        };
+        let wait = (*backoff).min(longest);
+        *backoff = (wait * 2).min(longest);
+        wait
+    }
+
     /// Waits up to `timeout` for what wakes it: none if nothing did. The time asleep doesn't
-    /// count towards it, so a wait begun offline in the evening is still going in the morning:
-    /// once the computer's awake (`Wake::Awake`) it's over, and `backoff` starts again, as the
-    /// network may take a few seconds more to be back.
+    /// count towards it, so one begun before the computer slept goes on after it: once it's awake
+    /// (`Wake::Awake`) the wait is over, and `backoff` starts again, as the network may take a few
+    /// seconds more to be back.
     fn wait(&mut self, timeout: Duration, backoff: &mut Duration) -> Option<Wake> {
         // It never disconnects: the engine has a sender of its own.
         let mut wake = self.woken.recv_timeout(timeout).ok()?;
@@ -660,6 +682,7 @@ impl Engine {
         if matches!(wake, Wake::Awake) {
             log::info!("sync: the computer woke from sleep: connecting again");
             *backoff = BACKOFF.0;
+            self.failed = None;
             self.disconnect();
         }
         Some(wake)
@@ -720,7 +743,10 @@ impl Engine {
             return Ok(client.clone());
         }
         self.go_on()?;
-        self.tell(Event::Status(Status::Connecting));
+        // Tried again after it failed, it's as it said till this goes well.
+        if self.failed.is_none() {
+            self.tell(Event::Status(Status::Connecting));
+        }
         let client = Arc::new(Client::connect(&self.account.server, &self.token)?);
         log::info!(
             "sync: connected to {} as {} (account {})",
