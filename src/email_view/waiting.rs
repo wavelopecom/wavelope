@@ -10,7 +10,7 @@ use super::EmailView;
 use crate::agents;
 use crate::layout;
 use crate::margin;
-use crate::store::{AgentQuestion, StoreContext as _, ThreadId};
+use crate::store::{AgentQuestion, ContactId, StoreContext as _, ThreadId};
 use crate::theme::{Theme, ui_px};
 use crate::ui::{self, ButtonKind};
 use crate::{LogErr, avatars};
@@ -21,11 +21,26 @@ const BETWEEN: f32 = 8.;
 const PICTURE: f32 = 26.;
 const SIZE: f32 = 15.;
 
+/// What an agent hasn't answered, and its contact, whose picture is shown.
+pub(super) struct Question {
+    asked: AgentQuestion,
+    contact: Option<ContactId>,
+}
+
 /// What the agents haven't answered in `thread`.
-pub(super) fn questions(thread: ThreadId, cx: &gpui::App) -> Vec<AgentQuestion> {
-    (cx.store().agent_questions_in(thread))
+pub(super) fn questions(thread: ThreadId, cx: &gpui::App) -> Vec<Question> {
+    let store = cx.store();
+    (store.agent_questions_in(thread))
         .log_err("read what the agents are asked")
         .unwrap_or_default()
+        .into_iter()
+        .map(|asked| Question {
+            contact: (store.agent_contact(asked.agent))
+                .log_err("read an agent")
+                .flatten(),
+            asked,
+        })
+        .collect()
 }
 
 /// How long it's been, as it's said: `12 s`, `2 min 5 s`.
@@ -42,7 +57,7 @@ impl EmailView {
         if self.counting {
             return;
         }
-        let since = (self.questions.iter())
+        let since = (self.questions.iter().map(|question| &question.asked))
             .filter(|question| question.error.is_none())
             .find_map(|question| agents::asked_at(question.email, question.agent, cx));
         let Some(since) = since else {
@@ -73,7 +88,7 @@ impl EmailView {
     ) -> Option<AnyElement> {
         let id = self.messages[index].email.id;
         let lines: Vec<AnyElement> = (self.questions.iter())
-            .filter(|question| question.email == id)
+            .filter(|question| question.asked.email == id)
             .map(|question| self.render_question(question, theme, cx))
             .collect();
         (!lines.is_empty()).then(|| {
@@ -89,15 +104,12 @@ impl EmailView {
 
     fn render_question(
         &self,
-        question: &AgentQuestion,
+        Question { asked, contact }: &Question,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (id, kind) = (question.email, question.agent);
+        let (id, kind) = (asked.email, asked.agent);
         let code = kind.code();
-        let contact = (cx.store().agent_contact(kind))
-            .log_err("read an agent")
-            .flatten();
         let picture = contact.and_then(|contact| avatars::of(contact, cx));
         let line = div()
             .relative()
@@ -108,12 +120,11 @@ impl EmailView {
             .text_size(ui_px(SIZE))
             .text_color(theme.secondary_text)
             .child(margin::picture_of(PICTURE, picture, theme));
-        let Some(why) = &question.error else {
+        let Some(why) = &asked.error else {
             let since = agents::asked_at(id, kind, cx);
-            let waited = since
-                .map(|since| crate::now(cx).saturating_duration_since(since))
-                .map(for_how_long)
-                .unwrap_or_default();
+            let waited = since.map_or_default(|since| {
+                for_how_long(crate::now(cx).saturating_duration_since(since))
+            });
             let words = div()
                 .flex()
                 .child(div().mr(px(4.)).child("Waiting for"))

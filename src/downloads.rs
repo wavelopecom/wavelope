@@ -27,6 +27,8 @@ type Waiter = Box<dyn FnOnce(&Fetched, &mut App)>;
 #[derive(Default)]
 struct Downloads {
     active: HashMap<i64, (Arc<AtomicU64>, Vec<Waiter>)>,
+    /// How many have ended (`finished`).
+    finished: usize,
 }
 
 impl Global for Downloads {}
@@ -39,6 +41,12 @@ pub fn progress(id: i64, cx: &App) -> Option<u64> {
     let downloads = cx.try_global::<Downloads>()?;
     let (bytes, _) = downloads.active.get(&id)?;
     Some(bytes.load(Ordering::Relaxed))
+}
+
+/// How many downloads have ended since the app started: another number, and what's downloaded may
+/// have changed.
+pub fn finished(cx: &App) -> usize {
+    (cx.try_global::<Downloads>()).map_or(0, |downloads| downloads.finished)
 }
 
 /// Gets `attachment` into a file, then gives it to `done` (on the main thread): at once if it's
@@ -90,12 +98,10 @@ pub fn fetch(
             if let Err(error) = &result {
                 log::warn!("failed to download attachment {}: {error}", attachment.id);
             }
-            let waiters = (cx
-                .default_global::<Downloads>()
-                .active
-                .remove(&attachment.id))
-            .map(|(_, waiters)| waiters)
-            .unwrap_or_default();
+            let downloads = cx.default_global::<Downloads>();
+            downloads.finished += 1;
+            let waiters =
+                (downloads.active.remove(&attachment.id)).map_or_default(|(_, waiters)| waiters);
             for waiter in waiters {
                 waiter(&result, cx);
             }

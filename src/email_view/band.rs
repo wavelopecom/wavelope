@@ -1,7 +1,7 @@
 //! The band over a message that may not be from the approved sender it names; a sender's address;
 //! and the line saying which thread a message held out of one was written in.
 
-use gpui::{AnyElement, ClickEvent, Context, Hsla, canvas, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, Hsla, div, prelude::*, px};
 
 use crate::LogErr;
 use crate::layout;
@@ -45,7 +45,7 @@ impl EmailView {
                 .flex_none()
                 .child("Load images")
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.select(index, false, cx);
+                    this.pick(id, cx);
                     let loaded = cx.store().load_remote(id);
                     if loaded.log_err("load a message's images").is_some() {
                         log::info!("loading the images of email {id}, not confirmed as theirs");
@@ -126,19 +126,12 @@ impl EmailView {
             .min_w_0()
             .child(address.clone())
             // Where its link is, for the tests to click: known once it's drawn.
-            .child(
-                canvas(
-                    move |_, window, cx| match address.read(cx).first_link_position() {
-                        Some(at) => layout::log_position(format!("address of email {id}"), at),
-                        None => window.request_animation_frame(),
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
+            .child(layout::on_drawn(move |_, window, cx| {
+                match address.read(cx).first_link_position() {
+                    Some(at) => layout::log_position(format!("address of email {id}"), at),
+                    None => window.request_animation_frame(),
+                }
+            }))
             .into_any_element()
     }
 

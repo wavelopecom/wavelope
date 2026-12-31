@@ -21,13 +21,12 @@
 //! "Bcc you". Only mine naming nobody, unsent, has none.
 
 use gpui::{
-    AnyElement, Bounds, FontWeight, Pixels, SharedString, canvas, div, linear_color_stop,
-    linear_gradient, prelude::*, px,
+    AnyElement, FontWeight, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px,
 };
 
 use crate::agents;
 use crate::hover_card::Of;
-use crate::layout::log_position;
+use crate::layout::{self, log_position};
 use crate::margin;
 use crate::store::EmailId;
 use crate::theme::{Theme, ui_px};
@@ -98,16 +97,8 @@ fn row(
         .filter(|other| **other != label)
         .map(|other| other.render(theme).h(px(0.)).overflow_hidden());
     // Where the label and the names start, for the tests to compare.
-    let start = |what: String| {
-        canvas(
-            move |bounds: Bounds<Pixels>, _, _| log_position(what.clone(), bounds.origin),
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-    };
+    let start =
+        |what: String| layout::on_drawn(move |bounds, _, _| log_position(what, bounds.origin));
     let name = label.text();
     div()
         .flex()

@@ -101,6 +101,18 @@ impl EmailView {
         true
     }
 
+    /// Another message has come under the reply sent: the room kept below for that one's top
+    /// (`room_below`) goes, as far as the column isn't scrolled into it, so nothing moves.
+    pub(super) fn give_room_back(&mut self) {
+        if !self.room_goes {
+            return;
+        }
+        // How much further down the column could go.
+        let further = self.scroll.max_offset().y + self.scroll.offset().y;
+        self.room_below = (self.room_below - further.as_f32().max(0.)).max(0.);
+        self.room_goes = self.room_below > 0.;
+    }
+
     /// Gliding to the current message (or the end), the column goes on its way there, as far as
     /// it is now. Returns whether it's still on its way (for another frame).
     pub(super) fn keep_gliding(&mut self, now: Instant) -> bool {

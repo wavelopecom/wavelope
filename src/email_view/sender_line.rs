@@ -7,7 +7,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::{Action, AnyElement, ClickEvent, Context, Window, canvas, div, prelude::*, px};
+use gpui::{Action, AnyElement, ClickEvent, Context, Window, div, prelude::*, px};
 
 use super::{BAND_GAP, EmailView, HEADING_GAP};
 use crate::keys::{ApproveSender, Block, Spam};
@@ -104,10 +104,8 @@ impl EmailView {
                     .child(format!("{}:", notice.name())),
             )
             .child(self.render_address(index));
-        let buttons = (self
-            .sender_buttons(index, notice, live, theme, cx)
-            .into_iter())
-        .fold(div().flex().gap(px(8.)), |row, button| row.child(button));
+        let buttons = (self.sender_buttons(id, notice, live, theme, cx).into_iter())
+            .fold(div().flex().gap(px(8.)), |row, button| row.child(button));
         let whole = div()
             .relative()
             .flex_none()
@@ -119,14 +117,7 @@ impl EmailView {
             .items_center()
             .child({
                 let height = height.clone();
-                canvas(
-                    move |bounds, _, _| height.set(bounds.size.height.as_f32()),
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
+                layout::on_drawn(move |bounds, _, _| height.set(bounds.size.height.as_f32()))
             })
             .child(line)
             .children(self.render_written_in(theme.heading, theme))
@@ -157,7 +148,7 @@ impl EmailView {
     /// (`e` blocks from Spam too, without a button. In Blocked it does nothing.)
     fn sender_buttons(
         &self,
-        index: usize,
+        email: EmailId,
         notice: SenderNotice,
         live: bool,
         theme: &Theme,
@@ -168,8 +159,10 @@ impl EmailView {
                 .relative()
                 .when(live, |this| {
                     this.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.select(index, false, cx);
-                        window.dispatch_action(action.boxed_clone(), cx);
+                        // Gone meanwhile, it isn't done to another in its place.
+                        if this.pick(email, cx) {
+                            window.dispatch_action(action.boxed_clone(), cx);
+                        }
                     }))
                     // Where it is, for the e2e test to click: `approve button`, `block button`,
                     // `spam button`, `stop blocking button`, `not spam button`.

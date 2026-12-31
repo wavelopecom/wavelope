@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use gpui::{Pixels, Window, canvas, prelude::*};
+use gpui::{App, Bounds, Pixels, Window, canvas, prelude::*};
 
 use crate::debug_log;
 
@@ -80,19 +80,24 @@ pub fn log_position(what: String, at: gpui::Point<Pixels>) {
     }
 }
 
-/// Laid over what it's a child of (which is `relative`, or drawn at a place of its own), it logs
-/// where that's drawn, its middle, as `what` (`log_position`): for the tests to click.
+/// Laid over what it's a child of (which is `relative`, or drawn at a place of its own), it gives
+/// `note` where that's drawn, each frame, once it's laid out.
+pub fn on_drawn(
+    note: impl FnOnce(Bounds<Pixels>, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    canvas(note, |_, _, _, _| {})
+        .absolute()
+        // From its top left: a button's padding would push it over.
+        .top_0()
+        .left_0()
+        .size_full()
+}
+
+/// Laid over what it's a child of, it logs where that's drawn, its middle, as `what`
+/// (`log_position`): for the tests to click.
 pub fn logged(what: impl Into<String>) -> impl IntoElement {
     let what = what.into();
-    canvas(
-        move |bounds, _, _| log_position(what, bounds.center()),
-        |_, _, _, _| {},
-    )
-    .absolute()
-    // From its top left: a button's padding would push it over.
-    .top_0()
-    .left_0()
-    .size_full()
+    on_drawn(move |bounds, _, _| log_position(what, bounds.center()))
 }
 
 #[cfg(test)]

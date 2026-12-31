@@ -35,6 +35,8 @@ const ON_PAGE_BOTTOM: f32 = 30.;
 pub(super) struct Finding {
     query: String,
     found: Vec<Found>,
+    /// How many of them each message has, by its place in the thread.
+    counts: HashMap<usize, usize>,
     /// The match gone to, by its place in `found`: none with none found.
     current: Option<usize>,
     /// The last step went round: past the last match to the first (true), or back past the
@@ -66,6 +68,15 @@ pub struct FindStatus {
     pub wrapped: Option<bool>,
 }
 
+/// How many of `found` each message has.
+fn counts(found: &[Found]) -> HashMap<usize, usize> {
+    let mut counts = HashMap::new();
+    for message in found.iter().filter_map(|found| found.message) {
+        *counts.entry(message).or_default() += 1;
+    }
+    counts
+}
+
 impl EmailView {
     /// Finds `query` in the thread (as it's typed): every match marked, and the first on the page
     /// or after it gone to (or, with none there, the first).
@@ -78,6 +89,7 @@ impl EmailView {
         ));
         self.finding = Some(Finding {
             query: query.to_string(),
+            counts: counts(&found),
             found,
             current,
             wrapped: None,
@@ -134,6 +146,7 @@ impl EmailView {
         if let Some(finding) = self.finding.as_mut() {
             let last = found.len().checked_sub(1);
             finding.current = last.map(|last| finding.current.unwrap_or(0).min(last));
+            finding.counts = counts(&found);
             finding.found = found;
         }
         self.mark_found(cx);
@@ -142,11 +155,7 @@ impl EmailView {
     /// How many matches the message at `index` has (its forwards' and hidden quote's too), while
     /// finding: none, nothing.
     pub(super) fn found_in(&self, index: usize) -> Option<usize> {
-        let finding = self.finding.as_ref()?;
-        let count = (finding.found.iter())
-            .filter(|found| found.message == Some(index))
-            .count();
-        (count > 0).then_some(count)
+        self.finding.as_ref()?.counts.get(&index).copied()
     }
 
     /// Each match in the thread, in order: the subject's, then each message's, its own text's (a
@@ -294,9 +303,8 @@ impl EmailView {
     /// subject, above the first). A hidden quote's are where its box is, at the sheet's end.
     /// None before it's drawn, or while its text isn't laid out yet.
     fn place_of(&self, found: &Found, cx: &App) -> Option<Bounds<Pixels>> {
-        let index = found.message.unwrap_or(0);
-        let sheet = self.messages.get(index)?.sheet_bounds.get()?;
-        let item = self.scroll.bounds_for_item(index)?;
+        let message = self.messages.get(found.message.unwrap_or(0))?;
+        let sheet = message.sheet_bounds.get()?;
         let on_sheet = match &found.range {
             Some(range) => self.field_of(found)?.read(cx).range_bounds(range.clone())?,
             None => Bounds::new(
@@ -304,7 +312,7 @@ impl EmailView {
                 gpui::size(sheet.size.width, px(24.)),
             ),
         };
-        let top = item.bottom() - sheet.size.height + (on_sheet.top() - sheet.top());
+        let top = message.sheet_top.get() + (on_sheet.top() - sheet.top());
         Some(Bounds::new(
             gpui::point(on_sheet.left(), top),
             on_sheet.size,

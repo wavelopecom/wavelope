@@ -78,6 +78,19 @@ pub fn size(bytes: u64) -> String {
     }
 }
 
+/// A message's subject where it's shown: one with none says so.
+pub fn shown_subject(subject: &str) -> &str {
+    match subject.trim() {
+        "" => "(no subject)",
+        _ => subject,
+    }
+}
+
+/// `1 message`, `3 messages`.
+pub fn counted(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
 /// A count with its thousands apart, as a drawer shows it: `1,284`.
 pub fn count(n: usize) -> String {
     let digits = n.to_string();

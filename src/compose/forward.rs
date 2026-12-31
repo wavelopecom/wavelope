@@ -72,18 +72,18 @@ impl ComposeView {
     }
 
     fn show_forwarded(&mut self, cx: &mut Context<Self>) {
-        let original = self.original(cx).filter(|it| images_load(cx.store(), it));
+        let load = (self.original(cx)).is_some_and(|original| images_load(cx.store(), &original));
         let small_squares = crate::images::small_squares(cx);
         let Some(forwarded) = &mut self.forwarded else {
             return;
         };
-        forwarded.shown = (original.is_some(), small_squares);
-        let read = forwards(&forwarded.rich, original.is_some(), small_squares);
+        forwarded.shown = (load, small_squares);
+        let read = forwards(&forwarded.rich, load, small_squares);
         email_view::show_forwards(
             &mut forwarded.texts,
             read,
             &forwarded.images,
-            original.as_ref(),
+            load,
             small_squares,
             cx,
         );
@@ -171,7 +171,7 @@ impl ComposeView {
             return Vec::new();
         };
         let last = forwarded.texts.len();
-        let email = forwarded.images.email_id.get();
+        let email = forwarded.images.email_id;
         (forwarded.texts.iter().enumerate())
             .map(|(index, text)| {
                 let number = index + 1;

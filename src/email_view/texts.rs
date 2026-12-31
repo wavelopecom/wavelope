@@ -22,16 +22,50 @@ use crate::text_field::{TextField, TextFieldEvent};
 
 use super::image_menu;
 
-/// The inline images on their way from the server: whose they are, and their source.
-type Coming = Rc<RefCell<HashSet<(EmailId, String)>>>;
+/// The inline images of a message on their way from the server, by their source.
+type Coming = Rc<RefCell<HashSet<String>>>;
+
+/// A message's inline images that can't be drawn, by content id: listed under it, their chips in
+/// the text.
+#[derive(Default)]
+pub(crate) struct Failed {
+    /// All of them.
+    images: HashSet<String>,
+    /// Those that couldn't be downloaded: another try may bring them. (One that can't be decoded
+    /// is said to be so once, by the field.)
+    downloads: HashSet<String>,
+}
+
+impl Failed {
+    fn download(&mut self, content_id: &str) {
+        self.images.insert(content_id.to_string());
+        self.downloads.insert(content_id.to_string());
+    }
+
+    /// It came after all.
+    fn came(&mut self, content_id: &str) {
+        if self.downloads.remove(content_id) {
+            self.images.remove(content_id);
+        }
+    }
+
+    /// Whether it's the first time it's said.
+    fn decode(&mut self, content_id: &str) -> bool {
+        self.images.insert(content_id.to_string())
+    }
+
+    pub(super) fn images(&self) -> &HashSet<String> {
+        &self.images
+    }
+}
 
 pub(super) struct Texts {
     /// The sender's address, under the subject of a new or blocked sender's mail, or of spam
     /// (`sender_line.rs`), and in the band over a message that may not be theirs.
     pub(super) address: Entity<TextField>,
     pub(super) body: Entity<TextField>,
-    /// The message the body is: a click on one of its inline images' chips opens its attachment.
-    pub(super) email_id: Rc<Cell<EmailId>>,
+    /// Its images, shared with its forwards' texts.
+    pub(super) images: Images,
     /// Its images load (`images_load`): drawn, not chips.
     pub(super) images_load: bool,
     /// Up to how big its square images were left out as it was shown (`images::small_squares`).
@@ -41,14 +75,6 @@ pub(super) struct Texts {
     /// (`Rich::inline_images`). Those that don't name their file aren't listed under it
     /// (`attachments::listed`).
     pub(super) inline: HashMap<String, String>,
-    /// The content ids of its inline images that couldn't be downloaded or decoded: listed under
-    /// it, their chips in the text.
-    pub(super) failed: Rc<RefCell<HashSet<String>>>,
-    /// Its inline images on their way from the server (`downloads::fetch`), by the message and
-    /// their source: chips until they come.
-    coming: Coming,
-    /// What went wrong opening or saving one of its images, from its menu: under its text.
-    pub(super) image_notice: image_menu::Notice,
     /// The messages forwarded in it, each on its part of the sheet, folded under the one before.
     pub(super) forwards: Vec<ForwardText>,
     /// Nothing's written in it but what it forwards: its part of the sheet is its memo alone.
@@ -60,14 +86,16 @@ pub(super) struct Texts {
     pub(super) _contact: Subscription,
 }
 
-/// The images of a message's texts, its own and its forwards': which message's they are (a click
-/// on an inline one opens its attachment), and what's become of them (`Texts::failed`, `coming`
-/// and `image_notice`). Its clones share them.
+/// The images of a message's texts, its own and its forwards', and what's become of them. Its
+/// clones share them.
 #[derive(Clone)]
 pub(crate) struct Images {
-    pub(crate) email_id: Rc<Cell<EmailId>>,
-    failed: Rc<RefCell<HashSet<String>>>,
+    /// The message they're of: a click on an inline one's chip opens its attachment.
+    pub(crate) email_id: EmailId,
+    pub(super) failed: Rc<RefCell<Failed>>,
+    /// On their way (`downloads::fetch`): chips until they come.
     coming: Coming,
+    /// What went wrong opening or saving one, from its menu: under the text.
     pub(crate) notice: image_menu::Notice,
 }
 
@@ -75,12 +103,53 @@ impl Images {
     /// Those of message `email_id`.
     pub(crate) fn of(email_id: EmailId) -> Self {
         Self {
-            email_id: Rc::new(Cell::new(email_id)),
+            email_id,
             failed: Rc::default(),
             coming: Coming::default(),
             notice: image_menu::Notice::default(),
         }
     }
+
+    /// A read-only field for a text they're in, and what a click in it does (`body_event`).
+    fn field(&self, cx: &mut App) -> (Entity<TextField>, Subscription) {
+        let field = cx.new(|cx| TextField::read_only("", cx));
+        let images = self.clone();
+        let events = cx.subscribe(&field, move |field, event, cx| {
+            body_event(&images, field.entity_id(), event, cx)
+        });
+        (field, events)
+    }
+}
+
+/// How a text shows in its field.
+struct Shown {
+    body: Rich,
+    /// What's said in the text's place, in the interface's grey.
+    muted: Vec<Range<usize>>,
+    /// Its signature (`signature`).
+    faint: Vec<Range<usize>>,
+}
+
+/// Shows a text in `field`, its images drawn if they load (`load`), chips otherwise; square ones
+/// up to `small_squares` left out once they're loaded.
+fn show_text(
+    field: &Entity<TextField>,
+    Shown { body, muted, faint }: Shown,
+    images: &Images,
+    load: bool,
+    small_squares: u32,
+    cx: &mut App,
+) {
+    let drawn = match load {
+        true => pictures(&body, images, field.downgrade(), cx),
+        false => HashMap::new(),
+    };
+    field.update(cx, |field, cx| {
+        field.set_rich_text(&body, muted, cx);
+        field.set_faint(faint, cx);
+        field.set_small_squares(small_squares, cx);
+        field.set_pictures(drawn, cx);
+    });
 }
 
 /// A message forwarded in another's text, on its part of the sheet; or in one being written
@@ -98,18 +167,7 @@ pub(crate) struct ForwardText {
 impl ForwardText {
     /// A forward's text field, a link in it opening as the message's do.
     fn new(images: &Images, cx: &mut App) -> Self {
-        let body = cx.new(|cx| TextField::read_only("", cx));
-        let images = images.clone();
-        let _links = cx.subscribe(&body, move |field, event, cx| {
-            body_event(
-                images.email_id.get(),
-                &images.failed,
-                &images.notice,
-                field.entity_id(),
-                event,
-                cx,
-            )
-        });
+        let (body, _links) = images.field(cx);
         Self {
             forward: Forward::default(),
             memo: None,
@@ -124,17 +182,11 @@ impl ForwardText {
 pub(super) const CONTACT_LINK: &str = "contact:";
 
 impl Texts {
-    pub(super) fn new(cx: &mut App) -> Self {
-        let mut field = || cx.new(|cx| TextField::read_only("", cx));
-        let address = field();
-        let body = field();
-        let email_id = Rc::new(Cell::new(EmailId(0)));
-        let failed = Rc::new(RefCell::new(HashSet::new()));
-        let image_notice = image_menu::Notice::default();
-        let (id, failing, notice) = (email_id.clone(), failed.clone(), image_notice.clone());
-        let _links = cx.subscribe(&body, move |field, event, cx| {
-            body_event(id.get(), &failing, &notice, field.entity_id(), event, cx)
-        });
+    /// Message `email_id`'s, with nothing in them yet (`show`).
+    pub(super) fn new(email_id: EmailId, cx: &mut App) -> Self {
+        let address = cx.new(|cx| TextField::read_only("", cx));
+        let images = Images::of(email_id);
+        let (body, _links) = images.field(cx);
         // The sender's address is a link to its contact's page (`CONTACT_LINK`).
         let _contact = cx.subscribe(&address, |_, event, cx| {
             if let TextFieldEvent::OpenLink(url) = event
@@ -151,13 +203,10 @@ impl Texts {
         Self {
             address,
             body,
-            email_id,
+            images,
             images_load: false,
             small_squares: 0,
             inline: HashMap::new(),
-            failed,
-            coming: Coming::default(),
-            image_notice,
             forwards: Vec::new(),
             only_forwards: false,
             with_quote: None,
@@ -179,26 +228,11 @@ impl Texts {
         read_memos(&mut self.forwards, &of, &email.subject, cx);
     }
 
-    /// Its images, to share with its forwards' texts.
-    fn images(&self) -> Images {
-        Images {
-            email_id: self.email_id.clone(),
-            failed: self.failed.clone(),
-            coming: self.coming.clone(),
-            notice: self.image_notice.clone(),
-        }
-    }
-
     /// Shows `email`'s text (keeping a selection where it hasn't changed): without the quote at
     /// the end of a reply unless `quote` (`Rich::without_end_quote`). Its images drawn where they
     /// load (`images_load`); elsewhere chips, and its decoration not there. Returns whether it
     /// has a quote, shown or not.
     pub(super) fn show(&mut self, email: &Email, quote: bool, cx: &mut App) -> bool {
-        if self.email_id.get() != email.id {
-            self.failed.borrow_mut().clear();
-            self.coming.borrow_mut().clear();
-        }
-        self.email_id.set(email.id);
         // A link: a click on it (not a drag) shows its contact's page.
         let address = &email.from.email;
         let mut linked = Rich::plain(address);
@@ -279,28 +313,15 @@ impl Texts {
             };
             (line, quote_button::gap(next))
         });
-        let drawn = match self.images_load {
-            true => {
-                let field = self.body.downgrade();
-                pictures(&body, email, field, &self.failed, &self.coming, cx)
-            }
-            false => HashMap::new(),
-        };
-        let small_squares = self.small_squares;
-        self.body.update(cx, |field, cx| {
-            field.set_rich_text(&body, muted, cx);
-            field.set_faint(faint, cx);
-            field.set_small_squares(small_squares, cx);
-            field.set_pictures(drawn, cx);
-            field.set_gap(gap, cx);
-        });
-        let email_if_loads = self.images_load.then_some(email);
-        let images = self.images();
+        let (load, small_squares) = (self.images_load, self.small_squares);
+        let shown = Shown { body, muted, faint };
+        show_text(&self.body, shown, &self.images, load, small_squares, cx);
+        (self.body).update(cx, |field, cx| field.set_gap(gap, cx));
         show_forwards(
             &mut self.forwards,
             forwards,
-            &images,
-            email_if_loads,
+            &self.images,
+            load,
             small_squares,
             cx,
         );
@@ -314,7 +335,7 @@ impl Texts {
     pub(super) fn grow(&self, cx: &App) -> bool {
         // All of it forwarded, its own text isn't drawn.
         let own = (!self.only_forwards).then_some(&self.body);
-        !self.coming.borrow().is_empty()
+        !self.images.coming.borrow().is_empty()
             || (own.into_iter())
                 .chain(self.forwards.iter().map(|text| &text.body))
                 .any(|field| field.read(cx).grows())
@@ -322,13 +343,13 @@ impl Texts {
 }
 
 /// Shows `forwards` in `texts`, each in a field of its own (kept, with what's selected in it,
-/// where there was one). Their images are drawn as those of `email`, `None` where they don't load:
-/// chips. Their memos are read after it (`read_memos`).
+/// where there was one). Their images are drawn where they `load`, chips elsewhere. Their memos
+/// are read after it (`read_memos`).
 pub(crate) fn show_forwards(
     texts: &mut Vec<ForwardText>,
     forwards: Vec<Forward>,
     images: &Images,
-    email: Option<&Email>,
+    load: bool,
     small_squares: u32,
     cx: &mut App,
 ) {
@@ -338,23 +359,14 @@ pub(crate) fn show_forwards(
     }
     for (text, mut forward) in texts.iter_mut().zip(forwards) {
         let body = some_paragraph(std::mem::take(&mut forward.body));
-        let names = (address::parse_list(&forward.from).into_iter().next())
-            .map(|from| sender_names(&from, cx.store()))
-            .unwrap_or_default();
-        let faint = signature(&body, &names);
-        let drawn = match email {
-            Some(email) => {
-                let field = text.body.downgrade();
-                pictures(&body, email, field, &images.failed, &images.coming, cx)
-            }
-            None => HashMap::new(),
+        let names = (address::parse_list(&forward.from).first())
+            .map_or_default(|from| sender_names(from, cx.store()));
+        let shown = Shown {
+            faint: signature(&body, &names),
+            muted: Vec::new(),
+            body,
         };
-        text.body.update(cx, |field, cx| {
-            field.set_rich_text(&body, Vec::new(), cx);
-            field.set_faint(faint, cx);
-            field.set_small_squares(small_squares, cx);
-            field.set_pictures(drawn, cx);
-        });
+        show_text(&text.body, shown, images, load, small_squares, cx);
         if text.forward != forward {
             text.memo = None;
         }
@@ -404,17 +416,15 @@ pub(super) fn still_load(id: EmailId, cx: &App) -> bool {
     email.is_some_and(|email| images_load(store, &email))
 }
 
-/// What to load for each image of `rich`, the text of `email`, by its source: one from the web,
+/// What to load for each image of `rich`, a text of a message's, by its source: one from the web,
 /// an inline one (`cid:`) from its attachment's file, or one written into the HTML (`data:`)
 /// from itself, decoded as it loads. One with nothing to load stays a chip. An inline one not
 /// downloaded yet comes from the server in the background (`downloads::fetch`), and is drawn in
 /// `body` once it has, `coming` till then; one that can't be is `failed` (by content id), a chip.
 pub(super) fn pictures(
     rich: &Rich,
-    email: &Email,
+    images: &Images,
     body: gpui::WeakEntity<TextField>,
-    failed: &Rc<RefCell<HashSet<String>>>,
-    coming: &Coming,
     cx: &mut App,
 ) -> HashMap<String, ImageRequest> {
     let mut pictures = HashMap::new();
@@ -439,7 +449,7 @@ pub(super) fn pictures(
             }
             Some((scheme, content_id)) if scheme == "cid" => {
                 let attachments = attachments.get_or_insert_with(|| {
-                    (cx.store().attachments(email.id))
+                    (cx.store().attachments(images.email_id))
                         .log_err("read the attachments")
                         .unwrap_or_default()
                 });
@@ -452,26 +462,25 @@ pub(super) fn pictures(
                     let asking = Rc::new(Cell::new(true));
                     let (source, body) = (source.clone(), body.clone());
                     let (slot, during) = (now.clone(), asking.clone());
-                    let (failed, content_id) = (failed.clone(), content_id.to_string());
-                    let email_id = email.id;
-                    let (coming, this) = (coming.clone(), (email_id, source.clone()));
-                    coming.borrow_mut().insert(this.clone());
+                    let (images, content_id) = (images.clone(), content_id.to_string());
+                    images.coming.borrow_mut().insert(source.clone());
                     crate::downloads::fetch(&attachment, cx, move |result, cx| {
-                        coming.borrow_mut().remove(&this);
+                        images.coming.borrow_mut().remove(&source);
                         let Some(path) = (result.as_ref())
                             .log_err(format_args!("download the inline image {source}"))
                         else {
                             // Listed under the text now: drawn again.
-                            failed.borrow_mut().insert(content_id.clone());
+                            images.failed.borrow_mut().download(&content_id);
                             if !during.get() {
                                 body.update(cx, |_, cx| cx.notify()).ok();
                             }
                             return;
                         };
+                        images.failed.borrow_mut().came(&content_id);
                         let request = ImageRequest::File(path.clone().into());
                         if during.get() {
                             *slot.borrow_mut() = Some(request);
-                        } else if still_load(email_id, cx) {
+                        } else if still_load(images.email_id, cx) {
                             body.update(cx, |field, cx| field.add_picture(source, request, cx))
                                 .ok();
                         }
@@ -489,19 +498,16 @@ pub(super) fn pictures(
     pictures
 }
 
-/// What a message's text field (or a forward's in it) says, for message `email_id`: a link
-/// clicked, in the browser, or an inline image's chip (`cid:`), its attachment (`open_inline`);
-/// a drawn image double-clicked, the same; an image that couldn't be decoded (`failed`: listed
-/// under the text now, so `field` is drawn again, and the view with it), an item picked in a
-/// drawn image's menu (what goes wrong doing it, in `notice`).
-pub(super) fn body_event(
-    email_id: EmailId,
-    failed: &RefCell<HashSet<String>>,
-    notice: &image_menu::Notice,
-    field: gpui::EntityId,
-    event: &TextFieldEvent,
-    cx: &mut App,
-) {
+/// What a message's text field (or a forward's in it) says, its `images`: a link clicked, in the
+/// browser, or an inline image's chip (`cid:`), its attachment (`open_inline`); a drawn image
+/// double-clicked, the same; an image that couldn't be decoded (listed under the text now, so
+/// `field` is drawn again, and the view with it), an item picked in a drawn image's menu (what
+/// goes wrong doing it, in their `notice`).
+fn body_event(images: &Images, field: gpui::EntityId, event: &TextFieldEvent, cx: &mut App) {
+    let Images {
+        email_id, notice, ..
+    } = images;
+    let email_id = *email_id;
     match event {
         TextFieldEvent::OpenLink(url) => match rich::content_id(url) {
             Some(content_id) => open_inline(email_id, content_id, field, notice, cx),
@@ -534,7 +540,7 @@ pub(super) fn body_event(
         }
         TextFieldEvent::PictureFailed(source) => {
             if let Some(content_id) = rich::content_id(source)
-                && failed.borrow_mut().insert(content_id.to_string())
+                && images.failed.borrow_mut().decode(content_id)
             {
                 debug_log(format_args!(
                     "inline image {content_id} of email {email_id} failed: listed"

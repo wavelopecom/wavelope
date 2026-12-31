@@ -207,7 +207,10 @@ impl EmailView {
                             && bounds.bottom() <= page.bottom() - covered
                             // Asked now, the texts drawn in this frame, not as it was rendered.
                             && this
-                                .read_with(cx, |this, cx| !this.grows_above_end(index, cx))
+                                .read_with(cx, |this, cx| {
+                                    (this.position(id))
+                                        .is_some_and(|index| !this.grows_above_end(index, cx))
+                                })
                                 .unwrap_or(false)
                         {
                             cx.defer(move |cx| {

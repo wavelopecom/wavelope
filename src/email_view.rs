@@ -48,7 +48,7 @@
 //! sender's (`images_load`, from `Store::remote_content`); for anyone else, an image is a chip.
 //! The original's window loads them for the same mail.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -58,7 +58,7 @@ use chrono::{DateTime, Local, Utc};
 use gpui::{
     Action, AnyElement, App, AppContext, Bounds, ClickEvent, Context, Entity, FocusHandle,
     Focusable, Global, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollEvent,
-    ScrollHandle, SharedString, Subscription, Task, Window, canvas, div, point, prelude::*, px,
+    ScrollHandle, SharedString, Subscription, Task, Window, div, point, prelude::*, px,
 };
 
 use crate::LogErr;
@@ -82,8 +82,8 @@ use crate::original;
 use crate::quote_button;
 use crate::shake;
 use crate::store::{
-    AgentQuestion, Attachment, Email, EmailId, KeptReply, Mailbox, RemoteContent, Sender, Store,
-    StoreContext as _, ThreadId, Unsent,
+    Email, EmailId, KeptReply, Mailbox, RemoteContent, Sender, Store, StoreContext as _, ThreadId,
+    Unsent,
 };
 use crate::text_field::TextField;
 use crate::theme::{self, Theme, UI_SCALE, theme, ui_px};
@@ -244,13 +244,14 @@ struct Message {
     /// Its attachments saved to Downloads while it's shown (`EmailView::save_attachment`): their
     /// rows say so.
     saved: HashSet<i64>,
-    /// Its attachments known to be downloaded (`is_downloaded`): not looked for again each
-    /// frame.
-    downloaded: RefCell<HashSet<i64>>,
+    /// Its attachments that are downloaded, as they were read last (`read_downloaded`).
+    downloaded: HashSet<i64>,
     /// It may not be from who it says (`Store::doubt`), and whether its images load all the same.
     doubt: Option<RemoteContent>,
     /// Where its sheet was drawn last, in the window: where it folds up from when it's archived.
     sheet_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The sheet's top then, in the column as if it weren't scrolled (`EmailView::place_of`).
+    sheet_top: Rc<Cell<Pixels>>,
 }
 
 impl Message {
@@ -259,10 +260,10 @@ impl Message {
         let doubt = cx.store().doubt(&email);
         let memo = read_memo(&email, None, cx);
         log_unsent(&email, None);
-        let mut texts = Texts::new(cx);
+        let mut texts = Texts::new(email.id, cx);
         let has_quote = texts.show(&email, false, cx);
         texts.say_address(doubt.is_some(), cx);
-        Self {
+        let mut message = Self {
             email,
             sender,
             memo,
@@ -272,10 +273,14 @@ impl Message {
             quote_turned: None,
             notice: None,
             saved: HashSet::new(),
-            downloaded: RefCell::default(),
+            downloaded: HashSet::new(),
             doubt,
             sheet_bounds: Rc::default(),
-        }
+            sheet_top: Rc::default(),
+        };
+        // Once its text shows: an inline image is written out to be drawn.
+        message.read_downloaded(cx);
+        message
     }
 
     /// The message as it is now, in the fields it had (keeping a selection where the text
@@ -293,8 +298,7 @@ impl Message {
         // Or if its images load now, or don't: its sender approved, or blocked. Or if up to how
         // big square images are left out changed.
         let old = &self.email;
-        let same = email.id == old.id
-            && email.from.email == old.from.email
+        let same = email.from.email == old.from.email
             && email.body == old.body
             && email.rich == old.rich
             && email.has_html == old.has_html
@@ -306,7 +310,7 @@ impl Message {
             self.texts.read_forward_memos(&email, cx);
         }
         self.email = email;
-        self.downloaded.take();
+        self.read_downloaded(cx);
     }
 
     /// Its attachments as they are now: opened or saved, one's downloaded.
@@ -315,20 +319,15 @@ impl Message {
         if let Some(attachments) = read.log_err("read the attachments") {
             self.email.attachments = attachments;
         }
+        self.read_downloaded(cx);
     }
 
-    /// Whether `attachment`, one of its, is downloaded. An inline image drawn was, to be drawn,
-    /// after the message was read.
-    fn is_downloaded(&self, attachment: &Attachment, cx: &App) -> bool {
-        if self.downloaded.borrow().contains(&attachment.id) {
-            return true;
-        }
-        let downloaded = attachment.path.as_ref().is_some_and(|path| path.exists())
-            || (attachment.content_id.is_some() && cx.store().downloaded(attachment).is_some());
-        if downloaded {
-            self.downloaded.borrow_mut().insert(attachment.id);
-        }
-        downloaded
+    /// Which of its attachments are downloaded now.
+    fn read_downloaded(&mut self, cx: &App) {
+        self.downloaded = (self.email.attachments.iter())
+            .filter(|attachment| cx.store().downloaded(attachment).is_some())
+            .map(|attachment| attachment.id)
+            .collect();
     }
 }
 
@@ -361,7 +360,9 @@ pub struct EmailView {
     reading: Option<Reading>,
     fading: Option<Fading>,
     /// What the AI agents haven't answered in the thread (`waiting.rs`).
-    questions: Vec<AgentQuestion>,
+    questions: Vec<waiting::Question>,
+    /// How many downloads had finished as it was drawn last (`downloads::finished`).
+    downloads: usize,
     /// The replies begun in the thread and kept as drafts (`kept.rs`).
     kept_replies: Vec<KeptReply>,
     /// The page is drawn again as another second of the wait has gone by.
@@ -378,6 +379,8 @@ pub struct EmailView {
     /// the top of the page (`follow_sent`), so the column needn't move when the reply goes and
     /// can glide to the message sent.
     room_below: f32,
+    /// Another message has come under the reply sent: the room below goes (`give_room_back`).
+    room_goes: bool,
     /// Below a reply being written, past the usual room: as much as its top needs to reach the
     /// top of the page (a reply with its quote hidden is short). Kept when it's sent until the
     /// message sent has room of its own (`follow_sent`), and dropped when it's closed.
@@ -398,6 +401,9 @@ pub struct EmailView {
     /// Where the mouse was as ⌃D or ⌃U scrolled the column under it: the messages going by under
     /// it don't become the current one.
     still_mouse: StillMouse,
+    /// Another page is shown over it, or it's only kept to go back to (`root/history.rs`):
+    /// nothing in it is kept up to date till it is (`reload`).
+    away: bool,
     /// The page went on from it (its thread sorted): it's only drawn now, fading out
     /// (`Root::went_on`), nothing on it marked read nor picked by the mouse.
     left: bool,
@@ -423,14 +429,6 @@ fn written_in(thread: ThreadId, cx: &App) -> Option<(EmailId, SharedString)> {
     let found = cx.store().written_in(thread);
     let (id, subject) = found.log_err("read where a thread was written")??;
     Some((id, subject.into()))
-}
-
-fn subject_line(email: &Email) -> String {
-    if email.subject.trim().is_empty() {
-        "(no subject)".to_string()
-    } else {
-        email.subject.clone()
-    }
 }
 
 /// Who `email` went to (`Memo::read`), logged as it shows first and as it changes from
@@ -509,12 +507,14 @@ impl EmailView {
                 reading: None,
                 fading: None,
                 questions,
+                downloads: crate::downloads::finished(cx),
                 kept_replies,
                 counting: false,
                 reply: None,
                 under_drawers: false,
                 just_sent: None,
                 room_below: 0.,
+                room_goes: false,
                 reply_room: 0.,
                 reply_focused: false,
                 glide: None,
@@ -522,16 +522,19 @@ impl EmailView {
                 finding: None,
                 found_target: None,
                 still_mouse: StillMouse::default(),
+                away: false,
                 left: false,
                 settling,
                 _reply_subscription: None,
                 _drafts: cx.subscribe(&mail::mail(cx), |this: &mut Self, _, event, cx| {
-                    if let MailEvent::DraftChanged | MailEvent::DraftKept { .. } = event {
+                    if let MailEvent::DraftChanged | MailEvent::DraftKept { .. } = event
+                        && !this.away
+                    {
                         this.read_kept_replies(cx);
                     }
                 }),
                 _small_squares: crate::images::observe_small_squares(cx, |this: &mut Self, cx| {
-                    if this.reload(cx) {
+                    if !this.away && this.reload(cx) {
                         cx.notify();
                     }
                 }),
@@ -604,8 +607,9 @@ impl EmailView {
     }
 
     /// Another page is shown over it: what it was counting down to marking read isn't, till it's
-    /// shown again and its end is (`end_shown`).
+    /// shown again and its end is (`end_shown`). It's read again as it's gone back to (`reload`).
     pub fn pause_reading(&mut self) {
+        self.away = true;
         if let Some(reading) = &mut self.reading {
             reading.countdown = None;
         }
@@ -633,6 +637,7 @@ impl EmailView {
     /// Reads the thread again (another window may have changed it, or a reply joined it),
     /// keeping the current message. Returns `false` if the thread is gone.
     pub fn reload(&mut self, cx: &mut Context<Self>) -> bool {
+        self.away = false;
         let emails = match cx.store().thread_emails(self.thread) {
             Ok(emails) if emails.is_empty() => return false,
             Ok(emails) => emails,
@@ -648,6 +653,8 @@ impl EmailView {
                 emails.len()
             );
         }
+        // Under the reply sent, an answer to it, say.
+        self.room_goes |= emails.len() > self.messages.len() && self.just_sent.is_none();
         let current_id = self.id();
         let mut kept: HashMap<EmailId, Message> = self
             .messages
@@ -774,9 +781,9 @@ impl EmailView {
     /// The heading: the subject of the thread's first message (keeping a selection while it's
     /// the same).
     fn show_subject(&self, cx: &mut App) {
-        let subject = subject_line(&self.messages[0].email);
+        let subject = format::shown_subject(&self.messages[0].email.subject);
         self.subject
-            .update(cx, |field, cx| field.set_read_only_text(&subject, cx));
+            .update(cx, |field, cx| field.set_read_only_text(subject, cx));
     }
 
     /// The message `id` is in the thread shown.
@@ -819,22 +826,30 @@ impl EmailView {
         cx.notify();
     }
 
+    /// A click on message `id`, or on what's its own: the current one, the column where it is.
+    /// What's drawn knows a message by its id: by the time it's clicked, others may have come
+    /// before it. False if it's gone.
+    fn pick(&mut self, id: EmailId, cx: &mut Context<Self>) -> bool {
+        let Some(index) = self.position(id) else {
+            return false;
+        };
+        self.select(index, false, cx);
+        true
+    }
+
     /// j, k, g and G have somewhere to go from one message to the next (and the gold dot says
     /// where): forwards aren't stops, only the messages they came in.
     fn has_stops(&self) -> bool {
         self.messages.len() > 1
     }
 
-    /// The mouse moved over the sheet of the message at `index`, to `position`: it's the current
-    /// one, as in a list (and the column stops where it is). Not while a reply's being written:
-    /// the mouse goes over the thread on its way; nor if it's only been nudged since ⌃D or ⌃U.
-    fn hover(&mut self, index: usize, position: Point<Pixels>, cx: &mut Context<Self>) {
-        if !self.left
-            && index != self.current
-            && !self.reply_focused
-            && self.still_mouse.moved(position)
+    /// The mouse moved over the sheet of message `id`, to `position`: it's the current one, as in
+    /// a list (and the column stops where it is). Not while a reply's being written: the mouse
+    /// goes over the thread on its way; nor if it's only been nudged since ⌃D or ⌃U.
+    fn hover(&mut self, id: EmailId, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if !self.left && id != self.id() && !self.reply_focused && self.still_mouse.moved(position)
         {
-            self.select(index, false, cx);
+            self.pick(id, cx);
         }
     }
 
@@ -862,7 +877,7 @@ impl EmailView {
         if !message.has_quote {
             return;
         }
-        message.quote_shown = !message.quote_shown;
+        message.quote_shown.toggle();
         message.quote_turned = Some(crate::now(cx));
         let email = message.email.clone();
         message.has_quote = message.texts.show(&email, message.quote_shown, cx);
@@ -997,9 +1012,9 @@ impl EmailView {
         });
         // Where its quote folds, the button that shows and hides it, in the room the text leaves
         // there. The original has no button: `⇧O` opens it.
-        let button = (message.has_quote).then(|| render_quote_button(index, message, theme, cx));
+        let button = (message.has_quote).then(|| render_quote_button(message, theme, cx));
         let body = (!only_forwards).then(|| render_body(message, button));
-        let image_notice = image_notice(&message.texts.image_notice, theme);
+        let image_notice = image_notice(&message.texts.images.notice, theme);
         let forwards = &message.texts.forwards;
         let folded = !forwards.is_empty();
         let mut attachments = self.render_attachments(index, folded, theme, cx);
@@ -1038,7 +1053,8 @@ impl EmailView {
                     "gold dot on the sheet of email {id}"
                 )))
         });
-        let sheet_bounds = message.sheet_bounds.clone();
+        let (sheet_bounds, sheet_top) = (message.sheet_bounds.clone(), message.sheet_top.clone());
+        let scroll = self.scroll.clone();
         let in_thread = self.messages.len() > 1;
         let stops = self.has_stops();
         let received = folding.is_some();
@@ -1066,39 +1082,28 @@ impl EmailView {
             .left(shake)
             .when(stops, |this| {
                 this.on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                    this.hover(index, event.position, cx)
+                    this.hover(id, event.position, cx)
                 }))
-                .capture_any_mouse_down(
-                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        this.select(index, false, cx)
-                    }),
-                )
-            })
-            .child(
-                canvas(
-                    move |bounds, _, _| {
-                        sheet_bounds.set(Some(bounds));
-                        // In its top margin, for the e2e test to click.
-                        if in_thread {
-                            let margin = point(bounds.center().x, bounds.top() + px(14.));
-                            layout::log_position(format!("email {id} in its thread"), margin);
-                        }
-                        // Where its corner folds up from, unread, for the tests to look at.
-                        if received {
-                            let corner = bounds.bottom_left();
-                            layout::log_position(
-                                format!("bottom left corner of email {id}"),
-                                corner,
-                            );
-                        }
+                .capture_any_mouse_down(cx.listener(
+                    move |this, _: &MouseDownEvent, _, cx| {
+                        this.pick(id, cx);
                     },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
+                ))
+            })
+            .child(layout::on_drawn(move |bounds, _, _| {
+                sheet_bounds.set(Some(bounds));
+                sheet_top.set(bounds.top() - scroll.offset().y);
+                // In its top margin, for the e2e test to click.
+                if in_thread {
+                    let margin = point(bounds.center().x, bounds.top() + px(14.));
+                    layout::log_position(format!("email {id} in its thread"), margin);
+                }
+                // Where its corner folds up from, unread, for the tests to look at.
+                if received {
+                    let corner = bounds.bottom_left();
+                    layout::log_position(format!("bottom left corner of email {id}"), corner);
+                }
+            }))
             .children(content)
             .children(countdown)
             .children(dot)
@@ -1234,20 +1239,10 @@ impl EmailView {
                             .relative()
                             .child(reply.clone())
                             // In its top margin, as a message's in its thread, for the e2e test.
-                            .child(
-                                canvas(
-                                    |bounds, _, _| {
-                                        let margin =
-                                            point(bounds.center().x, bounds.top() + px(14.));
-                                        layout::log_position("reply in its thread".into(), margin);
-                                    },
-                                    |_, _, _, _| {},
-                                )
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .size_full(),
-                            )
+                            .child(layout::on_drawn(|bounds, _, _| {
+                                let margin = point(bounds.center().x, bounds.top() + px(14.));
+                                layout::log_position("reply in its thread".into(), margin);
+                            }))
                             .into_any_element(),
                         layout.sheet_width,
                         who,
@@ -1284,20 +1279,11 @@ pub(crate) fn forward_box(
         .px(px(inside))
         .pt(px(top))
         .pb(px(inside))
-        .child(
-            canvas(
-                move |bounds, _, _| {
-                    // Under its label, for the tests to click.
-                    let under = point(bounds.center().x, bounds.top() + px(BOX_TOP / 2.));
-                    layout::log_position(part.clone(), under);
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full(),
-        )
+        .child(layout::on_drawn(move |bounds, _, _| {
+            // Under its label, for the tests to click.
+            let under = point(bounds.center().x, bounds.top() + px(BOX_TOP / 2.));
+            layout::log_position(part, under);
+        }))
         .child(box_line(theme))
         .child(box_label("icons/forward.svg", "Forwarded", inside, theme))
         .children(memo)
@@ -1347,7 +1333,6 @@ pub(crate) fn box_label(
 /// text leaves there (`Texts::show`), it stays put as the quote opens under it. A click on it
 /// makes its message the current one first, as one on the sheet would.
 fn render_quote_button(
-    index: usize,
     message: &Message,
     theme: &Theme,
     cx: &mut Context<EmailView>,
@@ -1356,10 +1341,10 @@ fn render_quote_button(
     let (turn, _) = quote_button::turn(message.quote_shown, message.quote_turned, cx);
     let button = quote_button::button(("quote", id.0 as u64), message.quote_shown, turn, theme)
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            if this.has_stops() {
+            if let Some(index) = this.position(id) {
                 this.select(index, false, cx);
+                this.flip_quote(index, cx)
             }
-            this.flip_quote(index, cx)
         }))
         // Where it is, for the e2e test to click.
         .child(layout::logged(format!("quote of email {id}")));
@@ -1402,25 +1387,16 @@ fn render_text(field: Entity<TextField>, what: String, in_gap: Option<AnyElement
         .child(field)
         // Where its first word is, for the e2e test to double-click, and its first link: known
         // once the text is drawn, so the frame after it's first drawn (which it asks for).
-        .child(
-            canvas(
-                move |bounds, window, cx| {
-                    let first_word = bounds.origin + point(px(6.), px(BODY_LINE_HEIGHT / 2.));
-                    layout::log_position(format!("text of {what}"), first_word);
-                    let body = body.read(cx);
-                    match body.first_link_position() {
-                        Some(link) => layout::log_position(format!("link of {what}"), link),
-                        None if body.has_link() => window.request_animation_frame(),
-                        None => {}
-                    }
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full(),
-        )
+        .child(layout::on_drawn(move |bounds, window, cx| {
+            let first_word = bounds.origin + point(px(6.), px(BODY_LINE_HEIGHT / 2.));
+            layout::log_position(format!("text of {what}"), first_word);
+            let body = body.read(cx);
+            match body.first_link_position() {
+                Some(link) => layout::log_position(format!("link of {what}"), link),
+                None if body.has_link() => window.request_animation_frame(),
+                None => {}
+            }
+        }))
         .children(in_gap)
         .into_any_element()
 }
@@ -1494,6 +1470,14 @@ impl Render for EmailView {
             Some(_) if self.reply.is_none() => self.to_reply = None,
             _ => {}
         }
+        // An inline image came, or a file asked for elsewhere: its row says so.
+        if std::mem::replace(&mut self.downloads, crate::downloads::finished(cx)) != self.downloads
+        {
+            for message in &mut self.messages {
+                message.read_downloaded(cx);
+            }
+        }
+        self.give_room_back();
         self.follow_sender_line(window, cx);
         self.follow_found(cx);
         if self.settle() || self.keep_gliding(crate::now(cx)) {

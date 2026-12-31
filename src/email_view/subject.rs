@@ -105,14 +105,7 @@ impl EmailView {
     /// Notes where the heading's drawn, for its lines (it's put in it, absolutely, its size).
     pub(super) fn note_heading(&self) -> impl IntoElement + use<> {
         let heading = self.heading.clone();
-        canvas(
-            move |bounds, _, _| heading.set(Some(bounds)),
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
+        layout::on_drawn(move |bounds, _, _| heading.set(Some(bounds)))
     }
 
     /// Logs the subject reaching the toolbar, and back at rest on the page.
@@ -264,7 +257,10 @@ mod tests {
         assert_eq!(size_at(0.), HEADING_SIZE);
         assert_eq!(size_at(1.), SMALL_SIZE);
         let sizes: Vec<f32> = (0..=20).map(|step| size_at(step as f32 / 20.)).collect();
-        assert!(sizes.windows(2).all(|two| two[1] < two[0]), "{sizes:?}");
+        assert!(
+            sizes.array_windows().all(|[before, after]| after < before),
+            "{sizes:?}"
+        );
     }
 
     #[test]
