@@ -6,18 +6,6 @@ use std::time::Duration;
 
 use super::{Checked, Ui};
 
-/// Selects message `id` in the list shown, from its top, with j: `false` if it isn't there.
-fn select(ui: &mut Ui, id: i64) -> bool {
-    ui.key("g");
-    for _ in 0..20 {
-        if ui.selected() == Some(id) {
-            return true;
-        }
-        ui.key("j");
-    }
-    false
-}
-
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
     let moodboard = ui.id_of("Moodboard for the new site");
@@ -25,7 +13,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         ui.sql("select contact_id from contact_addresses where address = 'sarah@millerlabs.io'");
 
     ui.step("Sarah, copied on Maria's moodboard, blocked from her name in its memo");
-    let found = select(ui, moodboard);
+    let found = ui.select(moodboard);
     ui.check("Maria's moodboard, in Sort through", found)?;
     ui.key_logs(
         "enter",

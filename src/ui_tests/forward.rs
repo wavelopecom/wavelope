@@ -16,18 +16,6 @@ use std::time::Duration;
 use super::{Checked, Ui};
 use crate::store::Mailbox;
 
-/// Selects message `id` in the list shown, from its top, with j: `false` if it isn't there.
-fn select(ui: &mut Ui, id: i64) -> bool {
-    ui.key("g");
-    for _ in 0..30 {
-        if ui.selected() == Some(id) {
-            return true;
-        }
-        ui.key("j");
-    }
-    false
-}
-
 /// Whether `what` was drawn below `other` (both logged where they are).
 fn below(ui: &Ui, what: &str, other: &str) -> bool {
     match (ui.at(what), ui.at(other)) {
@@ -57,7 +45,7 @@ pub fn run(ui: &mut Ui) -> Checked {
          ({moodboard}, 'moodboard-v3.pdf', 'application/pdf', 4200000), \
          ({moodboard}, 'logo-variants.zip', 'application/zip', 12800000)"
     ));
-    let found = select(ui, moodboard);
+    let found = ui.select(moodboard);
     ui.check("Maria's moodboard message, in the inbox", found)?;
     ui.log_mark();
     ui.key("enter");
@@ -246,7 +234,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "Brochures for the launch",
         QUOTE,
     );
-    let found = select(ui, quote);
+    let found = ui.select(quote);
     ui.check("Maria's forward, come in", found)?;
     ui.log_mark();
     ui.key("enter");

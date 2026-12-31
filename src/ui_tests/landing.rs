@@ -22,7 +22,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let went = |id: i64, to: &str| format!("went to email {id} in {to}");
 
     ui.step("Archived in Sort through, then ⌘Z from News: back to Sort through, it selected");
-    let found = super::attachments::select(ui, build);
+    let found = ui.select(build);
     ui.check("the build, in Sort through", found)?;
     ui.key_logs("a", "a archives it", &format!("archived email {build}"))?;
     ui.land();
@@ -58,7 +58,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step("With another message open, ⌘Z goes from it to the list");
     ui.key_logs("a", "a archives it", &format!("archived email {build}"))?;
     ui.wait(ms(1300));
-    let found = super::attachments::select(ui, q4);
+    let found = ui.select(q4);
     ui.check("the Q4 numbers", found)?;
     ui.key_logs("enter", "Return opens them", &format!("opened email {q4}"))?;
     ui.wait(ms(500));
@@ -183,7 +183,7 @@ pub fn kept_reply(ui: &mut Ui) -> Checked {
     ui.load_spelling();
 
     ui.step("A reply closed is a line under the message it answers");
-    let found = super::attachments::select(ui, dinner);
+    let found = ui.select(dinner);
     ui.check("Jana's message", found)?;
     ui.key_logs(
         "enter",
@@ -259,7 +259,7 @@ pub fn kept_reply(ui: &mut Ui) -> Checked {
     ui.step("Opened from Drafts and sent, it's in its thread still, under Sent");
     ui.key_logs("@", "⇧2: Writings", "showed tab sent")?;
     ui.key_logs("shift-d", "⇧D: Drafts", "showed tab drafts")?;
-    let found = super::attachments::select(ui, draft);
+    let found = ui.select(draft);
     ui.check("the reply, there", found)?;
     ui.key_logs("enter", "Return goes on with it", &on)?;
     ui.wait(ms(800));

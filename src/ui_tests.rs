@@ -390,6 +390,34 @@ fn run_one(name: &str, dir: &Path) -> Outcome {
     }
 }
 
+/// A message to me from `from` with `subject`, come in to `mailbox` now, in a thread of its own,
+/// with nothing in it.
+fn incoming<'a>(
+    mailbox: crate::store::Mailbox,
+    from: &str,
+    subject: &'a str,
+) -> crate::store::Incoming<'a> {
+    crate::store::Incoming {
+        mailbox,
+        thread: None,
+        seen: false,
+        from: crate::address::Address::new("", from),
+        reply_to: "",
+        to: "me@example.com",
+        cc: "",
+        subject,
+        text: "",
+        html: "",
+        format: Default::default(),
+        remote_images: 0,
+        received_at: chrono::Utc::now(),
+        jmap_id: None,
+        bcc: "",
+        message_id: None,
+        references: "",
+    }
+}
+
 /// Where `what` was drawn, if `line` of the log says so (`WHAT at X,Y`: `layout::log_position`).
 fn place(line: &str, what: &str) -> Option<(i32, i32)> {
     let (x, y) = (line.strip_prefix(what)?.strip_prefix(" at ")?).split_once(',')?;
@@ -1284,23 +1312,9 @@ impl Ui {
             let id = cx
                 .store()
                 .insert_incoming(&crate::store::Incoming {
-                    mailbox,
                     thread,
-                    seen: false,
-                    from: crate::address::Address::new("", from),
-                    reply_to: "",
-                    to: "me@example.com",
-                    cc: "",
-                    subject,
                     text,
-                    html: "",
-                    format: Default::default(),
-                    remote_images: 0,
-                    received_at: chrono::Utc::now(),
-                    jmap_id: None,
-                    bcc: "",
-                    message_id: None,
-                    references: "",
+                    ..incoming(mailbox, from, subject)
                 })
                 .expect("deliver a message");
             crate::mail::changed_on_server(cx);
@@ -1324,23 +1338,8 @@ impl Ui {
             let store = cx.store();
             let id = store
                 .insert_incoming(&crate::store::Incoming {
-                    mailbox: crate::store::Mailbox::Inbox,
-                    thread: None,
-                    seen: false,
-                    from: crate::address::Address::new("", from),
-                    reply_to: "",
-                    to: "me@example.com",
-                    cc: "",
-                    subject,
-                    text: "",
                     html,
-                    format: Default::default(),
-                    remote_images: 0,
-                    received_at: chrono::Utc::now(),
-                    jmap_id: None,
-                    bcc: "",
-                    message_id: None,
-                    references: "",
+                    ..incoming(crate::store::Mailbox::Inbox, from, subject)
                 })
                 .expect("deliver a message");
             let mut attachments = Vec::new();
@@ -1384,6 +1383,18 @@ impl Ui {
             .rev()
             .find_map(|line| line.strip_prefix("selected email "))
             .and_then(|id| id.parse().ok())
+    }
+
+    /// Selects message `id` in the list, from its top down. Whether it's there.
+    pub fn select(&mut self, id: i64) -> bool {
+        self.key("g");
+        for _ in 0..30 {
+            if self.selected() == Some(id) {
+                return true;
+            }
+            self.key("j");
+        }
+        false
     }
 
     /// The contact selected last on the contacts' index (`selected contact N`).

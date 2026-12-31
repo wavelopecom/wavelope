@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use super::attachments::{PHOTOS, photo_files, select};
+use super::attachments::{PHOTOS, photo_files};
 use super::{Checked, MAIL, Ui};
 use crate::store::{JmapEmailId, StoreContext as _};
 
@@ -98,7 +98,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.execute(&format!(
         "update emails set subject = 'Two' || char(10) || 'lines' where id = {id}"
     ));
-    let found = select(ui, id);
+    let found = ui.select(id);
     ui.check("in Drafts", found)?;
     ui.key_logs("enter", "Return opens it", "opened compose")?;
     ui.wait(ms(500));
@@ -112,7 +112,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let (photos, _) = ui.deliver_html("maria@acme-design.com", "Site photos", PHOTOS, &files);
     ui.key_logs("shift-1", "⇧1 goes to the Inbox", "open tab: inbox")?;
     ui.wait(ms(300));
-    let found = select(ui, photos);
+    let found = ui.select(photos);
     ui.check("Maria's photos, in the inbox", found)?;
     ui.execute(
         "CREATE TRIGGER reject_files BEFORE INSERT ON attachments
@@ -152,7 +152,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     for at_once in [true, false] {
         ui.key_logs("shift-1", "⇧1 goes to the Inbox", "open tab: inbox")?;
         ui.wait(ms(300));
-        let found = select(ui, lost);
+        let found = ui.select(lost);
         ui.check("Maria's notes, in the inbox", found)?;
         ui.key_logs("f", "f forwards them", "opened compose (Forward")?;
         ui.wait(ms(500));

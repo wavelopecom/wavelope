@@ -7,7 +7,6 @@
 use std::io::Cursor;
 use std::time::Duration;
 
-use super::attachments::select;
 use super::{Checked, Ui};
 
 const LONG: &str = r#"<p>The whole page, as it is now:</p>
@@ -23,7 +22,7 @@ const FROM: &str = "maria@acme-design.com";
 
 /// Opens message `id` from the inbox.
 fn open(ui: &mut Ui, id: i64) -> Checked {
-    let found = select(ui, id);
+    let found = ui.select(id);
     ui.check("the message, in the inbox", found)?;
     ui.log_mark();
     ui.key_logs("enter", "Return opens it", &format!("opened email {id}"))
@@ -104,7 +103,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let (above, _) = ui.deliver_html(FROM, "The new page", LONG, &long);
     ui.execute(&format!("update emails set seen = 1 where id = {above}"));
     let id = ui.deliver_reply(above, FROM, "Re: The new page", "What do you think?");
-    let found = select(ui, id);
+    let found = ui.select(id);
     ui.check("the thread, in the inbox", found)?;
     ui.log_mark();
     // The thread is there, at the message opened, before the picture above it is.

@@ -17,18 +17,6 @@ use super::{Checked, MAIL, Ui};
 use crate::mail;
 use crate::store::ContactEdit;
 
-/// Selects message `id` in the list shown, from its top, with j: `false` if it isn't there.
-fn select(ui: &mut Ui, id: i64) -> bool {
-    ui.key("g");
-    for _ in 0..20 {
-        if ui.selected() == Some(id) {
-            return true;
-        }
-        ui.key("j");
-    }
-    false
-}
-
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
     let lookalike = ui.id_of("Invoice overdue - action required");
@@ -212,7 +200,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     );
     ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
     ui.key_logs("shift-x", "⇧X opens Spam", "showed tab junk")?;
-    let found = select(ui, lookalike);
+    let found = ui.select(lookalike);
     ui.check("the lookalike's invoice, in Spam", found)?;
     ui.key_logs(
         "enter",
@@ -235,7 +223,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     );
     let moodboard = ui.id_of("Moodboard for the new site");
     ui.key_logs("shift-s", "⇧S opens Sort through", "showed tab inbox")?;
-    let found = select(ui, moodboard);
+    let found = ui.select(moodboard);
     ui.check("Maria's moodboard, in Sort through", found)?;
     ui.key_logs(
         "enter",

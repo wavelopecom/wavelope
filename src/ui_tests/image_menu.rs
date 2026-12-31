@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use super::attachments::{PHOTOS, photo_files, select};
+use super::attachments::{PHOTOS, photo_files};
 use super::{Checked, Ui};
 
 /// What `PHOTOS`' photo is.
@@ -44,7 +44,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         PHOTOS,
         &photo_files(),
     );
-    let found = select(ui, photos);
+    let found = ui.select(photos);
     ui.check("the message, in the inbox", found)?;
     ui.key_logs(
         "enter",
@@ -166,7 +166,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         PHOTOS,
         &photo_files(),
     );
-    let found = select(ui, theirs);
+    let found = ui.select(theirs);
     ui.check("their message, in the inbox", found)?;
     ui.key_logs(
         "enter",
@@ -194,7 +194,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         Some("icon@acme-design.com"),
     );
     let (icons, _) = ui.deliver_html("maria@acme-design.com", "New icons", ICONS, &[icon_file]);
-    let found = select(ui, icons);
+    let found = ui.select(icons);
     ui.check("her message, in the inbox", found)?;
     ui.key_logs("enter", "Return opens it", &format!("opened email {icons}"))?;
     ui.wait(ms(300));

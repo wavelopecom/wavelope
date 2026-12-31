@@ -20,18 +20,6 @@ use gpui::{ClipboardEntry, ClipboardItem, ExternalPaths, FileDropEvent, Image, I
 
 use super::{Checked, MAIL, Ui};
 
-/// Selects message `id` in the list shown, from its top, with j: `false` if it isn't there.
-pub(super) fn select(ui: &mut Ui, id: i64) -> bool {
-    ui.key("g");
-    for _ in 0..30 {
-        if ui.selected() == Some(id) {
-            return true;
-        }
-        ui.key("j");
-    }
-    false
-}
-
 /// A message with a photo named by its file, one that can't be decoded, a logo, and a PDF.
 pub(super) const PHOTOS: &str = r#"<p>The photos from this morning:</p>
 <p><img src="cid:photo@hey.com" alt="IMG_4278.jpg"></p>
@@ -79,7 +67,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let [photo, plan, logo, notes] = ids[..] else {
         unreachable!()
     };
-    let found = select(ui, photos);
+    let found = ui.select(photos);
     ui.check("the message, in the inbox", found)?;
     ui.key_logs(
         "enter",
@@ -126,7 +114,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let [photo, plan, logo, notes] = ids[..] else {
         unreachable!()
     };
-    let found = select(ui, theirs);
+    let found = ui.select(theirs);
     ui.check("their message, in the inbox", found)?;
     ui.key_logs(
         "enter",
@@ -168,7 +156,7 @@ fn disguised(ui: &mut Ui) -> Checked {
     let html =
         r#"<p><img src="cid:photo@new-sender.example" alt="See the photo"> of the garden.</p>"#;
     let (id, ids) = ui.deliver_html("someone@new-sender.example", "A photo", html, &files);
-    let found = select(ui, id);
+    let found = ui.select(id);
     ui.check("their message, in the inbox", found)?;
     ui.key_logs("enter", "Return opens it", &format!("opened email {id}"))?;
     ui.wait(Duration::from_millis(300));
@@ -399,7 +387,7 @@ fn forwarding(ui: &mut Ui, (photos, photo, notes): (i64, i64, i64)) -> Checked {
     );
     ui.key_logs("shift-1", "⇧1 goes back to the Inbox", "open tab: inbox")?;
     ui.wait(ms(300));
-    let found = select(ui, photos);
+    let found = ui.select(photos);
     ui.check("the photos, in the inbox", found)?;
     ui.key_logs("f", "f forwards them", "opened compose (Forward")?;
     ui.wait(ms(300));

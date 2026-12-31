@@ -7,18 +7,6 @@ use std::time::Duration;
 
 use super::{Checked, Ui};
 
-/// Selects message `id` in the list shown, from its top, with j: `false` if it isn't there.
-fn select(ui: &mut Ui, id: i64) -> bool {
-    ui.key("g");
-    for _ in 0..20 {
-        if ui.selected() == Some(id) {
-            return true;
-        }
-        ui.key("j");
-    }
-    false
-}
-
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
     let group = "Group thread: three people replying to all, Zuzana in Cc, your reply with a Bcc";
@@ -90,7 +78,7 @@ pub fn run(ui: &mut Ui) -> Checked {
 
     ui.step("Fourteen people: their names wrap onto more lines");
     let fourteen = ui.id_of("Fourteen people: the names wrap onto more lines");
-    let found = select(ui, fourteen);
+    let found = ui.select(fourteen);
     ui.check("its row", found)?;
     ui.key_logs(
         "enter",
@@ -112,7 +100,7 @@ pub fn run(ui: &mut Ui) -> Checked {
 
     ui.step("People no contact has, in Cc: their address on a hover, not a card");
     let strangers = ui.id_of("People with no contact in Cc: their address on a hover");
-    let found = select(ui, strangers);
+    let found = ui.select(strangers);
     ui.check("its row", found)?;
     ui.key_logs(
         "enter",

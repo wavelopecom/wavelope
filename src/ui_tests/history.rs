@@ -19,19 +19,6 @@ fn side_button_logs(ui: &mut Ui, forward: bool, what: &str, line: &str) -> Check
     ui.check(what, logged)
 }
 
-/// Goes down the list from its top to message `id`'s row.
-fn select(ui: &mut Ui, id: i64) -> Checked {
-    ui.key("g");
-    for _ in 0..20 {
-        if ui.selected() == Some(id) {
-            return Ok(());
-        }
-        ui.key("j");
-    }
-    let selected = ui.selected();
-    ui.equals("its row selected", selected, Some(id))
-}
-
 pub fn run(ui: &mut Ui) -> Checked {
     let recruiter = ui.id_of("5 Rust roles that match your profile");
     let contact_of = |ui: &Ui, address: &str| -> String {
@@ -180,7 +167,8 @@ pub fn run(ui: &mut Ui) -> Checked {
          goes to the message",
     );
     ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
-    select(ui, recruiter)?;
+    let found = ui.select(recruiter);
+    ui.check("its row selected", found)?;
     ui.key_logs(
         "enter",
         "a new sender's message",
@@ -261,7 +249,8 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step("Under a question, the buttons do nothing");
     let build = ui.id_of("[wavelope] Build failed on main");
     ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
-    select(ui, build)?;
+    let found = ui.select(build);
+    ui.check("its row selected", found)?;
     ui.key_logs(
         "x",
         "x asks first: the forge is approved",

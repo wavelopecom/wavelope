@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use super::attachments::{PHOTOS, photo_files, select};
+use super::attachments::{PHOTOS, photo_files};
 use super::{Checked, MAIL, Ui};
 use crate::compose::PanelFiles;
 
@@ -52,7 +52,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("shift-1", "⇧1 goes to the Inbox", "open tab: inbox")?;
     ui.key_logs("@", "⇧2: Writings", "showed tab sent")?;
     ui.key_logs("shift-d", "⇧D: Drafts", "showed tab drafts")?;
-    let found = select(ui, id);
+    let found = ui.select(id);
     ui.check("the draft, there", found)?;
     let on = format!("opened compose (Draft({id}))");
     ui.key_logs("enter", "Return opens it", &on)?;
@@ -65,7 +65,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("one more draft than there were", drafts(ui), before.clone())?;
 
     ui.step("A reply emptied again is as one only opened: no draft of it");
-    let found = select(ui, dinner);
+    let found = ui.select(dinner);
     ui.check("Jana's message", found)?;
     ui.key_logs(
         "enter",
@@ -95,7 +95,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("escape", "Escape: the list", "showed list")?;
     let files = photo_files();
     let (photos, _) = ui.deliver_html("maria@acme-design.com", "Site photos", PHOTOS, &files);
-    let found = select(ui, photos);
+    let found = ui.select(photos);
     ui.check("Maria's photos", found)?;
     ui.key_logs("f", "f forwards them", "opened compose (Forward")?;
     ui.wait(ms(500));

@@ -13,7 +13,6 @@
 
 use std::time::Duration;
 
-use super::attachments::select;
 use super::{Checked, Ui};
 use crate::hover_card::SHOW_AFTER;
 use crate::text_field::LINK_TIP_AFTER;
@@ -57,7 +56,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         "An approved sender's link: the mouse resting on it shows its URL; off it, a key or a scroll hide it",
     );
     let (plans, _) = ui.deliver_html("maria@acme-design.com", "Site plans", LINKS, &[]);
-    let found = select(ui, plans);
+    let found = ui.select(plans);
     ui.check("the message, in the inbox", found)?;
     ui.key_logs("enter", "Return opens it", &format!("opened email {plans}"))?;
     ui.wait(ms(100));
@@ -145,7 +144,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     );
     ui.key_logs("escape", "Escape: the list", "showed list")?;
     let (offer, _) = ui.deliver_html("someone@new-sender.example", "Spring sale", OFFER, &[]);
-    let found = select(ui, offer);
+    let found = ui.select(offer);
     ui.check("their message, in the inbox", found)?;
     ui.key_logs("enter", "Return opens it", &format!("opened email {offer}"))?;
     ui.wait(ms(100));
@@ -174,7 +173,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.step("Forwarded, as it's written: its links open and have their menu, the keyboard staying with my text");
     let (again, _) = ui.deliver_html("maria@acme-design.com", "Plans again", LINKS, &[]);
     ui.key_logs("escape", "Escape: the list", "showed list")?;
-    let found = select(ui, again);
+    let found = ui.select(again);
     ui.check("Maria's message, in the inbox", found)?;
     ui.key_logs("f", "f forwards it", "opened compose (Forward")?;
     ui.wait(ms(300));

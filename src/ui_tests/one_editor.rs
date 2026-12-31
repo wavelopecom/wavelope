@@ -4,7 +4,6 @@
 
 use std::time::Duration;
 
-use super::attachments::select;
 use super::{Checked, MAIL, Ui};
 
 /// The mouse's back button (⌘[ is the text's own) till the page is message `id`'s, from a list.
@@ -33,7 +32,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.load_spelling();
 
     ui.step("A reply begun, and left open for another tab: saved");
-    let found = select(ui, dinner);
+    let found = ui.select(dinner);
     ui.check("Jana's message", found)?;
     ui.key_logs(
         "enter",
@@ -59,7 +58,7 @@ pub fn run(ui: &mut Ui) -> Checked {
 
     ui.step("Gone on with from Drafts, then back to the page it was begun on");
     ui.key_logs("shift-d", "⇧D: Drafts", "showed tab drafts")?;
-    let found = select(ui, draft);
+    let found = ui.select(draft);
     ui.check("the reply, there", found)?;
     let on = format!("opened compose (Draft({draft}))");
     ui.key_logs("enter", "Return goes on with it", &on)?;
@@ -87,7 +86,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let tab = ui.at("tab writings").expect("the Writings tab");
     ui.click(tab);
     ui.key_logs("shift-d", "⇧D: Drafts", "showed tab drafts")?;
-    let found = select(ui, draft);
+    let found = ui.select(draft);
     ui.check("the reply, there", found)?;
     ui.key_logs("enter", "Return goes on with it", &on)?;
     ui.wait(ms(800));

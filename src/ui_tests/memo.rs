@@ -8,18 +8,6 @@ use std::time::Duration;
 
 use super::{Checked, Ui};
 
-/// Selects message `id` in the list shown, from its top, with j: `false` if it isn't there.
-fn select(ui: &mut Ui, id: i64) -> bool {
-    ui.key("g");
-    for _ in 0..20 {
-        if ui.selected() == Some(id) {
-            return true;
-        }
-        ui.key("j");
-    }
-    false
-}
-
 pub fn run(ui: &mut Ui) -> Checked {
     let ms = Duration::from_millis;
     let chata = ui.id_of("Chata cez Silvestra");
@@ -34,7 +22,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ));
 
     ui.step("A message to me alone says so: the memo is always there");
-    let found = select(ui, dinner);
+    let found = ui.select(dinner);
     ui.check("Jana's dinner, in the inbox", found)?;
     ui.key_logs(
         "enter",
@@ -46,7 +34,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("escape", "Escape: the list", "showed list")?;
 
     ui.step("A group message names everyone it went to, me first, at the top of its sheet");
-    let found = select(ui, chata);
+    let found = ui.select(chata);
     ui.check("Peter's message about the cottage", found)?;
     ui.key_logs(
         "enter",
@@ -103,7 +91,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("escape", "Escape: the list", "showed list")?;
 
     ui.step("A Reply-To at the sender's own domain is a row over the others");
-    let found = select(ui, moodboard);
+    let found = ui.select(moodboard);
     ui.check("Maria's moodboard", found)?;
     ui.key_logs(
         "enter",
@@ -132,7 +120,7 @@ pub fn run(ui: &mut Ui) -> Checked {
 
     ui.step("A Reply-To at another domain: the lookalike's invoice, in Spam");
     ui.key_logs("shift-x", "⇧X shows Spam", "showed tab junk")?;
-    let found = select(ui, lookalike);
+    let found = ui.select(lookalike);
     ui.check("the invoice", found)?;
     ui.key_logs(
         "enter",

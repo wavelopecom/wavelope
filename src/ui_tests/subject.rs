@@ -4,7 +4,6 @@
 
 use std::time::Duration;
 
-use super::attachments::select;
 use super::{Checked, Ui};
 
 const UP: &str = "the subject is in the toolbar";
@@ -44,7 +43,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     let trash = format!("moving email {id} to trash");
 
     ui.step("At rest, the subject's over the sheet, and a question about the thread points at it");
-    let found = select(ui, id);
+    let found = ui.select(id);
     ui.check("the message, in the inbox", found)?;
     ui.key_logs("enter", "Return opens it", &format!("opened email {id}"))?;
     ui.wait(Duration::from_millis(300));
@@ -123,7 +122,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
 
     ui.step("Scrolled back to the top, it's on the page");
-    let found = select(ui, id);
+    let found = ui.select(id);
     ui.check("the message again", found)?;
     ui.key_logs("enter", "Return opens it", &format!("opened email {id}"))?;
     scroll(ui, -400);
@@ -136,7 +135,7 @@ pub fn run(ui: &mut Ui) -> Checked {
 
     ui.step("On a page with nothing to scroll, the wheel leaves the subject alone");
     ui.key("escape");
-    let found = select(ui, short);
+    let found = ui.select(short);
     ui.check("the short message, in the inbox", found)?;
     ui.key_logs("enter", "Return opens it", &format!("opened email {short}"))?;
     ui.wait(Duration::from_millis(300));
@@ -154,7 +153,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.check("nor in the toolbar", !up)?;
     ui.shot("short");
     ui.key("escape");
-    let found = select(ui, id);
+    let found = ui.select(id);
     ui.check("the long one again", found)?;
     ui.key_logs("enter", "Return opens it", &format!("opened email {id}"))?;
 
@@ -174,7 +173,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key("escape");
 
     ui.step("A subject of two lines: on one, cut off, in the toolbar");
-    let found = select(ui, two_lines);
+    let found = ui.select(two_lines);
     ui.check("the message, in the inbox", found)?;
     ui.key_logs(
         "enter",
