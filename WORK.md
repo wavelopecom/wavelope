@@ -10,7 +10,6 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui. Its next step, the editor on an iPhone, is paused with the rest of the iPhone work. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Senders HEY had screened out may be among those the import approved, and so be cards in Fastmail's address book: nothing in the export tells them apart.
 - [ ] HEY's vCard export has 156 people with no mail in the mbox. They could be made contacts, but approved they'd be Fastmail cards.
-- [ ] A forward's message in its box while it's written, not to be edited (TASK.md, Non-editable and styled forwards; branch `styled-forwards`): the mockup is [references/forward-writing.html](references/forward-writing.html), nothing's built. To pick: where its files go (in the forward's box as it's read, under it, or theirs in it and mine under it), and whether the forward can be taken off.
 - [ ] IMAP, SMTP and several accounts are planned in [doc/imap.md](doc/imap.md). Four decisions at its end are the operator's, and its first phase needs a Gmail account to ask.
 
 ### Sync and Fastmail
@@ -45,7 +44,6 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] A file attached is copied on the main thread: one on a slow disk holds the window up.
 - [ ] A forward's date in another language (`po 29. 9. 2025 o 10:30`) shows as written: read the Slovak and Czech forms.
 - [ ] A forward's own attachments aren't told apart from the message's: all are listed at the end of the last forward.
-- [ ] A forward's inline images are chips while it's written, not drawn ([doc/attachments.md](doc/attachments.md)).
 - [ ] A reply's quote and a forward keep small square icons: only decoration is left out of them (`format.rs`).
 - [ ] A small square image whose HTML doesn't say its size is fetched before it's left out. Only approved senders' and mine load at all.
 - [ ] Sign-offs not made fainter: on the closing's line ("Thanks, Tom"), with punctuation ("Tom."), a nickname, initials, or above another last line ("Sent from my iPhone"). The list's preview shows the sign-off.
@@ -76,6 +74,15 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Another project's copy of the e2e kit may not have the `log_since` fix (94ae2f9): vendor it there with the skill's `bin/vendor`, then run its suite.
 
 ## Done
+
+### 2026-12-31 — A forward's message in its box while it's written (`styled-forwards`)
+
+- [x] The message forwarded is under the signature in the box it has once it's sent and read, with its memo, a box under it for each one forwarded in it, and can't be edited (a5d0cd3). The mockup: [references/forward-writing.html](references/forward-writing.html).
+- Decided by the operator: it can't be taken off, and the files' place was left to me. They're in the last forward's box, mine with the original's, as when it's read.
+- Its images are drawn where the original's load now, and are chips elsewhere. They follow its sender being approved or blocked, or it moving to Spam, as it's written. A photo removed from the files goes from the message forwarded too.
+- Its text never takes the keyboard. Taking it and giving it back after a click left it there after a right-click on a link, and typing went nowhere.
+- A draft whose forwarded header was edited in an older version, so it no longer reads as a forward, keeps it all as text to edit. What's sent and how a draft is kept are as before.
+- [x] Checks: 704 Rust tests; 2,988 off screen; VM core, `agents` and `attach` 313, 0 failed. Not run: VM full, which is for before merging.
 
 ### 2026-12-31 — The sync connects again as the Mac wakes, and every 30 seconds offline
 
