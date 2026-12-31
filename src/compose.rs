@@ -74,6 +74,7 @@ use crate::margin::{self, Side, Who};
 use crate::pills;
 use crate::quote_button;
 use crate::rich::Rich;
+use crate::root;
 use crate::shake;
 use crate::spelling::{self, Language};
 use crate::spelling_walk::{Direction, SpellingWalk};
@@ -469,10 +470,20 @@ fn editor_of(id: EmailId, cx: &App) -> Option<Entity<ComposeView>> {
     })
 }
 
-/// The window draft `id` is being written in, if that's another than `window`.
+/// The window draft `id` is being written in, if that's another than `window`. Not if it's on a
+/// page the main window has gone from: nobody would see it there, and it's handed over here.
 pub fn written_elsewhere(id: EmailId, window: &Window, cx: &App) -> Option<AnyWindowHandle> {
-    let there = editor_of(id, cx)?.read(cx).window;
-    (there != window.window_handle()).then_some(there)
+    let editor = editor_of(id, cx)?;
+    let there = editor.read(cx).window;
+    if there == window.window_handle() {
+        return None;
+    }
+    let main = root::main_window_open(cx).filter(|main| there == (*main).into());
+    let shows = main.is_none_or(|main| {
+        main.read(cx)
+            .is_ok_and(|root| root.shows_editor(&editor, cx))
+    });
+    shows.then_some(there)
 }
 
 impl ComposeView {

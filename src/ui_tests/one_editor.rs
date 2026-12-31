@@ -108,5 +108,22 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.equals("no draft of it kept", kept, "0".into())?;
     ui.key_logs("r", "r there", "opened compose (Reply")?;
     ui.wait(ms(500));
-    ui.key_logs("escape", "a new reply, closed", "closed compose")
+    ui.key_logs("escape", "a new reply, closed", "closed compose")?;
+
+    ui.step("Left open on a page gone from, it's gone on with in the message's own window");
+    ui.key_logs("r", "r there", "opened compose (Reply")?;
+    ui.wait(ms(500));
+    ui.type_text("Four.");
+    ui.advance(ms(1000));
+    let elsewhere = ui.replying_elsewhere(dinner);
+    ui.check("not while it's on the page", !elsewhere)?;
+    let tab = ui.at("tab writings").expect("the Writings tab");
+    ui.click(tab);
+    let elsewhere = ui.replying_elsewhere(dinner);
+    ui.check("once it isn't", elsewhere)?;
+    let kept = ui.sql(&format!(
+        "select count(*) || ' ' || substr(max(body), 1, 5) from {MAIL}
+         where in_reply_to = {dinner} and role = 'draft'"
+    ));
+    ui.equals("one draft of it, as it was written", kept, "1 Four.".into())
 }

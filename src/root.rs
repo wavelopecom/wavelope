@@ -802,6 +802,15 @@ impl Root {
         }
     }
 
+    /// `editor` is on the page: what's written there shows, not on one gone from.
+    pub fn shows_editor(&self, editor: &Entity<ComposeView>, cx: &App) -> bool {
+        match &self.page {
+            Page::Compose { view, .. } => view == editor,
+            Page::Email(view) => view.read(cx).is_writing(editor),
+            _ => false,
+        }
+    }
+
     /// The message an action is about: the one open, or the one selected in the list.
     fn target(&self, cx: &App) -> Option<EmailId> {
         match &self.page {

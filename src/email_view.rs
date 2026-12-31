@@ -645,6 +645,11 @@ impl EmailView {
         self.reply.is_some()
     }
 
+    /// `editor` is that reply's.
+    pub fn is_writing(&self, editor: &Entity<ComposeView>) -> bool {
+        self.reply.as_ref() == Some(editor)
+    }
+
     /// Reads the thread again (another window may have changed it, or a reply joined it),
     /// keeping the current message. Returns `false` if the thread is gone.
     pub fn reload(&mut self, cx: &mut Context<Self>) -> bool {
