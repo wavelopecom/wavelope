@@ -28,6 +28,7 @@ mod contacts;
 mod dots;
 mod drafts;
 mod held;
+mod left_out;
 mod logos;
 mod mailbox;
 mod merge;

@@ -1986,6 +1986,7 @@ fn a_batch_too_large_for_one_answer_comes_in_by_halves() {
     assert_eq!(engine.bring_in(&client, &ids, &[]).unwrap(), 4);
     let here = |id: &str| store.email_by_jmap_id(&id.parse().unwrap()).unwrap();
     assert_eq!(here("M3"), None, "too large by itself: left out");
+    assert_eq!(store.left_out().unwrap(), 1, "and counted");
     for id in ["M1", "M2", "M4", "M5"] {
         let email = store.email(here(id).expect("here")).unwrap().unwrap();
         assert!(email.body.len() > 1000, "{id} whole");
@@ -2029,6 +2030,51 @@ fn a_message_that_cant_be_read_or_stored_doesnt_hold_up_the_others() {
     assert!(written.starts_with("2026-12-14T08:00:00"), "{written}");
     let state = store.sync_value("email_state").unwrap();
     assert_eq!(state.as_deref(), Some("e2"), "the sync goes on");
+    assert_eq!(store.left_out().unwrap(), 2, "for Settings to say");
+}
+
+#[test]
+fn whats_left_out_is_counted_till_it_comes_in_or_goes() {
+    let readable = Arc::new(AtomicBool::new(false));
+    let now = readable.clone();
+    let (_dir, store, mut engine, fake) = with_fake(move |method, arguments| match method {
+        "Mailbox/changes" => Ok(json!({"newState": "m1"})),
+        "Email/changes" => Ok(json!({"newState": "e2", "destroyed": ["M2"]})),
+        _ => Ok(got(arguments, |id| {
+            let mut email = fake_email(id, "Hello.");
+            if id != "M1" && !now.load(Ordering::Relaxed) {
+                email["textBody"] = json!("not a list");
+            }
+            email
+        })),
+    });
+    let client = engine.client.clone().unwrap();
+    let ids = strings(&["M1", "M2", "M3", "M4"]);
+    engine.bring_in(&client, &ids, &[]).unwrap();
+    assert_eq!(store.left_out().unwrap(), 3);
+    // Asked for again (each check of all the mail does), they're counted once.
+    engine.bring_in(&client, &ids[1..], &[]).unwrap();
+    assert_eq!(store.left_out().unwrap(), 3);
+    // One gone from the server isn't left out any more.
+    store.set_sync_value("email_state", "e1").unwrap();
+    engine.pull(&client).unwrap();
+    assert_eq!(store.left_out().unwrap(), 2);
+    // Nor one that can be read by now, as it changes there.
+    readable.store(true, Ordering::Relaxed);
+    engine.bring_in(&client, &ids[2..3], &[]).unwrap();
+    assert_eq!(store.left_out().unwrap(), 1);
+    // The same Wavelope doesn't ask for the last again; another version does, once.
+    let asked = || fake.asked("Email/get").len();
+    let before = asked();
+    engine.try_left_out(&client).unwrap();
+    assert_eq!((asked(), store.left_out().unwrap()), (before, 1));
+    let kept = store.sync_value("left_out").unwrap().unwrap();
+    let older = kept.replace(env!("CARGO_PKG_VERSION"), "0.0.1");
+    assert_ne!(older, kept);
+    store.set_sync_value("left_out", &older).unwrap();
+    engine.try_left_out(&client).unwrap();
+    assert_eq!((asked(), store.left_out().unwrap()), (before + 1, 0));
+    assert_eq!(store.sync_value("left_out").unwrap(), None);
 }
 
 #[test]

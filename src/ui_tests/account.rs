@@ -300,12 +300,18 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("0 j", "the ⋮ menu's Light row", "more menu: light")?;
     ui.key_logs("enter", "Return switches back", "appearance: light")?;
 
-    ui.step("Settings counts it among what's to send, and says it isn't sent");
+    ui.step("Settings counts it among what's to send, and says it isn't sent, and what couldn't be brought in");
+    ui.cx.update(|cx| {
+        (cx.store()
+            .set_sync_value("left_out", r#"{"ids": ["M1", "M2"]}"#))
+        .expect("left out")
+    });
     ui.key_logs(
         "cmd-,",
         "⌘, shows Settings",
-        "settings: Connecting… · 1 change to send · 1 message not sent",
+        "settings: Connecting… · 1 change to send · 1 message not sent · 2 messages couldn't be brought in",
     )?;
+    ui.shot("settings-left-out");
     ui.key_logs("tab", "Tab: the server", "settings field: server")?;
     ui.key_logs("tab", "the username", "settings field: user")?;
     ui.key_logs("tab", "the token", "settings field: token")?;

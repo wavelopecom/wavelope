@@ -238,6 +238,14 @@ impl SettingsPage {
                 let messages = counted(refused, "message", "messages");
                 line.push_str(&format!(" · {messages} not sent"));
             }
+            // The server's that can't be read or stored here: the log says which, and why.
+            let left_out = (store.left_out())
+                .log_err("count the messages left out")
+                .unwrap_or_default();
+            if left_out > 0 {
+                let messages = counted(left_out, "message", "messages");
+                line.push_str(&format!(" · {messages} couldn't be brought in"));
+            }
             // My file changed since the sync started: it waits for Connect.
             let stored = store.sync_account().log_err("read the account").flatten();
             if let Some((named, by)) = account::named(cx)

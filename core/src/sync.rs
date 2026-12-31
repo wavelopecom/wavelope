@@ -810,6 +810,7 @@ impl Engine {
         let cards = or_passed_over(self.ask_cards(client), format_args!("cards not read"))?;
         // Before the server's changes, so a reply comes in to the thread of what it answers.
         self.fetch_threads(client)?;
+        self.try_left_out(client)?;
         self.pull(client)?;
         if let Some(cards) = cards.flatten() {
             let taken = self.take_cards(client, &cards);
@@ -1042,16 +1043,30 @@ impl Engine {
         Ok(())
     }
 
+    /// The messages an older Wavelope couldn't bring in, tried once by this one.
+    fn try_left_out(&mut self, client: &Client) -> Result<()> {
+        let ids = self.store().left_out_before()?;
+        if ids.is_empty() {
+            return Ok(());
+        }
+        log::info!("sync: trying {} left out before again", ids.len());
+        for ids in ids.chunks(BATCH.min(client.max_get())) {
+            self.bring_in(client, ids, &[])?;
+        }
+        self.store().tried_left_out()
+    }
+
     /// Brings in the messages `ids` from the server (whole), then those `updated` (their place
     /// and keywords). Missing copies are removed before the batch is applied. Returns how many
     /// were new here. Too much for one answer (`jmap::TooLarge`), they come in by halves; a
     /// message too large by itself, or that can't be read or stored, is left out, and said, for
-    /// the rest to come in: anyone can send one.
+    /// the rest to come in: anyone can send one. Settings says how many (`Store::left_out`).
     fn bring_in(&mut self, client: &Client, ids: &[String], updated: &[String]) -> Result<usize> {
         match self.bring_in_at_once(client, ids, updated) {
             Err(error) if error.is::<jmap::TooLarge>() && !ids.is_empty() => {
                 if let [id] = ids {
                     log::error!("sync: left out {id}, too large to bring in: {error:#}");
+                    self.store().note_left_out(ids, ids)?;
                     return self.bring_in(client, &[], updated);
                 }
                 log::warn!("sync: {} messages by halves: {error:#}", ids.len());
@@ -1092,6 +1107,7 @@ impl Engine {
             return Ok(0);
         }
         let responses = client.request(calls)?;
+        let mut left = Vec::new();
         let whole: Vec<jmap::Email> = match ids.is_empty() {
             true => Vec::new(),
             false => {
@@ -1099,7 +1115,10 @@ impl Engine {
                 check_results(ids, got.list.iter().map(|(id, _)| id), &got.not_found)?;
                 let mut whole = Vec::with_capacity(got.list.len());
                 for (id, email) in got.list {
-                    whole.extend(or_left_out(&id, email)?);
+                    match or_left_out(&id, email)? {
+                        Some(email) => whole.push(email),
+                        None => left.push(id),
+                    }
                 }
                 whole
             }
@@ -1142,7 +1161,10 @@ impl Engine {
         let mut emails = Vec::with_capacity(mail.len());
         for email in mail {
             let id = email.id.clone();
-            emails.extend(or_left_out(&id, server_email(email))?);
+            match or_left_out(&id, server_email(email))? {
+                Some(email) => emails.push(email),
+                None => left.push(id),
+            }
         }
         let store = self.store.as_ref().expect("opened");
         let map = &self.map;
@@ -1172,6 +1194,7 @@ impl Engine {
                     let jmap_id = email.jmap_id.to_string();
                     let imported = store.import_server_email(map, email, shown);
                     let Some(imported) = or_left_out(&jmap_id, imported)? else {
+                        left.push(jmap_id);
                         continue;
                     };
                     if let Imported::Added(id) | Imported::Updated(id) = &imported
@@ -1212,6 +1235,7 @@ impl Engine {
                 break;
             }
         }
+        store.note_left_out(ids, &left)?;
         for (imported, jmap_id) in &log {
             match imported {
                 Imported::Added(id) => {
@@ -1406,6 +1430,7 @@ impl Engine {
                         gone.push(id.clone());
                     }
                 }
+                store.note_left_out(&changes.destroyed, &[])?;
                 Ok(gone)
             })?;
             for id in &gone {
