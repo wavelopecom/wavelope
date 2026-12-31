@@ -148,7 +148,7 @@ impl EmailView {
             .underline()
             .cursor_pointer()
             .on_click(move |_, _, cx| {
-                cx.defer(move |cx| root::show_in_main_window(open, cx));
+                root::show_in_main_window(open, cx);
             })
             .child(subject)
             // Where it is, for the e2e test to click: `written in link of email N`.

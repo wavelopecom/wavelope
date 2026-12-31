@@ -21,7 +21,7 @@ use std::sync::Arc;
 use gpui::{
     AnyElement, App, AppContext, ClickEvent, Context, CursorStyle, DragMoveEvent, Entity, EntityId,
     EventEmitter, ExternalPaths, FocusHandle, Focusable, Image, ImageFormat, KeyBinding,
-    MouseButton, PathPromptOptions, Pixels, ScrollHandle, SharedString, Subscription, Window,
+    MouseButton, PathPromptOptions, Pixels, ScrollHandle, SharedString, Subscription, Task, Window,
     actions, canvas, div, prelude::*, px,
 };
 
@@ -37,12 +37,12 @@ use crate::layout::{self, Layout};
 use crate::mail;
 use crate::mail_list::SHEET_PADDING_X;
 use crate::margin;
-use crate::picture_crop::{PictureCrop, PictureCropEvent};
+use crate::picture_crop::{PictureCrop, PictureCropEvent, Prepared};
 use crate::spelling::{self, Language};
 use crate::store::{Contact, ContactEdit, ContactId, Logo, PictureEdit, StoreContext as _};
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
-use crate::ui::{self, ButtonKind, icon};
+use crate::ui::{self, ButtonKind, FieldBox, icon};
 
 actions!(
     contact_editor,
@@ -117,6 +117,8 @@ pub struct ContactEditor {
     logo: Option<Logo>,
     /// What's wrong with what's written, as saving it said, or with the picture chosen.
     error: Option<SharedString>,
+    /// A picture chosen, being read (`take`).
+    reading: Option<Task<()>>,
     /// A picture chosen, being moved and zoomed under its circle, over the editor.
     cropping: Option<(Entity<PictureCrop>, Subscription)>,
     scroll: ScrollHandle,
@@ -226,6 +228,7 @@ impl ContactEditor {
             shown,
             logo,
             error: None,
+            reading: None,
             cropping: None,
             scroll,
             focus_handle: cx.focus_handle(),
@@ -298,10 +301,8 @@ impl ContactEditor {
         if let Some(language) = self.language {
             return (language, None);
         }
-        let first = (self.addresses.first())
-            .map(|address| address.field.read(cx).text().to_string())
-            .unwrap_or_default();
-        match languages::rule_for(&first, &self.rules) {
+        let first = (self.addresses.first()).map_or("", |address| address.field.read(cx).text());
+        match languages::rule_for(first, &self.rules) {
             Some(rule) => (rule.language, Some(rule)),
             None => (spelling::default_language(cx), None),
         }
@@ -454,6 +455,13 @@ impl ContactEditor {
     }
 
     fn save(&mut self, _: &Save, _: &mut Window, cx: &mut Context<Self>) {
+        // Saved now, they'd be without the picture just chosen.
+        if self.reading.is_some() {
+            debug_log(format_args!("not saved: the picture's being read"));
+            self.error = Some("Still reading the picture. Save again in a moment.".into());
+            cx.notify();
+            return;
+        }
         let edit = self.edit(cx);
         match mail::mail(cx).update(cx, |mail, cx| mail.save_contact(&edit, cx)) {
             Ok(id) => cx.emit(ContactEditorEvent::Saved(id)),
@@ -494,7 +502,7 @@ impl ContactEditor {
         let read = cx.background_spawn(async move {
             let bytes = images::read_file(&path)
                 .map_err(|error| format!("Couldn't read {}: {error}", path.display()))?;
-            contact_picture::load(&bytes)
+            contact_picture::load(&bytes).map(Prepared::of)
         });
         self.take(read, window, cx);
     }
@@ -511,23 +519,25 @@ impl ContactEditor {
         let read = cx.background_spawn(async move {
             let bytes = images::bytes(&request)
                 .map_err(|error| format!("Couldn't get the image: {error:#}."))?;
-            contact_picture::load(&bytes)
+            contact_picture::load(&bytes).map(Prepared::of)
         });
         self.take(read, window, cx);
     }
 
     /// The picture `read` reads, under its circle once it's read; what went wrong, if it can't be.
+    /// Another chosen meanwhile takes its place, and saving waits for it (`save`).
     fn take(
         &mut self,
-        read: gpui::Task<Result<image::RgbaImage, String>>,
+        read: Task<Result<Prepared, String>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        cx.spawn_in(window, async move |this, cx| {
+        self.reading = Some(cx.spawn_in(window, async move |this, cx| {
             let read = read.await;
             this.update_in(cx, |this, window, cx| {
+                this.reading = None;
                 match read {
-                    Ok(image) => this.crop(image, window, cx),
+                    Ok(picture) => this.crop(picture, window, cx),
                     Err(error) => {
                         log::warn!("couldn't take the picture: {error}");
                         this.error = Some(error.into());
@@ -536,13 +546,12 @@ impl ContactEditor {
                 cx.notify();
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
-    /// `image` under its circle, over the editor: Done keeps what's in it, as they're saved.
-    fn crop(&mut self, image: image::RgbaImage, window: &mut Window, cx: &mut Context<Self>) {
-        let crop = cx.new(|cx| PictureCrop::new(image, window, cx));
+    /// `picture` under its circle, over the editor: Done keeps what's in it, as they're saved.
+    fn crop(&mut self, picture: Prepared, window: &mut Window, cx: &mut Context<Self>) {
+        let crop = cx.new(|cx| PictureCrop::new(picture, window, cx));
         let subscription = cx.subscribe_in(&crop, window, |this, _, event, window, cx| {
             match event {
                 PictureCropEvent::Done(png, side) => {
@@ -717,7 +726,7 @@ impl ContactEditor {
                 .flex()
                 .child(match dragged {
                     true => slot_box(address.field.clone().into_any_element(), theme),
-                    false => field_box(address.field.clone().into_any_element(), theme),
+                    false => ui::field_box(address.field.clone(), FieldBox::Sheet, theme),
                 })
                 .child(
                     canvas(
@@ -870,7 +879,7 @@ impl ContactEditor {
                         div()
                             .flex()
                             .relative()
-                            .child(field_box(field.clone().into_any_element(), theme))
+                            .child(ui::field_box(field.clone(), FieldBox::Sheet, theme))
                             .child(layout::logged(format!("{} signature", language.code()))),
                     )
             }))
@@ -953,39 +962,12 @@ impl Render for DraggedAddress {
     }
 }
 
-/// A field on the editor's sheet, in a box.
-fn field_box(field: AnyElement, theme: &Theme) -> AnyElement {
-    div()
-        .flex_1()
-        .min_w_0()
-        .px(px(12.))
-        .py(px(7.))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.surface)
-        .text_size(ui_px(15.))
-        .line_height(ui_px(22.))
-        .child(field)
-        .into_any_element()
-}
-
 /// Where an address being dragged was, and goes if it's let go: its box as large, empty and
 /// sunk into the sheet (its field kept, unseen, so it keeps the keyboard).
-fn slot_box(field: AnyElement, theme: &Theme) -> AnyElement {
-    div()
-        .flex_1()
-        .min_w_0()
-        .px(px(12.))
-        .py(px(7.))
-        .rounded(px(8.))
-        .border_1()
+fn slot_box(field: AnyElement, theme: &Theme) -> gpui::Div {
+    ui::field_box(div().opacity(0.).child(field), FieldBox::Sheet, theme)
         .border_color(theme.hover)
         .bg(theme.hover)
-        .text_size(ui_px(15.))
-        .line_height(ui_px(22.))
-        .child(div().opacity(0.).child(field))
-        .into_any_element()
 }
 
 fn label(text: &'static str, theme: &Theme) -> impl IntoElement {
@@ -1059,18 +1041,18 @@ impl Render for ContactEditor {
                     .flex()
                     .flex_col()
                     .child(label("Name", &theme))
-                    .child(
-                        div()
-                            .flex()
-                            .child(field_box(self.name.clone().into_any_element(), &theme)),
-                    )
+                    .child(div().flex().child(ui::field_box(
+                        self.name.clone(),
+                        FieldBox::Sheet,
+                        &theme,
+                    )))
                     .child(div().h(px(20.)))
                     .child(label("Company", &theme))
-                    .child(
-                        div()
-                            .flex()
-                            .child(field_box(self.company.clone().into_any_element(), &theme)),
-                    )
+                    .child(div().flex().child(ui::field_box(
+                        self.company.clone(),
+                        FieldBox::Sheet,
+                        &theme,
+                    )))
                     .child(div().h(px(20.)))
                     .child(label(
                         if mine {

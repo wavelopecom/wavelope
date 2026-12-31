@@ -615,6 +615,17 @@ impl EmailView {
         }
     }
 
+    /// Left some pages ago (`root/history.rs`): its images aren't kept decoded for it any more
+    /// (the last ones shown anywhere stay loaded, `images::RECENT`). It has them again as it's
+    /// gone back to (`reload`).
+    pub fn let_images_go(&mut self, cx: &mut App) {
+        if self.away {
+            for message in &mut self.messages {
+                message.texts.let_images_go(cx);
+            }
+        }
+    }
+
     /// The page went on from it (`leave`): only drawn as it fades out.
     pub fn has_left(&self) -> bool {
         self.left

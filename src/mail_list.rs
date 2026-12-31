@@ -48,12 +48,11 @@ use crate::empty;
 use crate::flight::{self, Lift};
 use crate::fold::{self, Corner};
 use crate::format;
-use crate::glide::{Glide, StillMouse};
 use crate::keys::{HalfPageDown, HalfPageUp};
 use crate::layout::{self, Layout};
-use crate::list_scroll;
+use crate::list_scroll::{self, Gliding};
 use crate::margin;
-use crate::marks::{self, Marks};
+use crate::marks::{self, Marks, Noted};
 use crate::navigation::Tab;
 use crate::shake;
 use crate::spelling::Language;
@@ -308,11 +307,8 @@ pub struct MailList {
     landing_with: Vec<(EmailId, Lift)>,
     /// The message under the mouse (which selected it as it moved over it).
     hovered: Option<EmailId>,
-    /// ⌃D or ⌃U: the list on its way half a page down or up, to that far down (`scroll_of`).
-    glide: Option<(Glide, f32)>,
-    /// Where the mouse was as ⌃D or ⌃U scrolled the list under it: the messages going by
-    /// under it aren't selected.
-    still_mouse: StillMouse,
+    /// ⌃D or ⌃U: the list on its way half a page down or up.
+    gliding: Gliding,
     /// When the list's name showed: the line under it is drawn in from then.
     title_shown: Option<Instant>,
     /// Threads marked (`v`), to do something to all of them.
@@ -320,7 +316,7 @@ pub struct MailList {
     /// The threads marked as the list was drawn last: their sheets are gold.
     marked_rows: HashSet<ThreadId>,
     /// The rows marked as last logged (`marked emails: …`).
-    logged_marks: Vec<EmailId>,
+    noted_marks: Noted<EmailId>,
     /// The message with the gold dot as last logged (`gold dot on email N`, `no gold dot on an
     /// email`).
     logged_dot: Option<EmailId>,
@@ -350,12 +346,11 @@ impl MailList {
             landing: Default::default(),
             landing_with: Vec::new(),
             hovered: None,
-            glide: None,
-            still_mouse: StillMouse::default(),
+            gliding: Gliding::default(),
             title_shown: None,
             marks: Marks::default(),
             marked_rows: HashSet::new(),
-            logged_marks: Vec::new(),
+            noted_marks: Noted::default(),
             logged_dot: None,
         };
         this.reload(cx);
@@ -369,10 +364,13 @@ impl MailList {
             self.selected = None;
             // Another list: nothing of it is under the mouse until the mouse moves.
             self.hovered = None;
-            self.glide = None;
+            self.gliding.stop();
             self.marks.clear();
             self.emails.clear();
             self.leaving.clear();
+            // Another contact's card isn't the one that was folding.
+            self.card_moving = None;
+            self.landing_with.clear();
             self.reload(cx);
             self.list_state.scroll_to_reveal_item(0);
         }
@@ -418,6 +416,16 @@ impl MailList {
         let selected_index = self.selected_index();
         let selected_thread = selected_index.map(|index| self.emails[index].thread_id);
         let scroll_top = self.list_state.logical_scroll_top();
+        // What was marked, the cursor where it was, before the rows change (`Marks::relist`).
+        let marks = (!self.marks.is_empty()).then(|| (self.cursor_thread(), self.threads()));
+        // Whose page it is, if it's a contact's: no other list is about one.
+        self.contact = match self.mode {
+            ListMode::Contact(id) => (cx.store().contact(id)).log_err("read a contact").flatten(),
+            _ => None,
+        };
+        self.update_card(cx);
+        // My page is my card alone: no mail under it.
+        let mine = self.contact.as_ref().is_some_and(|contact| contact.me);
         let store = cx.store();
         let (emails, rows, has_more) = match &self.mode {
             ListMode::Mailbox(mailbox @ (Mailbox::Inbox | Mailbox::Later | Mailbox::ReadLater)) => {
@@ -425,16 +433,6 @@ impl MailList {
                 (emails, rows, false)
             }
             ListMode::Mailbox(_) | ListMode::Contact(_) => {
-                self.contact = match self.mode {
-                    ListMode::Contact(id) => store.contact(id).log_err("read a contact").flatten(),
-                    _ => None,
-                };
-                // My page is my card alone: no mail under it.
-                let mine = self.contact.as_ref().is_some_and(|contact| contact.me);
-                self.signatures = match mine {
-                    true => (store.signatures().log_err("read the signatures")).unwrap_or_default(),
-                    false => Vec::new(),
-                };
                 let (emails, has_more) = match mine {
                     true => (Vec::new(), false),
                     false => self.load_again(store),
@@ -450,11 +448,13 @@ impl MailList {
         self.emails = emails;
         self.listed = rows;
         self.has_more = has_more;
+        if let Some((cursor, before)) = marks {
+            self.marks.relist(cursor.as_ref(), &before, &self.threads());
+        }
         // Undone before it had left: it isn't leaving any more, it's back.
         let listed: HashSet<ThreadId> = self.emails.iter().map(|email| email.thread_id).collect();
         self.leaving
             .retain(|leaving| !listed.contains(&leaving.email.thread_id));
-        self.update_card(cx);
         self.show_rows(scroll_top);
         self.log_loaded();
         if self.selected().is_none()
@@ -469,7 +469,6 @@ impl MailList {
             let index = selected_index.unwrap_or(0).min(self.emails.len() - 1);
             self.set_selected(self.emails[index].id);
         }
-        self.marks.keep(&self.threads());
         self.note_marks();
         cx.notify();
     }
@@ -526,20 +525,8 @@ impl MailList {
 
     /// Logs the rows marked as they change: `marked emails: 4, 7`, or `none`.
     fn note_marks(&mut self) {
-        if self.marks.is_empty() && self.logged_marks.is_empty() {
-            return;
-        }
         let marked = self.marked();
-        if marked != self.logged_marks {
-            let ids: Vec<String> = marked.iter().map(ToString::to_string).collect();
-            let ids = if ids.is_empty() {
-                "none".to_string()
-            } else {
-                ids.join(", ")
-            };
-            log(format_args!("marked emails: {ids}"));
-            self.logged_marks = marked;
-        }
+        self.noted_marks.note("emails", marked);
     }
 
     /// What a key that does something to a message does it to, if it's more than the row the
@@ -830,6 +817,9 @@ impl MailList {
                 self.card_moving = None;
             }
         }
+        // As the card has them: it's as tall as they make it.
+        self.signatures =
+            (self.card.as_ref()).map_or_default(|card| card.read(cx).signatures().to_vec());
     }
 
     /// The contact whose page it is moved to another drawer (or back, `direction`), their picture
@@ -1004,7 +994,7 @@ impl MailList {
         self.listed = self.paged_rows(&self.emails, false);
         self.rows = with_leaving(&self.listed, &self.emails, &self.leaving);
         self.list_state.reset(self.rows.len());
-        self.glide = None;
+        self.gliding.stop();
         self.log_loaded();
         cx.notify();
     }
@@ -1090,7 +1080,7 @@ impl MailList {
         };
         self.set_selected(email.id);
         if let Some(row) = self.row_of(index) {
-            self.glide = None;
+            self.gliding.stop();
             self.list_state.scroll_to_reveal_item(row);
         }
         cx.notify();
@@ -1102,7 +1092,7 @@ impl MailList {
     fn hover(&mut self, id: EmailId, position: gpui::Point<Pixels>, cx: &mut Context<Self>) {
         if self.marks.marking()
             || self.hovered == Some(id) && self.selected == Some(id)
-            || !self.still_mouse.moved(position)
+            || !self.gliding.mouse_moved(position)
         {
             return;
         }
@@ -1249,24 +1239,15 @@ impl MailList {
             return;
         }
         let now = scroll_of(&self.rows, self.list_state.logical_scroll_top());
-        let from = self.glide.map_or(now, |(_, target)| target);
+        let from = self.gliding.going_to(now);
         let to = half_page(&self.rows, from, page, LIST_BOTTOM, down);
-        log(format_args!(
-            "scrolled half a page {}",
-            if down { "down" } else { "up" }
-        ));
         let selected = self.selected_index().and_then(|index| self.row_of(index));
         if let Some(index) = selected_after_half_page(&self.rows, selected, from, page, down) {
             self.load_more_after(index, cx);
             self.set_selected(self.emails[index].id);
         }
-        self.still_mouse.hold(window.mouse_position());
-        if cx.reduce_motion() {
-            self.glide = None;
-            self.list_state.scroll_to(list_offset(&self.rows, to));
-        } else {
-            self.glide = Some((Glide::new(now, to, crate::now(cx)), to));
-        }
+        let tops = row_tops(&self.rows);
+        (self.gliding).go(&self.list_state, &tops, to, down, window, cx);
         cx.notify();
     }
 
@@ -1276,21 +1257,6 @@ impl MailList {
 
     fn half_page_up(&mut self, _: &HalfPageUp, window: &mut Window, cx: &mut Context<Self>) {
         self.scroll_half_page(false, window, cx);
-    }
-
-    /// On its way half a page down or up, the list goes on as far as it's got by now.
-    fn keep_gliding(&mut self, window: &mut Window, cx: &App) {
-        let Some((glide, target)) = self.glide else {
-            return;
-        };
-        let now = crate::now(cx);
-        self.list_state
-            .scroll_to(list_offset(&self.rows, glide.offset(target, now)));
-        if glide.is_over(now) {
-            self.glide = None;
-        } else {
-            window.request_animation_frame();
-        }
     }
 
     fn render_row(
@@ -1539,11 +1505,7 @@ impl MailList {
         let z = |size: f32| px(size * scale);
         let theme = theme(cx);
         let outgoing = email.is_outgoing();
-        let subject = if email.subject.trim().is_empty() {
-            "(no subject)".to_string()
-        } else {
-            email.subject.clone()
-        };
+        let subject = format::shown_subject(&email.subject).to_string();
         let preview = email
             .preview
             .split_whitespace()
@@ -2110,11 +2072,6 @@ fn scroll_of(rows: &[Row], offset: ListOffset) -> f32 {
     list_scroll::scroll_of(&row_tops(rows), offset)
 }
 
-/// gpui's offset for a list scrolled `scroll` down (`scroll_of`).
-fn list_offset(rows: &[Row], scroll: f32) -> ListOffset {
-    list_scroll::list_offset(&row_tops(rows), scroll)
-}
-
 /// ⌃D (`down`) or ⌃U: how far down the list goes (`list_scroll::half_page`).
 fn half_page(rows: &[Row], scroll: f32, page: f32, bottom: f32, down: bool) -> f32 {
     list_scroll::half_page(&row_tops(rows), scroll, page, bottom, down)
@@ -2490,11 +2447,7 @@ fn search_rows(store: &Store, query: &str) -> (Vec<EmailSummary>, Vec<Row>) {
         )]
     } else {
         let count = emails.len();
-        let title = if count == 1 {
-            "1 message".to_string()
-        } else {
-            format!("{count} messages")
-        };
+        let title = format::counted(count, "message", "messages");
         // Best matches first.
         std::iter::once(Row::Heading(title.into()))
             .chain((0..count).map(Row::Email))
@@ -2514,7 +2467,10 @@ impl Render for MailList {
         let layout = Layout::for_window(window);
         self.column_width = layout.sheet_width;
         self.fit_card(window, cx);
-        self.keep_gliding(window, cx);
+        if self.gliding.is_going() {
+            let tops = row_tops(&self.rows);
+            self.gliding.frame(&self.list_state, &tops, window, cx);
+        }
         self.drop_left(crate::now(cx));
         self.note_dot(window);
         self.marked_rows = match self.marks.is_empty() {
@@ -2546,7 +2502,7 @@ impl Render for MailList {
             .on_action(cx.listener(Self::unmark_selected))
             .on_action(cx.listener(Self::unmark_action))
             // Scrolled by hand, it stops gliding.
-            .on_scroll(cx.listener(|this, _: &ScrollEvent, _, _| this.glide = None))
+            .on_scroll(cx.listener(|this, _: &ScrollEvent, _, _| this.gliding.stop()))
             // A click in the list gives it the keyboard.
             .on_mouse_down(
                 MouseButton::Left,
@@ -2931,11 +2887,11 @@ mod tests {
             1234.5,
             tops[rows.len() - 1] + 3.,
         ] {
-            let offset = list_offset(&rows, scroll);
+            let offset = list_scroll::list_offset(&row_tops(&rows), scroll);
             assert!(tops[offset.item_ix] <= scroll && scroll < tops[offset.item_ix + 1]);
             assert!((scroll_of(&rows, offset) - scroll).abs() < 0.01, "{scroll}");
         }
-        assert_eq!(list_offset(&[], 0.).item_ix, 0);
+        assert_eq!(list_scroll::list_offset(&row_tops(&[]), 0.).item_ix, 0);
     }
 
     #[test]

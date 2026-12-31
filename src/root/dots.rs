@@ -1,9 +1,10 @@
 //! The dots beside the toolbar's tabs (`references/tab-dots.html`, Beside), and Spam's on its
 //! drawer, after its shield: which are on is the core's (`Store::has_dot`), here they're drawn,
-//! growing in after the tab's name and shrinking away. Of a tab's two, the first lies over the second,
-//! which is cut out around it (`references/dots-overlap.html`, Cut). The latest news, and Spam, is seen once its list has been open for `SEEN_AFTER`: its dot
-//! is wiped away clockwise meanwhile, a faint one under it (`references/dot-gone.html`,
-//! Countdown), and fills up again if the list is left sooner.
+//! growing in after the tab's name and shrinking away. Of a tab's two, the first lies over the
+//! second, which is cut out around it (`references/dots-overlap.html`, Cut). The latest news, and
+//! Spam, is seen once its list has been open for `SEEN_AFTER`: its dot is wiped away clockwise
+//! meanwhile, a faint one under it (`references/dot-gone.html`, Countdown), and fills up again if
+//! the list is left sooner.
 
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};

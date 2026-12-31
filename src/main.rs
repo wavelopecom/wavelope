@@ -79,8 +79,8 @@ use wavelope_core::{
 };
 
 use gpui::{
-    AnyWindowHandle, App, AppContext, Context, DisplayId, Menu, MenuItem, OsAction, Render,
-    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, point, px, size,
+    AnyWindowHandle, App, AppContext, Context, DisplayId, Menu, MenuItem, OsAction, Render, Window,
+    WindowBounds, WindowHandle, WindowOptions, point, px, size,
 };
 
 use keys::{CloseWindow, Minimize, Quit, Zoom};
@@ -576,10 +576,15 @@ fn main() {
         cx.on_action(|_: &Quit, cx| {
             quit(cx);
         });
-        // However the app quits (⌘Q, the Dock, logging out): a vacuum stopped (rolled back) and
-        // everything archived first.
+        // However the app quits (⌘Q, the Dock, logging out): a vacuum stopped (rolled back), then
+        // what's being written saved (⌘Q did, `quit`), and everything archived.
         cx.on_app_quit(|cx| {
             vacuuming::stop(cx);
+            compose::save_before_leaving(None, cx);
+            if let Some(main) = root::main_window_open(cx) {
+                main.update(cx, |_, window, cx| window_state::save_now(window, cx))
+                    .log_err("save the window's place");
+            }
             recovery::stop();
             async {}
         })
@@ -697,28 +702,12 @@ fn init(store: Store, cx: &mut App) {
     keys::bind_keys(cx);
 }
 
-/// Where the window's buttons (close, minimize, zoom) start, from its top left: the close
-/// button's, AppKit's own, at least 14 points square.
-const TRAFFIC_LIGHTS: (f32, f32) = (20., 21.);
-
 /// The main window, at `bounds` on the display `display_id`.
 fn main_window_options(display_id: Option<DisplayId>, bounds: WindowBounds) -> WindowOptions {
     WindowOptions {
-        window_bounds: Some(bounds),
         display_id,
-        titlebar: Some(TitlebarOptions {
-            title: Some("Wavelope".into()),
-            appears_transparent: true,
-            traffic_light_position: Some(point(px(TRAFFIC_LIGHTS.0), px(TRAFFIC_LIGHTS.1))),
-        }),
         window_min_size: Some(size(px(900.), px(480.))),
-        // The theme's colors are converted to Display P3. Without this the window isn't
-        // color-matched, and the values go to the display as they are.
-        use_display_p3: true,
-        // The toolbar moves the window itself (`ui::TitleBar`): AppKit doesn't drag it from the
-        // title bar's strip, or hold clicks there back to tell a double-click (macOS 27).
-        app_owns_titlebar_drag: true,
-        ..Default::default()
+        ..ui::window_options(Some("Wavelope"), bounds)
     }
 }
 
@@ -745,27 +734,33 @@ fn bind_app_actions(cx: &mut App) {
         if front == main.into() {
             cx.defer(move |cx| {
                 main.update(cx, |root, window, cx| root.close_window(window, cx))
-                    .ok();
+                    .log_err("close the main window");
             });
         }
     });
     cx.on_action(|_: &keys::NewMessage, cx| {
-        cx.defer(|cx| root::write_in_main_window(compose::ComposeKind::New, cx))
+        root::write_in_main_window(compose::ComposeKind::New, cx)
     });
     cx.on_action(|_: &Minimize, cx| {
-        if let Some(front) = cx.active_window() {
-            front
-                .update(cx, |_, window, _| window.minimize_window())
-                .ok();
-        }
+        on_front(cx, "minimized", |window| window.minimize_window());
     });
-    cx.on_action(|_: &Zoom, cx| {
-        if let Some(front) = cx.active_window() {
-            front.update(cx, |_, window, _| window.zoom_window()).ok();
-        }
-    });
+    cx.on_action(|_: &Zoom, cx| on_front(cx, "zoomed", |window| window.zoom_window()));
     about::init(cx);
     root::bind_menu_items(cx);
+}
+
+/// Does `then` to the window in front (`what`, in the log), once the action is dispatched: it's
+/// that window's own dispatch, and a window can't be updated from inside its own update.
+fn on_front(cx: &mut App, what: &'static str, then: impl FnOnce(&mut Window) + 'static) {
+    let Some(front) = cx.active_window() else {
+        return;
+    };
+    cx.defer(move |cx| {
+        let done = front.update(cx, |_, window, _| then(window));
+        if done.log_err("act on the window in front").is_some() {
+            log::debug!("{what} the window in front");
+        }
+    });
 }
 
 /// Closes the main window (⌘W, its close button), once what's being written in it is saved:
@@ -776,6 +771,7 @@ pub fn closing_main_window(window: &mut Window, cx: &mut App) -> bool {
     if !compose::save_before_leaving(Some(window), cx) {
         return false;
     }
+    window_state::save_now(window, cx);
     log::info!("closed the main window");
     true
 }
@@ -827,7 +823,7 @@ pub fn open_as_main_window<V: Render>(
 pub fn become_main_window(window: AnyWindowHandle, cx: &mut App) {
     cx.set_global(root::MainWindow(WindowHandle::new(window.window_id())));
     // For the VM's test to click it (`relaunch`): its middle.
-    let (x, y) = TRAFFIC_LIGHTS;
+    let (x, y) = ui::TRAFFIC_LIGHTS;
     layout::log_position("close button".into(), point(px(x + 7.), px(y + 7.)));
 }
 

@@ -329,6 +329,17 @@ impl Texts {
         has_quote
     }
 
+    /// Its images let go, chips in their place till it's shown again (`show`: `images_load` isn't
+    /// what it was).
+    pub(super) fn let_images_go(&mut self, cx: &mut App) {
+        if !std::mem::take(&mut self.images_load) {
+            return;
+        }
+        for body in std::iter::once(&self.body).chain(self.forwards.iter().map(|text| &text.body)) {
+            body.update(cx, |field, cx| field.set_pictures(HashMap::new(), cx));
+        }
+    }
+
     /// Whether its part of the page isn't as long as it'll be: an image in its text, or in what
     /// it forwards, is still to come, and takes room once it's there (`TextField::grows`). As
     /// its fields were drawn last.

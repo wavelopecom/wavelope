@@ -24,6 +24,7 @@ struct Shakes(HashMap<EmailId, Shake>);
 
 impl Global for Shakes {}
 
+#[derive(Clone, Copy)]
 struct Shake {
     started: Instant,
     /// Drawn shaking (and logged) already.
@@ -47,22 +48,21 @@ pub fn start(id: EmailId, cx: &mut App) {
 /// How far to the side the sheet or row of message `id` is now (none, not shaking), asking for
 /// another frame while it shakes. Logs `shook email N` as it's first drawn shaking.
 pub fn offset(id: EmailId, window: &mut Window, cx: &mut App) -> Pixels {
-    let Some(shakes) = cx.try_global::<Shakes>() else {
+    let shaking = (cx.try_global::<Shakes>()).and_then(|shakes| shakes.0.get(&id).copied());
+    let Some(shake) = shaking else {
         return px(0.);
     };
-    if !shakes.0.contains_key(&id) {
-        return px(0.);
-    }
-    let now = crate::now(cx);
-    let shakes = &mut cx.global_mut::<Shakes>().0;
-    let shake = shakes.get_mut(&id).expect("looked up");
-    let elapsed = now.saturating_duration_since(shake.started);
+    let elapsed = crate::now(cx).saturating_duration_since(shake.started);
     if elapsed >= DURATION {
-        shakes.remove(&id);
+        cx.global_mut::<Shakes>().0.remove(&id);
         return px(0.);
     }
     if !shake.drawn {
-        shake.drawn = true;
+        let drawn = Shake {
+            drawn: true,
+            ..shake
+        };
+        cx.global_mut::<Shakes>().0.insert(id, drawn);
         debug_log(format_args!("shook email {id}"));
     }
     window.request_animation_frame();

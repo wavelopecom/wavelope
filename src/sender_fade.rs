@@ -70,12 +70,12 @@ impl SenderFade {
             return to;
         };
         let part = now.saturating_duration_since(since).as_secs_f32() / TURNS.as_secs_f32();
-        from.blend(to.opacity(ease_out(part.min(1.))))
+        from.blend(to.opacity(ease_out_gently(part.min(1.))))
     }
 }
 
-/// Fast, then slower and slower.
-pub fn ease_out(part: f32) -> f32 {
+/// Fast, then slower and slower: less so than `flight::ease_out`.
+pub fn ease_out_gently(part: f32) -> f32 {
     1. - (1. - part) * (1. - part)
 }
 

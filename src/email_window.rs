@@ -7,8 +7,8 @@
 //! only what's typed here: what was done to mail, in any window, is the main window's to undo.
 
 use gpui::{
-    App, AppContext, Context, Entity, Focusable, Subscription, TitlebarOptions, Window,
-    WindowBounds, WindowOptions, div, point, prelude::*, px, size,
+    App, AppContext, Context, Entity, Focusable, KeyDownEvent, Subscription, Window, WindowBounds,
+    WindowOptions, div, prelude::*, px, size,
 };
 
 use crate::LogErr;
@@ -38,18 +38,8 @@ pub fn open(id: EmailId, cx: &mut App) {
     let bounds = gpui::Bounds::centered(None, size(px(SIZE.0), px(SIZE.1)), cx);
     let result = cx.open_window(
         crate::place_window(WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitlebarOptions {
-                title: None,
-                appears_transparent: true,
-                traffic_light_position: Some(point(px(20.), px(21.))),
-            }),
             window_min_size: Some(size(px(520.), px(400.))),
-            use_display_p3: true,
-            // The toolbar moves the window itself (`ui::TitleBar`): AppKit doesn't drag it from
-            // the title bar's strip, or hold clicks there back to tell a double-click (macOS 27).
-            app_owns_titlebar_drag: true,
-            ..Default::default()
+            ..ui::window_options(None, WindowBounds::Windowed(bounds))
         }),
         |window, cx| {
             theme::scale_window(window);
@@ -100,6 +90,9 @@ impl EmailWindow {
                 }
             }),
             window.observe_window_appearance(theme::appearance_changed),
+            // The shortcuts need something with the keyboard: what had it may go with its
+            // message, held out of the thread from the main window.
+            cx.on_focus_lost(window, |this, window, cx| this.focus_page(window, cx)),
         ];
         Self {
             id,
@@ -152,7 +145,7 @@ impl EmailWindow {
             result.log_err("start a reply");
             return;
         }
-        cx.defer(move |cx| root::write_in_main_window(kind, cx));
+        root::write_in_main_window(kind, cx);
     }
 }
 
@@ -226,6 +219,13 @@ impl Render for EmailWindow {
             .on_action(
                 cx.listener(|this, _: &GoBack, window, cx| this.close(&CloseWindow, window, cx)),
             )
+            // ⌘[ where another layout has it (`keys::history_key`).
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                let key_equivalents = crate::keys::key_equivalents(cx);
+                if history_key(&event.keystroke, key_equivalents) == Some(false) {
+                    this.close(&CloseWindow, window, cx);
+                }
+            }))
             .map(|this| on_mail_actions(this, cx, Self::act))
             .on_action(cx.listener(Self::delete_thread))
             .on_action(cx.listener(|this, _: &CopySenderAddress, _, cx| {

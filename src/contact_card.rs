@@ -343,6 +343,11 @@ impl ContactCard {
         cx.notify();
     }
 
+    /// My signatures, on my card: none on anyone else's.
+    pub fn signatures(&self) -> &[(Language, String)] {
+        &self.signatures
+    }
+
     /// How many rows their addresses take on their page, the card `width` wide: one too long for
     /// a row takes more.
     pub fn address_rows(&self, width: f32, window: &mut Window, cx: &App) -> usize {

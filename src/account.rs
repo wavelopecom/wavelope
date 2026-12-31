@@ -7,8 +7,9 @@
 //! Settings, and the others close.
 
 use anyhow::Result;
-use gpui::{App, Global, Task};
+use gpui::{App, AppContext as _, Global, Task};
 
+use crate::LogErr as _;
 use crate::jmap::Access;
 use crate::store::{StoreContext as _, SyncAccount};
 use wavelope_core::account as core;
@@ -94,7 +95,8 @@ pub fn access(cx: &App) -> Option<Access> {
 /// Connects: keeps the token in the Keychain (failing there, nothing else happens), stops the
 /// sync, and once it has stopped makes the database sync with the account, its mail replaced if
 /// it must be (`Connecting::replaces`, asked already), and starts the sync again: the account's,
-/// or the one there was if that failed. The task is done then.
+/// or the one there was if that failed. The task is done then; dropped (Settings closed), all of
+/// it still happens, or the sync would stay stopped.
 pub fn connect(connecting: Connecting, cx: &mut App) -> Task<Result<()>> {
     if let Some(token) = &connecting.token
         && let Err(error) = core::save_token(&connecting.account, token)
@@ -103,7 +105,8 @@ pub fn connect(connecting: Connecting, cx: &mut App) -> Task<Result<()>> {
     }
     // My own database's account, in my file (`config.rs`): written first, so a file that can't
     // be leaves everything as it was.
-    if let Some(file) = crate::config::file(cx).cloned() {
+    let config = crate::config::file(cx).cloned();
+    if let Some(file) = config.clone() {
         if let Some(error) = &file.error {
             return Task::ready(Err(anyhow::anyhow!(
                 "{} can't be read, so it isn't written over: {error}",
@@ -120,27 +123,51 @@ pub fn connect(connecting: Connecting, cx: &mut App) -> Task<Result<()>> {
         crate::config::set_file(named, cx);
     }
     let stopped = crate::sync::stop(cx);
+    let (done, connected) = async_channel::bounded(1);
     cx.spawn(async move |cx| {
         stopped.await;
-        cx.update(|cx| {
+        let result = cx.update(|cx| {
             let result = take_over(&connecting, cx);
+            if result.is_err()
+                && let Some(config) = config
+            {
+                name_again(config, cx);
+            }
             if let Some(path) = cx.store().path().map(|path| path.to_path_buf()) {
                 crate::sync::start(path, cx);
             }
             cx.refresh_windows();
             result
-        })
+        });
+        done.send(result).await.ok();
     })
+    .detach();
+    cx.background_spawn(async move { connected.recv().await? })
+}
+
+/// Connecting failed with the new account in my file already: the one it named before again, or
+/// the database's account wouldn't be the file's, and wouldn't sync (`syncs_with`).
+fn name_again(config: crate::config::ConfigFile, cx: &mut App) {
+    if let Some(account) = &config.account {
+        crate::config::write(&config.path, account).log_err("name the account before again");
+    }
+    crate::config::set_file(config, cx);
 }
 
 /// The database syncs with `connecting`'s account from now on (`Connecting::take_over`), the sync
 /// stopped. Its mail replaced, the windows start over.
 fn take_over(connecting: &Connecting, cx: &mut App) -> Result<()> {
+    // What's being written goes with the rest of the mail replaced: saved as its editor closes,
+    // it would be the new account's.
+    if connecting.replaces.is_some() && !crate::compose::save_before_leaving(None, cx) {
+        log::warn!("what's being written couldn't be saved before the mail was replaced");
+    }
+    let replaced = connecting.take_over(cx.store())?;
     cx.set_global(Checked {
         account: connecting.account.clone(),
         access: connecting.access.clone(),
     });
-    if connecting.take_over(cx.store())? {
+    if replaced {
         crate::mail::mail(cx).update(cx, |mail, _| mail.forget_undo());
         crate::dock::refresh(cx);
         crate::logos::changed(cx);

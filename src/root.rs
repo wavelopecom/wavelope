@@ -82,13 +82,6 @@ enum ToolbarMenu {
     Help,
 }
 
-impl ToolbarMenu {
-    /// The toolbar button the menu hangs from: the shortcuts hang from ⋮ too.
-    fn button(self) -> Self {
-        ToolbarMenu::More
-    }
-}
-
 /// What a flight can fly to: a tab, a drawer, or the ⋮ button (with nothing else to aim at). And
 /// the row of tabs, which the open tab's pill slides along.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -153,9 +146,19 @@ pub fn main_window_open(cx: &App) -> Option<WindowHandle<Root>> {
         .then_some(main)
 }
 
-/// Does `then` in the main window, brought to the front: opened again first if it was closed.
-/// Off screen it's left where it is, not taking the keyboard (`crate::place_window`).
+/// Does `then` in the main window, brought to the front, once what's being done in a window now is
+/// done: it may be the main window's own dispatch, and a window can't be updated from inside its
+/// own update.
 fn in_main_window(
+    cx: &mut App,
+    then: impl FnOnce(&mut Root, &mut Window, &mut Context<Root>) + 'static,
+) {
+    cx.defer(move |cx| bring_main_window(cx, then));
+}
+
+/// The main window brought to the front, opened again first if it was closed, and `then` done in
+/// it. Off screen it's left where it is, not taking the keyboard (`crate::place_window`).
+fn bring_main_window(
     cx: &mut App,
     then: impl FnOnce(&mut Root, &mut Window, &mut Context<Root>) + 'static,
 ) {
@@ -174,51 +177,48 @@ fn in_main_window(
         }
         then(root, window, cx);
     })
-    .ok();
+    .log_err("show the main window");
 }
 
 /// The main window in front, opened again if it was closed: the Dock's icon clicked with no
-/// window on screen.
+/// window on screen. At once: gpui does nothing after it, so what's deferred would wait for
+/// whatever happens next.
 pub fn show_main_window(cx: &mut App) {
-    in_main_window(cx, |_, _, _| {});
+    bring_main_window(cx, |_, _, _| {});
 }
 
 /// The menu bar's items for the main window, from another window or with it closed: they bring
 /// it back to the front, opened again if need be, and do what they say there. Its own `Root`
-/// takes them first while it has the keyboard. Deferred: they may come from the main window's
-/// own dispatch, which can't update it again (`show_contact_in_main_window`).
+/// takes them first while it has the keyboard.
 pub fn bind_menu_items(cx: &mut App) {
-    fn then(cx: &mut App, then: impl FnOnce(&mut Root, &mut Window, &mut Context<Root>) + 'static) {
-        cx.defer(move |cx| in_main_window(cx, then));
-    }
     cx.on_action(|_: &ShowSettings, cx| {
-        then(cx, |root, window, cx| {
+        in_main_window(cx, |root, window, cx| {
             root.show_settings(&ShowSettings, window, cx)
         })
     });
     cx.on_action(|_: &ShowInbox, cx| {
-        then(cx, |root, window, cx| {
+        in_main_window(cx, |root, window, cx| {
             root.set_tab(Mailbox::Inbox, window, cx)
         })
     });
     cx.on_action(|_: &ShowWritings, cx| {
-        then(cx, |root, window, cx| {
+        in_main_window(cx, |root, window, cx| {
             root.show_tab(Tab::Writings, window, cx)
         })
     });
     cx.on_action(|_: &ShowNews, cx| {
-        then(cx, |root, window, cx| {
+        in_main_window(cx, |root, window, cx| {
             root.set_tab(Mailbox::News, window, cx)
         })
     });
     cx.on_action(|_: &ShowContacts, cx| {
-        then(cx, |root, window, cx| root.show_contacts(window, cx))
+        in_main_window(cx, |root, window, cx| root.show_contacts(window, cx))
     });
     cx.on_action(|_: &FindHere, cx| {
-        then(cx, |root, window, cx| root.find_here(&FindHere, window, cx))
+        in_main_window(cx, |root, window, cx| root.find_here(&FindHere, window, cx))
     });
     cx.on_action(|_: &ToggleHelp, cx| {
-        then(cx, |root, window, cx| {
+        in_main_window(cx, |root, window, cx| {
             root.toggle_help(&ToggleHelp, window, cx)
         })
     });
@@ -235,32 +235,30 @@ pub fn show_in_main_window(id: EmailId, cx: &mut App) {
 }
 
 /// Contact `id`'s editor over the main window's page (Edit on a card over a page:
-/// `hover_card.rs`), deferred as `show_contact_in_main_window` is. Saved or cancelled, it goes
-/// back to that page, or to the window it was opened from (the one in front).
+/// `hover_card.rs`). Saved or cancelled, it goes back to that page, or to the window it was
+/// opened from (the one in front).
 pub fn edit_contact_in_main_window(id: ContactId, cx: &mut App) {
     let from = cx.active_window();
-    cx.defer(move |cx| {
-        in_main_window(cx, move |root, window, cx| {
-            root.edit_over_page(id, from, window, cx)
-        });
+    in_main_window(cx, move |root, window, cx| {
+        root.edit_over_page(id, from, window, cx)
     });
 }
 
 /// Contact `id`'s editor over the main window's page, an image of a message's text (`request`)
 /// under the picture's circle as it's read: Use as Contact's Picture, in the image's menu
-/// (`email_view/image_menu.rs`). Deferred, and going back, as `edit_contact_in_main_window`.
+/// (`email_view/image_menu.rs`). It goes back as from `edit_contact_in_main_window`.
 pub fn take_picture_in_main_window(id: ContactId, request: ImageRequest, cx: &mut App) {
     let from = cx.active_window();
-    cx.defer(move |cx| {
-        in_main_window(cx, move |root, window, cx| {
-            root.edit_over_page(id, from, window, cx);
-            match &root.page {
-                Page::EditContact { view, .. } => {
-                    view.update(cx, |editor, cx| editor.take_image(request, window, cx))
-                }
-                _ => log::warn!("no editor for contact {id}: its picture not taken"),
+    in_main_window(cx, move |root, window, cx| {
+        root.edit_over_page(id, from, window, cx);
+        match &root.page {
+            // Theirs: another contact's stays open if theirs can't be edited, or one written
+            // to couldn't be saved.
+            Page::EditContact { view, .. } if view.read(cx).id() == Some(id) => {
+                view.update(cx, |editor, cx| editor.take_image(request, window, cx))
             }
-        });
+            _ => log::warn!("no editor for contact {id}: its picture not taken"),
+        }
     });
 }
 
@@ -280,36 +278,33 @@ pub fn start_over_in_main_window(cx: &mut App) {
         return;
     };
     cx.update_window(main, |_, window, cx| {
-        let root = window.replace_root(cx, |window, cx| {
-            crate::window_state::remember(window, cx);
-            Root::new(window, cx)
-        });
+        let root = window.replace_root(cx, crate::main_root);
         root.update(cx, |root, cx| root.show_settings(&ShowSettings, window, cx));
     })
-    .ok();
+    .log_err("start the main window over");
     log::info!("started the main window over");
 }
 
 /// Shows contact `id`'s page in the main window, from another window or its own (a click on a
-/// name, a picture or the address under the subject): back (Escape) goes to where it was. Once
-/// what's being done in a window now is done: the main window can't be updated from inside its own
-/// update.
+/// name, a picture or the address under the subject): back (Escape) goes to where it was.
 pub fn show_contact_in_main_window(id: ContactId, cx: &mut App) {
-    cx.defer(move |cx| {
-        in_main_window(cx, move |root, window, cx| {
-            root.show_contact(id, true, window, cx)
-        });
+    in_main_window(cx, move |root, window, cx| {
+        root.show_contact(id, true, window, cx)
     });
 }
 
-/// Where a contact's page was opened from (but the Contacts index), or the thread the search was
-/// opened over, for back to go to: the tab, the list as it was, and the page.
+/// Where a contact's page was opened from (but the Contacts index), the thread the search was
+/// opened over, or a place in the history (`history::Place`), for back to go to: the tab, the
+/// list as it was, and the page.
 #[derive(Clone)]
 struct Back {
     tab: Mailbox,
     section: Tab,
     in_contacts: bool,
     searching: bool,
+    /// What the search said, searching.
+    query: String,
+    /// The list (a mailbox's, a search's, a contact's page), and its row selected.
     mode: ListMode,
     selected: Option<EmailId>,
     page: Page,
@@ -417,7 +412,7 @@ pub struct Root {
     /// The field for finding words in the thread open (⌘F, `find.rs`), and the thread it's open
     /// on (its view's): shown in the toolbar while that's the page.
     find: Entity<TextField>,
-    finding: Option<gpui::EntityId>,
+    finding: Option<WeakEntity<EmailView>>,
     /// The counts on the drawers: what's in Sort through and Get back to, the drafts, and each of
     /// Contacts' groups. (The tabs have none, but dots, as Spam's drawer has.)
     counts: HashMap<Drawer, usize>,
@@ -457,7 +452,8 @@ pub struct Root {
     anchors: Rc<RefCell<Anchors>>,
     /// The open tab's pill, sliding over from the tab open before.
     slide: Option<Slide>,
-    /// Where the pill was drawn last, in the row of tabs: where the next slide starts.
+    /// Where the pill was drawn last, in the row of tabs: where the next slide starts. None of
+    /// the three while something else is in the tabs' place (`forget_pill`).
     pill_at: Option<Bounds<Pixels>>,
     /// The tab the pill was drawn on last: another open since, it slides over to it.
     pill_tab: Option<Tab>,
@@ -626,10 +622,14 @@ impl Root {
             _ => None,
         };
         if let Page::Email(view) = &self.page {
-            let present = view.update(cx, |view, cx| view.reload(cx));
-            if !present {
+            let view = view.clone();
+            if !view.update(cx, |view, cx| view.reload(cx)) {
                 self.history.replace_next();
-                self.show_list(window, cx);
+                // Its message went to another thread (held out of one, and put back in it): that
+                // one. Gone, the list.
+                if !self.show_thread_again(&view, window, cx) {
+                    self.show_list(window, cx);
+                }
             }
         }
         self.leave_gone_contacts(window, cx);
@@ -682,6 +682,21 @@ impl Root {
         log::debug!("opened email {id}");
     }
 
+    /// The page of `view`'s thread, gone back to: as it was left, read again
+    /// (`history::thread_again`). False if it's gone, the page as it was.
+    fn show_thread_again(
+        &mut self,
+        view: &Entity<EmailView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(view) = history::thread_again(view, cx) else {
+            return false;
+        };
+        self.show_email_view(view, window, cx);
+        true
+    }
+
     fn show_email_view(
         &mut self,
         view: Entity<EmailView>,
@@ -692,10 +707,9 @@ impl Root {
         self.result_over = None;
         let landing = self.landing.clone();
         // A tab's drawers are over its message's pages here (`root/drawers.rs`).
-        let under_drawers = self.drawers_over_mail(cx).is_some();
         view.update(cx, |view, _| {
             view.set_landing(landing);
-            view.set_under_drawers(under_drawers);
+            view.set_under_drawers(true);
         });
         self.page = Page::Email(view);
         self.open_menu = None;
@@ -1346,18 +1360,22 @@ impl Root {
                 .update(cx, |list, cx| list.set_mode(ListMode::Search(query), cx));
         }
         self.deselect_results(cx);
-        let placeholder = if self.in_contacts {
-            "Search contacts"
-        } else {
-            "Search all mail"
-        };
-        self.search
-            .update(cx, |search, cx| search.set_placeholder(placeholder, cx));
+        self.name_search(cx);
         window.focus(&self.search.focus_handle(cx), cx);
         self.search
             .update(cx, |search, cx| search.select_all_text(window, cx));
         log::debug!("showed search");
         cx.notify();
+    }
+
+    /// The search's field says what it searches.
+    fn name_search(&self, cx: &mut Context<Self>) {
+        let placeholder = match self.in_contacts {
+            true => "Search contacts",
+            false => "Search all mail",
+        };
+        self.search
+            .update(cx, |search, cx| search.set_placeholder(placeholder, cx));
     }
 
     /// Nothing selected in the search's results, mail or contacts, while its field has the
@@ -1424,19 +1442,34 @@ impl Root {
             section: self.section,
             in_contacts: self.in_contacts,
             searching: self.searching,
+            query: match self.searching {
+                true => self.search.read(cx).text().to_string(),
+                false => String::new(),
+            },
             mode: list.mode().clone(),
             selected: list.selected(),
             page: self.page.clone(),
         }
     }
 
-    /// The tab and the list as `back` has them, its row selected. The page is the caller's: its
-    /// thread may be gone.
+    /// The tab, the search's words and the list as `back` has them, its row selected; the
+    /// contacts those words found, searching there. The page is the caller's: its thread may be
+    /// gone.
     fn restore(&mut self, back: &Back, cx: &mut Context<Self>) {
         self.tab = back.tab;
         self.section = back.section;
         self.in_contacts = back.in_contacts;
         self.searching = back.searching;
+        if back.searching {
+            self.name_search(cx);
+            self.search.update(cx, |search, cx| {
+                search.set_text(&back.query, back.query.len(), cx);
+            });
+            if back.in_contacts {
+                self.contacts
+                    .update(cx, |contacts, cx| contacts.set_query(&back.query, cx));
+            }
+        }
         self.list.update(cx, |list, cx| {
             list.set_mode(back.mode.clone(), cx);
             if let Some(selected) = back.selected {
@@ -1468,10 +1501,6 @@ impl Root {
         let Some(view) = history::thread_again(view, cx) else {
             return false;
         };
-        if let ListMode::Search(query) = &over.mode {
-            self.search
-                .update(cx, |search, cx| search.set_text(query, query.len(), cx));
-        }
         self.restore(&over, cx);
         let id = view.read(cx).id();
         self.show_email_view(view, window, cx);
@@ -1543,7 +1572,19 @@ impl Root {
         }
     }
 
-    /// A key no binding took: the number row, by position, as on a layout like Slovak it types
+    /// A key no binding took: ⌘[ and ⌘] where another layout has them (`keys::history_key`), or
+    /// the number row.
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match history_key(&event.keystroke, crate::keys::key_equivalents(cx)) {
+            Some(forward) => {
+                cx.stop_propagation();
+                self.go_through_history(forward, window, cx);
+            }
+            None => self.number_row(event, window, cx),
+        }
+    }
+
+    /// The number row, by position, as on a layout like Slovak it types
     /// letters (+ ľ š …), and with ⇧ the digits (`keys::number_row`). `⇧1`…`⇧4` are the tabs,
     /// as ⇧ and a drawer's key open the drawer. Alone, on a list, a digit is a count, for the
     /// key after it (`marks.rs`), and `0` alone (or `⌘0`) the ⋮ menu. In a text field they type.
@@ -2018,7 +2059,7 @@ impl Render for Root {
             .wheel
             .on(div())
             .key_context(context)
-            .on_key_down(cx.listener(Self::number_row));
+            .on_key_down(cx.listener(Self::key_down));
         on_show_actions(root, cx, Self::set_tab)
             .on_action(cx.listener(|this, _: &ShowWritings, window, cx| {
                 this.show_tab(Tab::Writings, window, cx)

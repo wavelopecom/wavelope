@@ -3,8 +3,10 @@
 //! grey (`Theme::picture`, which shows through a transparent one: a spammer's), its last point and
 //! a half fading out (`FEATHER`), so its edge blends into whatever it sits on (a list's row, a
 //! selected one, a card, a pill) rather than ending on a cut. Made off the main thread, as gpui's
-//! own pictures are; each size once.
+//! own pictures are; each size once, the last ones drawn kept (`KEPT`).
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::io::Cursor;
 use std::sync::Arc;
@@ -18,6 +20,10 @@ pub const FEATHER: f32 = 1.5;
 /// The largest side a picture is decoded from (a contact's own is a few hundred).
 const LARGEST: u32 = 4096;
 
+/// How many pictures stay made, the last ones drawn: many pages of them. The others are made again
+/// if they're drawn again.
+const KEPT: usize = 600;
+
 /// A picture as it's made: `image`, `side` device pixels across, fading over its last `feather`
 /// (device pixels, in hundredths), on `ground`.
 #[derive(Clone)]
@@ -28,12 +34,58 @@ pub struct Circle {
     ground: [u8; 4],
 }
 
+impl Circle {
+    /// What tells it from another.
+    fn key(&self) -> Key {
+        (self.image.id, self.side, self.feather, self.ground)
+    }
+}
+
+type Key = (u64, u32, u32, [u8; 4]);
+
 impl Hash for Circle {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.image.id.hash(state);
-        self.side.hash(state);
-        self.feather.hash(state);
-        self.ground.hash(state);
+        self.key().hash(state);
+    }
+}
+
+thread_local! {
+    /// The pictures made, to free the ones not drawn for the longest (`Made::drew`).
+    static MADE: RefCell<Made<Key, (Circle, Arc<RenderImage>)>> = RefCell::default();
+}
+
+/// What's been made, by `K`, and when each was drawn last.
+struct Made<K, T> {
+    draws: u64,
+    made: HashMap<K, (u64, T)>,
+}
+
+impl<K, T> Default for Made<K, T> {
+    fn default() -> Self {
+        Self {
+            draws: 0,
+            made: HashMap::new(),
+        }
+    }
+}
+
+impl<K: Copy + Eq + Hash, T> Made<K, T> {
+    /// `key` was drawn (`made`, the first time). Past `most`, returns the quarter of them drawn
+    /// longest ago, to free: they aren't kept any more.
+    fn drew(&mut self, key: K, most: usize, made: impl FnOnce() -> T) -> Vec<T> {
+        self.draws += 1;
+        self.made.entry(key).or_insert_with(|| (0, made())).0 = self.draws;
+        if self.made.len() <= most {
+            return Vec::new();
+        }
+        let mut oldest: Vec<(u64, K)> = (self.made.iter())
+            .map(|(key, (drawn, _))| (*drawn, *key))
+            .collect();
+        oldest.sort_unstable_by_key(|(drawn, _)| *drawn);
+        (oldest.iter().take(most.div_ceil(4)))
+            .filter_map(|(_, key)| self.made.remove(key))
+            .map(|(_, made)| made)
+            .collect()
     }
 }
 
@@ -49,7 +101,22 @@ pub fn circle(image: Arc<Image>, across: f32, ground: Hsla) -> ImageSource {
             feather: (FEATHER * scale * 100.).round() as u32,
             ground,
         };
-        window.use_asset::<Feathered>(&circle, cx)
+        let made = window.use_asset::<Feathered>(&circle, cx);
+        if let Some(Ok(image)) = &made {
+            let forgotten = MADE.with_borrow_mut(|all| {
+                all.drew(circle.key(), KEPT, || (circle.clone(), image.clone()))
+            });
+            if !forgotten.is_empty() {
+                // Once this frame's drawn: each window's texture of it goes too.
+                cx.defer(move |cx| {
+                    for (circle, image) in forgotten {
+                        cx.remove_asset::<Feathered>(&circle);
+                        cx.drop_image(image, None);
+                    }
+                });
+            }
+        }
+        made
     }))
 }
 
@@ -201,6 +268,21 @@ mod tests {
             feather: (feather * 100.) as u32,
             ground: [200, 200, 200, 255],
         }
+    }
+
+    #[test]
+    fn the_pictures_drawn_longest_ago_are_let_go_and_no_others() {
+        let mut made: Made<u32, u32> = Made::default();
+        for key in 0..8 {
+            assert!(made.drew(key, 8, || key * 10).is_empty());
+        }
+        // Drawn again: it's among the last, and isn't made again.
+        assert!(made.drew(0, 8, || unreachable!()).is_empty());
+        // One more than there's room for: the two not drawn for the longest go.
+        assert_eq!(made.drew(8, 8, || 80), [10, 20]);
+        assert!(made.drew(0, 8, || unreachable!()).is_empty());
+        assert!(made.drew(1, 8, || 11).is_empty());
+        assert_eq!(made.made.len(), 8);
     }
 
     #[test]

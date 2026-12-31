@@ -38,6 +38,7 @@ use choices::Choices;
 use crate::LogErr;
 use crate::address::Address;
 use crate::debug_log;
+use crate::format::counted;
 use crate::layout::log_position;
 use crate::mail::{self, Ask, MailAction, SpamDeletion};
 use crate::store::{
@@ -108,7 +109,9 @@ impl Question {
         });
         // What's drawn from here on is where it is now.
         let id = window.window_handle().window_id();
-        bubble::forget(id);
+        bubble::watch(id);
+        cx.on_release(move |_, _| bubble::stop_watching(id))
+            .detach();
         Self {
             words,
             choices,
@@ -148,7 +151,7 @@ impl Question {
         let found = bubble::find(self.window, &self.about, page);
         // Drawn again in this frame, if it's still there: gone from the page, it's not pointed at
         // where it was. Where that is is known in the next one.
-        bubble::forget(self.window);
+        bubble::watch(self.window);
         if self.found != found {
             self.found = found;
             window.request_animation_frame();
@@ -219,9 +222,11 @@ impl Render for Question {
                             })),
                     )
                     .child(
-                        ui::small_key_button("yes", words.yes, "↩", kind, &theme).on_click(
-                            cx.listener(|this, _: &ClickEvent, _, cx| this.answer(Answer::Yes, cx)),
-                        ),
+                        ui::small_key_button("yes", words.yes, "↩", kind, &theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.answer(Answer::Yes, cx)
+                            }))
+                            .child(crate::layout::logged("question yes button")),
                     )
             }
         };
@@ -267,6 +272,10 @@ impl Render for Question {
                     .text_size(ui_px(17.))
                     .line_height(ui_px(23.))
                     .font_weight(gpui::FontWeight::BOLD)
+                    // A sender names themselves, as long as they like: the answers stay on
+                    // the page.
+                    .text_ellipsis()
+                    .line_clamp(3)
                     .child(words.title.clone()),
             )
             .child(
@@ -275,6 +284,8 @@ impl Render for Question {
                     .text_size(ui_px(14.5))
                     .line_height(ui_px(21.))
                     .text_color(theme.secondary_text)
+                    .text_ellipsis()
+                    .line_clamp(8)
                     .child(words.detail.clone()),
             )
             .children(choices)
@@ -889,11 +900,7 @@ impl Words {
         previous: Option<&SyncAccount>,
         here: MailHere,
     ) -> Self {
-        let plural = |count: usize, one: &str, many: &str| match count {
-            1 => format!("1 {one}"),
-            _ => format!("{count} {many}"),
-        };
-        let messages = plural(here.messages, "message", "messages");
+        let messages = counted(here.messages, "message", "messages");
         let whose = match (previous, here.messages) {
             (Some(previous), 0) => format!("{}'s here", previous.username),
             (Some(previous), _) => format!("{}'s {messages} here", previous.username),
@@ -901,12 +908,12 @@ impl Words {
         };
         let mut detail = format!("{}'s mail replaces {whose}", account.username);
         if here.contacts > 0 {
-            let contacts = plural(here.contacts, "contact", "contacts");
+            let contacts = counted(here.contacts, "contact", "contacts");
             detail.push_str(&format!(", and the {contacts} but you"));
         }
         detail.push('.');
         if here.pending > 0 {
-            let changes = plural(here.pending, "change", "changes");
+            let changes = counted(here.pending, "change", "changes");
             let are = if here.pending == 1 { "is" } else { "are" };
             detail.push_str(&format!(
                 " {changes} not sent to the server yet {are} lost."

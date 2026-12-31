@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use gpui::{
     Anchor, AnyElement, App, Div, ElementId, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent,
-    SharedString, Stateful, anchored, deferred, div, point, prelude::*, px, svg,
+    SharedString, Stateful, TitlebarOptions, WindowBounds, WindowOptions, anchored, deferred, div,
+    point, prelude::*, px, svg,
 };
 
 use crate::theme::{self, Theme, UI_SCALE, ui_px};
@@ -33,6 +34,29 @@ pub const DRAWERS_HEIGHT: f32 = TOOLBAR_HEIGHT + 40.;
 /// the labels are), as every menu item is.
 pub const MENU_LABEL_HEIGHT: f32 = 24. * UI_SCALE;
 pub const MENU_SEPARATOR_HEIGHT: f32 = 9.;
+
+/// Where a window's buttons (close, minimize, zoom) start, from its top left: the close
+/// button's, AppKit's own, at least 14 points square.
+pub const TRAFFIC_LIGHTS: (f32, f32) = (20., 21.);
+
+/// What the main window and a message's own open with, `title` in the Window menu.
+pub fn window_options(title: Option<&'static str>, bounds: WindowBounds) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(bounds),
+        titlebar: Some(TitlebarOptions {
+            title: title.map(Into::into),
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(TRAFFIC_LIGHTS.0), px(TRAFFIC_LIGHTS.1))),
+        }),
+        // The theme's colors are converted to Display P3. Without this the window isn't
+        // color-matched, and the values go to the display as they are.
+        use_display_p3: true,
+        // The toolbar moves the window itself (`TitleBar`): AppKit doesn't drag it from the title
+        // bar's strip, or hold clicks there back to tell a double-click (macOS 27).
+        app_owns_titlebar_drag: true,
+        ..Default::default()
+    }
+}
 
 /// A window's toolbar is its title bar: dragging it moves the window, a double-click zooms it.
 /// Each window's view keeps one and puts it on its toolbar (`TitleBar::on`).
@@ -562,4 +586,34 @@ pub fn url_tip(url: SharedString, cx: &App) -> impl IntoElement {
         .line_height(ui_px(16.))
         .shadow_md()
         .child(url)
+}
+
+/// Where a field to type in is, which its box is made for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldBox {
+    /// In a panel (Settings): the box white on it.
+    Panel,
+    /// On a sheet (the contact editor): larger, as its text is, and a shade darker than it.
+    Sheet,
+}
+
+/// A field to type in, in its box, as wide as there's room for.
+pub fn field_box(field: impl IntoElement, on: FieldBox, theme: &Theme) -> Div {
+    let (x, y, radius, ground, text, line) = match on {
+        FieldBox::Panel => (10., 6., 7., theme.sheet, 14., 20.),
+        FieldBox::Sheet => (12., 7., 8., theme.surface, 15., 22.),
+    };
+    div()
+        .relative()
+        .flex_1()
+        .min_w_0()
+        .px(px(x))
+        .py(px(y))
+        .rounded(px(radius))
+        .border_1()
+        .border_color(theme.border)
+        .bg(ground)
+        .text_size(ui_px(text))
+        .line_height(ui_px(line))
+        .child(field)
 }

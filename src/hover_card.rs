@@ -416,10 +416,8 @@ pub fn over_address(address: &str, hovered: bool, window: &mut Window, cx: &mut 
 
 /// Hides the card in every window (its Edit, or its picture, opening a page in the main window).
 pub fn hide_all(cx: &mut App) {
-    let cards: Vec<_> = cx
-        .try_global::<Cards>()
-        .map(|cards| cards.0.values().filter_map(WeakEntity::upgrade).collect())
-        .unwrap_or_default();
+    let cards: Vec<_> = (cx.try_global::<Cards>())
+        .map_or_default(|cards| cards.0.values().filter_map(WeakEntity::upgrade).collect());
     for card in cards {
         card.update(cx, |card, cx| card.dismiss(cx));
     }

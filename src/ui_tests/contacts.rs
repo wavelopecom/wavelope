@@ -288,6 +288,24 @@ pub fn run(ui: &mut Ui) -> Checked {
     let at = ui.at(&card(&first));
     ui.equals("where it was", at, Some(before))?;
 
+    ui.step("j to the last card on the page and past it: the one selected is above the drawers");
+    let room = ui.height() - crate::ui::DRAWERS_HEIGHT as i32;
+    for _ in 0..12 {
+        ui.key("j");
+        ui.wait(ms(50));
+        let selected = ui.selected_contact().expect("a contact selected");
+        let (_, middle) = ui.at(&card(&selected)).expect("its card drawn");
+        if middle > room {
+            ui.shot("card-under-the-drawers");
+            ui.check(
+                &format!("contact {selected}'s card at {middle}, the drawers from {room}"),
+                false,
+            )?;
+        }
+    }
+    ui.check("each card gone to was over the drawers", true)?;
+    ui.key("g");
+
     ui.step("⌥Tab goes around the tabs, Contacts the last; the tab and the View menu show it");
     ui.key_logs(
         "alt-tab",

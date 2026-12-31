@@ -3,7 +3,80 @@
 //! A list's rows are given by where each starts, down from the top of the first, and where the
 //! last one ends (`tops`).
 
-use gpui::{ListOffset, px};
+use gpui::{App, ListOffset, ListState, Pixels, Point, Window, px};
+
+use crate::debug_log as log;
+use crate::glide::{Glide, StillMouse};
+
+/// A list on its way half a page down or up (⌃D, ⌃U), and the mouse it goes by under, which picks
+/// nothing till it's moved (`StillMouse`).
+#[derive(Default)]
+pub struct Gliding {
+    /// The glide, and how far down it's going (`scroll_of`).
+    glide: Option<(Glide, f32)>,
+    still_mouse: StillMouse,
+}
+
+impl Gliding {
+    /// Scrolled some other way: it stops where it is.
+    pub fn stop(&mut self) {
+        self.glide = None;
+    }
+
+    /// Where a list scrolled `scroll` down goes on from: where it was going, so a few add up.
+    pub fn going_to(&self, scroll: f32) -> f32 {
+        self.glide.map_or(scroll, |(_, target)| target)
+    }
+
+    /// Takes `list`, its rows at `tops`, to `to`, `down` or up: a glide, or at once with Reduce
+    /// Motion.
+    pub fn go(
+        &mut self,
+        list: &ListState,
+        tops: &[f32],
+        to: f32,
+        down: bool,
+        window: &Window,
+        cx: &App,
+    ) {
+        log(format_args!(
+            "scrolled half a page {}",
+            if down { "down" } else { "up" }
+        ));
+        self.still_mouse.hold(window.mouse_position());
+        if cx.reduce_motion() {
+            self.stop();
+            list.scroll_to(list_offset(tops, to));
+        } else {
+            let now = scroll_of(tops, list.logical_scroll_top());
+            self.glide = Some((Glide::new(now, to, crate::now(cx)), to));
+        }
+    }
+
+    /// Whether it's on its way: each frame then takes it on (`frame`).
+    pub fn is_going(&self) -> bool {
+        self.glide.is_some()
+    }
+
+    /// A frame of it: `list` goes on as far as it's got by now, its rows at `tops`.
+    pub fn frame(&mut self, list: &ListState, tops: &[f32], window: &mut Window, cx: &App) {
+        let Some((glide, target)) = self.glide else {
+            return;
+        };
+        let now = crate::now(cx);
+        list.scroll_to(list_offset(tops, glide.offset(target, now)));
+        if glide.is_over(now) {
+            self.stop();
+        } else {
+            window.request_animation_frame();
+        }
+    }
+
+    /// Whether the mouse, at `position` now, picks what's under it again.
+    pub fn mouse_moved(&mut self, position: Point<Pixels>) -> bool {
+        self.still_mouse.moved(position)
+    }
+}
 
 /// Where each of rows `heights` tall starts, down from the top of the first, and where the last
 /// one ends.

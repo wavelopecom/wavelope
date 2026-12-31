@@ -5,11 +5,10 @@
 //! Blocked (blocking its sender), `x` Spam, and `t` the Trash. In News's drawers, `a`, `s` and `d`
 //! sort a newsletter into its archive, the latest news and Read later. ⇧ and a drawer's key
 //! (`Drawer::key`, on it in a keycap) opens it, among the drawers of the section the page is in
-//! (`drawers = CODE` in the main window's key context): ⇧A, ⇧S, ⇧D, ⇧E, ⇧X and ⇧T the Inbox's; ⇧S
-//! and ⇧D Writings' Sent and Drafts; ⇧A, ⇧S and ⇧D News's; ⇧A, ⇧S, ⇧D and ⇧X Contacts' Approved,
-//! New senders, Blocked and Spammers. Moving an approved sender's mail to Spam, or blocking them,
-//! asks first. `q` approves a new sender, `w` writes a new message (⌘N anywhere), `⇧N` moves the
-//! sender's mail to News, after asking (and in News, takes them out of it).
+//! (`drawers = CODE` in the main window's key context, `drawer_bindings`), so ⇧S is Sort through on
+//! the Inbox's pages, and Sent on Writings'. Moving an approved sender's mail to Spam, or blocking
+//! them, asks first. `q` approves a new sender, `w` writes a new message (⌘N anywhere), `⇧N` moves
+//! the sender's mail to News, after asking (and in News, takes them out of it).
 //!
 //! Plain letters work wherever the keyboard isn't in a text field. In a text field the letters
 //! type, so there the same keys with ⌘ do it (⌘S, ⌘D, …), except where the field uses that
@@ -218,8 +217,9 @@ pub fn log_keystrokes(cx: &mut App) {
 pub fn bind_keys(cx: &mut App) {
     // A window with mail in it: the main window, and a message open in its own window. Not while
     // writing a message there, or while a question is open.
-    let plain = Some("Mail && !TextField && !Compose && !Modal");
-    let any = Some("Mail && !Compose && !Modal");
+    // Nor behind the ⋮ menu: it has the keyboard while it's open.
+    let plain = Some("Mail && !TextField && !Compose && !Modal && !MoreMenu");
+    let any = Some("Mail && !Compose && !Modal && !MoreMenu");
     // Not in a reply's box of files either (`compose/files.rs`): it has its own ↑ and ↓.
     let reading = Some("EmailView && !TextField && !Compose");
     let tabs = Some("MainWindow && !TextField && !Modal");
@@ -341,6 +341,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("h", MenuPreviousGroup, menu),
         KeyBinding::new("enter", MenuConfirm, menu),
         KeyBinding::new("space", MenuConfirm, menu),
+        KeyBinding::new("escape", text_field::DismissMenu, menu),
         KeyBinding::new("cmd-q", Quit, None),
         // The menu's, for its key to show there (`about.rs`); in our windows, the next one's first.
         KeyBinding::new("cmd-w", CloseFront, None),
@@ -459,6 +460,21 @@ pub fn number_row(
     Some(NumberKey { digit, shifted })
 }
 
+/// ⌘[ (`false`, back) or ⌘] (`true`, forward), by position: the keys of [ and ] on the U.S.
+/// layout, which type ú and ä on Slovak, where no binding takes them (`key_equivalents`, as in
+/// `number_row`).
+pub fn history_key(
+    keystroke: &Keystroke,
+    key_equivalents: impl IntoIterator<Item = (char, char)>,
+) -> Option<bool> {
+    if keystroke.modifiers != gpui::Modifiers::command() {
+        return None;
+    }
+    let (us, _) = (key_equivalents.into_iter())
+        .find(|(us, local)| matches!(us, '[' | ']') && keystroke.key == local.to_string())?;
+    Some(us == ']')
+}
+
 /// Lets ⇧⌥Tab through to the key bindings, from now on (`PreviousTab`).
 ///
 /// gpui sends a key with no character of its own to macOS's text system first (⇧Tab's, the
@@ -564,6 +580,17 @@ mod tests {
             assert!(!is_shift_option_tab(48, flags));
         }
         assert!(!is_shift_option_tab(0, F::Shift | F::Option));
+    }
+
+    #[test]
+    fn the_history_s_keys_go_by_position_on_any_layout() {
+        let slovak = [('1', '+'), ('[', 'ú'), (']', 'ä')];
+        let key = |source| history_key(&Keystroke::parse(source).unwrap(), slovak);
+        assert_eq!(key("cmd-ú"), Some(false));
+        assert_eq!(key("cmd-ä"), Some(true));
+        for other in ["ú", "cmd-+", "cmd-shift-ú", "cmd-alt-ä", "ctrl-ú"] {
+            assert_eq!(key(other), None, "{other}");
+        }
     }
 
     #[test]

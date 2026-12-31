@@ -18,8 +18,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, Bounds, Context, DisplayChanges, DisplayEvent, DisplayId, Pixels, Subscription, Window,
-    WindowBounds, point, px, size,
+    App, Bounds, Context, DisplayChanges, DisplayEvent, DisplayId, Global, Pixels, Subscription,
+    Window, WindowBounds, point, px, size,
 };
 
 use crate::LogErr;
@@ -86,6 +86,7 @@ fn saved(cx: &App) -> Vec<Place> {
 /// macOS moved it as the displays changed.
 pub fn remember<T: 'static>(window: &mut Window, cx: &mut Context<T>) {
     let keeper = Rc::new(RefCell::new(Keeper::default()));
+    cx.set_global(Kept(keeper.clone()));
     let changed = Rc::downgrade(&keeper);
     keeper.borrow_mut()._displays = Some(cx.observe_displays(move |event, cx| {
         if rearranges(&event)
@@ -111,6 +112,20 @@ pub fn remember<T: 'static>(window: &mut Window, cx: &mut Context<T>) {
     })
     .detach();
 }
+
+/// The main window closing, or the app quitting: a move or a resize not settled yet is saved now.
+pub fn save_now(window: &Window, cx: &mut App) {
+    if let Some(Kept(keeper)) = cx.try_global::<Kept>() {
+        let keeper = keeper.clone();
+        let generation = keeper.borrow().generation;
+        save(&keeper, generation, window, cx);
+    }
+}
+
+/// The main window's, for `save_now`.
+struct Kept(Rc<RefCell<Keeper>>);
+
+impl Global for Kept {}
 
 /// What `remember` knows between a move and its saving.
 #[derive(Default)]

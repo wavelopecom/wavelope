@@ -256,5 +256,52 @@ pub fn run(ui: &mut Ui) -> Checked {
     let thread = ui.log_since(&format!("showed thread of email {written}"));
     ui.check("in the thread it's in now", thread)?;
     ui.shot("back-in-its-thread");
-    ui.key_logs("a", "and the keys act on it", "archived email")
+    ui.key_logs("a", "and the keys act on it", "archived email")?;
+
+    ui.step("After a contact's page, the keys on a list are about its rows, not that contact");
+    let build = ui.id_of("[wavelope] Build failed on main");
+    let jana = ui.sql("select contact_id from contact_addresses where address like 'jana.nov%'");
+    ui.key_logs("$", "⇧4: Contacts", "showed tab contacts")?;
+    ui.key_logs("/", "/ searches them", "showed search")?;
+    ui.type_text("jana");
+    ui.key("down");
+    let page = format!("showed contact {jana}");
+    ui.key_logs("enter", "Return: Jana's page", &page)?;
+    ui.key_logs("!", "⇧1: the Inbox", "showed tab inbox")?;
+    for _ in 0..30 {
+        if ui.selected() == Some(build) {
+            break;
+        }
+        ui.key("j");
+    }
+    ui.key_logs("e", "e on the forge's row asks", "asked about blocking")?;
+    let about_her = ui.log_since(&format!("asked about blocking contact {jana}"));
+    ui.check("about the forge, not Jana", !about_her)?;
+    ui.key("escape");
+    let blocked = ui.sql(&format!("select blocked from contacts where id = {jana}"));
+    ui.equals("Jana's not blocked", blocked.as_str(), "0")?;
+
+    ui.step("A sender's name as long as they like leaves a question's answers on the page");
+    let long = ui.deliver("long@example.com", "Hello");
+    let name = "Very long name ".repeat(120);
+    ui.execute(&format!(
+        "update emails set from_name = '{name}' where id = {long}"
+    ));
+    ui.execute(&format!(
+        "update contacts set name = '{name}' where id = \
+         (select contact_id from contact_addresses where address = 'long@example.com')"
+    ));
+    ui.key("g");
+    let selected = ui.selected();
+    ui.equals("g: theirs, the newest", selected, Some(long))?;
+    ui.key_logs("shift-n", "⇧N asks about them", "asked about moving sender")?;
+    ui.wait(Duration::from_millis(400));
+    ui.shot("long-name-question");
+    let height = ui.height();
+    let yes = ui.at("question yes button");
+    ui.check(
+        "Move to News is in the window",
+        yes.is_some_and(|(_, y)| y < height - 10),
+    )?;
+    ui.key_logs("escape", "Escape: no", "cancelled moving sender")
 }

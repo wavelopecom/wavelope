@@ -29,6 +29,7 @@ pub mod languages;
 pub mod logos;
 pub mod mail;
 pub mod mail_file;
+pub mod marks;
 pub mod memo;
 pub mod navigation;
 pub mod quarantine;

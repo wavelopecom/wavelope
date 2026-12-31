@@ -138,8 +138,7 @@ impl Root {
     ) {
         let closed = self.closed_menu.take();
         if let ClickEvent::Mouse(click) = event
-            && let Some((closed, position)) = closed
-            && closed.button() == menu.button()
+            && let Some((_, position)) = closed
             && position == click.down.position
         {
             return;
@@ -157,6 +156,13 @@ impl Root {
         theme::set_mode(mode, window, cx);
         log::info!("appearance: {}", mode.code());
         cx.notify();
+    }
+
+    /// The tabs aren't in the toolbar: their pill slides over from nowhere once they're back.
+    fn forget_pill(&mut self) {
+        self.slide = None;
+        self.pill_at = None;
+        self.pill_tab = None;
     }
 
     pub(super) fn render_toolbar(
@@ -213,14 +219,10 @@ impl Root {
             )
         });
         let center = if let Some(view) = self.finding_view() {
-            self.slide = None;
-            self.pill_at = None;
-            self.pill_tab = None;
+            self.forget_pill();
             self.render_find(&view, &theme, window, cx)
         } else if self.searching {
-            self.slide = None;
-            self.pill_at = None;
-            self.pill_tab = None;
+            self.forget_pill();
             self.render_search(&theme, window, cx)
         } else {
             self.render_tabs(gulp, drawn, &theme, window, cx)

@@ -31,6 +31,23 @@ pub fn run(ui: &mut Ui) -> Checked {
         "more menu: shortcuts",
     )?;
     ui.key_logs("g", "g: the first row", "more menu: system")?;
+    ui.log_mark();
+    ui.key("a s d x t w enter");
+    let mail = [
+        "archived",
+        "moved email",
+        "flew",
+        "asked about",
+        "showed compose",
+        "opened email",
+    ];
+    let done: Vec<_> = mail.into_iter().filter(|line| ui.log_since(line)).collect();
+    ui.equals(
+        "the mail's keys do nothing to it under the menu",
+        done,
+        Vec::new(),
+    )?;
+    ui.key_logs("0", "0 opens it again", "opened the more menu")?;
     ui.key_logs("escape", "Escape closes it", "closed the menu")?;
     ui.key_logs("j", "and the keys are the list's again", "selected email")?;
 

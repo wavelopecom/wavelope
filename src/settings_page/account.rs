@@ -7,14 +7,16 @@
 use anyhow::Context as _;
 use gpui::{AnyElement, App, ClickEvent, Context, div, prelude::*, px};
 
-use super::{SettingsEvent, SettingsPage, field_box, panel};
+use super::{SettingsEvent, SettingsPage, panel};
+use crate::LogErr;
 use crate::account::{self, Connecting};
 use crate::debug_log;
+use crate::format::counted;
 use crate::layout;
 use crate::store::{StoreContext as _, SyncAccount};
 use crate::text_field;
 use crate::theme::{Theme, ui_px};
-use crate::ui::{self, ButtonKind};
+use crate::ui::{self, ButtonKind, FieldBox};
 
 /// Fastmail's: a new account's server, to start from.
 pub(super) const FASTMAIL: &str = "https://api.fastmail.com";
@@ -196,6 +198,12 @@ impl SettingsPage {
         });
     }
 
+    /// The mail's being replaced (asked over the page): Connect does nothing meanwhile.
+    pub fn replacing(&mut self, cx: &mut Context<Self>) {
+        self.progress = Progress::Connecting;
+        cx.notify();
+    }
+
     /// Connecting failed (the Keychain, the database): why.
     pub fn failed(&mut self, error: &anyhow::Error, cx: &mut Context<Self>) {
         self.progress = Progress::Idle;
@@ -214,20 +222,24 @@ impl SettingsPage {
         if let Some((_, status)) = crate::sync::status(cx) {
             let mut line = status.describe();
             let store = cx.store();
-            let waiting = store.changes_to_send().unwrap_or_default();
+            let waiting = (store.changes_to_send())
+                .log_err("count the changes to send")
+                .unwrap_or_default();
             if waiting > 0 {
-                let changes = if waiting == 1 { "change" } else { "changes" };
-                line.push_str(&format!(" · {waiting} {changes} to send"));
+                let changes = counted(waiting, "change", "changes");
+                line.push_str(&format!(" · {changes} to send"));
             }
             // Mail written here the server refused (or a token that can't send): each says why
             // beside its sheet.
-            let refused = store.refused_sends().unwrap_or_default();
+            let refused = (store.refused_sends())
+                .log_err("count the messages not sent")
+                .unwrap_or_default();
             if refused > 0 {
-                let messages = if refused == 1 { "message" } else { "messages" };
-                line.push_str(&format!(" · {refused} {messages} not sent"));
+                let messages = counted(refused, "message", "messages");
+                line.push_str(&format!(" · {messages} not sent"));
             }
             // My file changed since the sync started: it waits for Connect.
-            let stored = store.sync_account().ok().flatten();
+            let stored = store.sync_account().log_err("read the account").flatten();
             if let Some((named, by)) = account::named(cx)
                 && stored.is_some_and(|stored| stored != named)
             {
@@ -241,7 +253,9 @@ impl SettingsPage {
             }
             return line;
         }
-        let stored = cx.store().sync_account().ok().flatten();
+        let stored = (cx.store().sync_account())
+            .log_err("read the account")
+            .flatten();
         let mut line = match (stored, account::named(cx)) {
             (Some(stored), Some((named, by))) if stored != named => format!(
                 "Not syncing: this Mac's mail is {}'s at {}, not the account {by} names. \
@@ -264,16 +278,16 @@ impl SettingsPage {
         let error = self.account_error.clone();
         let server = match &overrides.server {
             Some(server) => given(server.clone(), "WAVELOPE_JMAP_SERVER", theme),
-            None => field_box(self.server.clone().into_any_element(), theme),
+            None => ui::field_box(self.server.clone(), FieldBox::Panel, theme),
         };
         let user = match &overrides.user {
             Some(user) => given(user.clone(), "WAVELOPE_JMAP_USER", theme),
-            None => field_box(self.user.clone().into_any_element(), theme),
+            None => ui::field_box(self.user.clone(), FieldBox::Panel, theme),
         };
         let token = match &overrides.token {
             // As many dots whatever it is.
             Some(_) => given("•".repeat(12), "WAVELOPE_JMAP_TOKEN", theme),
-            None => field_box(self.token.clone().into_any_element(), theme),
+            None => ui::field_box(self.token.clone(), FieldBox::Panel, theme),
         };
         let line = self.status_line(cx);
         if line != self.status {

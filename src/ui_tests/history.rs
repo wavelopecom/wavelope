@@ -279,5 +279,21 @@ pub fn run(ui: &mut Ui) -> Checked {
         false,
         "answered, back goes back again: the result opened",
         &format!("went back to email {best}"),
-    )
+    )?;
+
+    ui.step("The contacts' search: back from the page of someone found to who it found");
+    ui.key_logs("$", "⇧4: Contacts", "showed tab contacts")?;
+    ui.key_logs("/", "/ searches them", "showed search")?;
+    ui.type_text("jana");
+    ui.key("down");
+    let jana = ui.selected_contact().expect("Jana found");
+    ui.key_logs(
+        "enter",
+        "Return shows her page",
+        &format!("showed contact {jana}"),
+    )?;
+    side_button_logs(ui, false, "back: those found", "for search \"jana\"")?;
+    let selected = ui.selected_contact();
+    ui.equals("her card selected", selected, Some(jana))?;
+    ui.key_logs("escape", "Escape closes the search", "showed contacts")
 }

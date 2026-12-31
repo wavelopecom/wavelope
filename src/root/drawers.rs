@@ -240,12 +240,33 @@ pub(super) fn log_pulled_out(out: Option<Drawer>) {
     }
 }
 
+/// Whose drawers a row has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RowOf {
+    /// The page's: it stops clicks.
+    Page,
+    /// One come up over it (`visit`): clicks go through around it.
+    Visit,
+}
+
+/// A row of drawers, as it's drawn.
+struct DrawerRow {
+    of: RowOf,
+    /// Each as it sits (`None`: only its room).
+    drawers: Vec<(Drawer, Option<Sit>)>,
+    /// How far they're out of sight.
+    sunk: f32,
+    /// How much of the page's color is under them.
+    ground: f32,
+    gulp: Option<Gulp>,
+}
+
 impl Root {
     /// The tab whose drawers are over a list or a message's page here: the Inbox's over the
     /// search's; Contacts' over a contact's page, and over a message opened from it its thread's
     /// tab's (`contact_message_tab`); else the tab it's under.
-    pub(super) fn drawers_over_mail(&self, cx: &App) -> Option<Tab> {
-        let tab = if let Some(tab) = self.contact_message_tab(cx) {
+    fn drawers_over_mail(&self, cx: &App) -> Tab {
+        if let Some(tab) = self.contact_message_tab(cx) {
             tab
         } else if self.in_contacts {
             Tab::Contacts
@@ -253,8 +274,7 @@ impl Root {
             Tab::Inbox
         } else {
             self.section
-        };
-        (!tab.drawer_row().is_empty()).then_some(tab)
+        }
     }
 
     /// The tab whose drawers show along the bottom of the page: over every list and every
@@ -264,9 +284,9 @@ impl Root {
     /// envelope as it flies (a `Visit`), as any drawer the page doesn't show does.
     pub(super) fn drawers_shown(&self, cx: &App) -> Option<Tab> {
         match &self.page {
-            Page::List => self.drawers_over_mail(cx),
+            Page::List => Some(self.drawers_over_mail(cx)),
             Page::Email(view) if view.read(cx).writing_reply() => None,
-            Page::Email(_) => self.drawers_over_mail(cx),
+            Page::Email(_) => Some(self.drawers_over_mail(cx)),
             Page::Compose { .. } => None,
             Page::Contacts => Some(Tab::Contacts),
             Page::Settings { .. } | Page::EditContact { .. } => None,
@@ -341,8 +361,7 @@ impl Root {
             .flight
             .as_ref()
             .and_then(|flight| mailbox_of(flight.to)))
-        .or(self.returning.as_ref().map(|returning| returning.from))
-        .filter(|mailbox| Tab::of(*mailbox).drawers().contains(mailbox));
+        .or(self.returning.as_ref().map(|returning| returning.from));
         let at_home = |mailbox: Mailbox| home.is_some_and(|tab| tab.drawers().contains(&mailbox));
         let wanted = for_drawer.filter(|mailbox| !at_home(*mailbox));
         let up_for = |visit: &Visit, mailbox| visit.drawer == mailbox && !visit.leaving;
@@ -418,7 +437,14 @@ impl Root {
             };
             (drawer, Some(sit))
         });
-        self.render_row("drawers", row.collect(), sunk, 1., gulp, theme, cx)
+        let row = DrawerRow {
+            of: RowOf::Page,
+            drawers: row.collect(),
+            sunk,
+            ground: 1.,
+            gulp,
+        };
+        self.render_row(row, theme, cx)
     }
 
     /// The drawer come up (`visit`), alone at its place in its tab's row (the others' room
@@ -437,33 +463,27 @@ impl Root {
             (Drawer::Mail(mailbox), sit)
         });
         let ground = if over_drawers { 0. } else { 1. - sunk };
-        self.render_row(
-            "visiting drawer",
-            row.collect(),
+        let row = DrawerRow {
+            of: RowOf::Visit,
+            drawers: row.collect(),
             sunk,
             ground,
             gulp,
-            theme,
-            cx,
-        )
+        };
+        self.render_row(row, theme, cx)
     }
 
-    /// A row of drawers on the page's color, fading in over them (as much as `ground`), each as
-    /// it sits (`None`: only its room), `sunk` that far out of sight. The named drawers are in
-    /// the middle of the window, as the tabs are, the icons' at its right end; where there's no
-    /// room for both, the named ones move left. The page's (`"drawers"`) stop clicks there; a
-    /// drawer come up lets them through around it.
-    #[allow(clippy::too_many_arguments)]
-    fn render_row(
-        &self,
-        id: &'static str,
-        drawers: Vec<(Drawer, Option<Sit>)>,
-        sunk: f32,
-        ground: f32,
-        gulp: Option<Gulp>,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    /// A row of drawers on the page's color. The named drawers are in the middle of the window,
+    /// as the tabs are, the icons' at its right end; where there's no room for both, the named
+    /// ones move left.
+    fn render_row(&self, row: DrawerRow, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let DrawerRow {
+            of,
+            drawers,
+            sunk,
+            ground,
+            gulp,
+        } = row;
         let fade = linear_gradient(
             180.,
             linear_color_stop(theme.background.opacity(0.), 0.),
@@ -484,7 +504,10 @@ impl Root {
         }
         let group = || div().flex().items_center().gap(px(GAP));
         div()
-            .id(id)
+            .id(match of {
+                RowOf::Page => "drawers",
+                RowOf::Visit => "visiting drawer",
+            })
             .absolute()
             .left_0()
             .right_0()
@@ -492,7 +515,7 @@ impl Root {
             .h(px(FADE + ROW_HEIGHT))
             .font_family(theme::SANS)
             // The list scrolls on under it; clicks stop at it.
-            .when(id == "drawers", |this| this.block_mouse_except_scroll())
+            .when(of == RowOf::Page, |this| this.block_mouse_except_scroll())
             .bg(fade)
             .child(
                 div()

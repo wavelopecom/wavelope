@@ -85,15 +85,21 @@ impl About {
 }
 
 thread_local! {
-    static DRAWN: RefCell<HashMap<(WindowId, About), Bounds<Pixels>>> = RefCell::default();
+    /// Of the windows with a question open (`watch`).
+    static DRAWN: RefCell<HashMap<WindowId, HashMap<About, Bounds<Pixels>>>> = RefCell::default();
 }
 
-/// Notes where what it's in is drawn, as `about` (it's put in it, absolutely, its size).
+/// Notes where what it's in is drawn, as `about` (it's put in it, absolutely, its size), while a
+/// question's open in the window.
 pub fn mark(about: About) -> impl IntoElement {
     canvas(
         move |bounds, window, _| {
             let window = window.window_handle().window_id();
-            DRAWN.with(|drawn| drawn.borrow_mut().insert((window, about), bounds));
+            DRAWN.with_borrow_mut(|drawn| {
+                if let Some(drawn) = drawn.get_mut(&window) {
+                    drawn.insert(about, bounds);
+                }
+            });
         },
         |_, _, _, _| {},
     )
@@ -103,10 +109,15 @@ pub fn mark(about: About) -> impl IntoElement {
     .size_full()
 }
 
-/// Forgets where things were drawn in `window`: what's drawn from here on is where it is now
-/// (what isn't drawn again isn't on the page).
-pub fn forget(window: WindowId) {
-    DRAWN.with(|drawn| drawn.borrow_mut().retain(|(of, _), _| *of != window));
+/// Notes where things are drawn in `window` from here on, a question open in it, and forgets where
+/// they were: what isn't drawn again isn't on the page.
+pub fn watch(window: WindowId) {
+    DRAWN.with_borrow_mut(|drawn| drawn.entry(window).or_default().clear());
+}
+
+/// The question's gone: nothing in `window` is noted any more.
+pub fn stop_watching(window: WindowId) {
+    DRAWN.with_borrow_mut(|drawn| drawn.remove(&window));
 }
 
 /// What a question's about, found on the page, and where it's drawn.
@@ -115,10 +126,10 @@ pub type Spot = (About, Bounds<Pixels>);
 /// The first of `about` drawn in `window` with its middle on `page`, and where. The subject may be
 /// over it, in the toolbar: it's only marked where it shows.
 pub fn find(window: WindowId, about: &[About], page: Bounds<Pixels>) -> Option<Spot> {
-    DRAWN.with(|drawn| {
-        let drawn = drawn.borrow();
+    DRAWN.with_borrow(|drawn| {
+        let drawn = drawn.get(&window)?;
         about.iter().find_map(|&about| {
-            let bounds = *drawn.get(&(window, about))?;
+            let bounds = *drawn.get(&about)?;
             (about == About::Subject || page.contains(&bounds.center())).then_some((about, bounds))
         })
     })

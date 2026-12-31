@@ -202,7 +202,7 @@ impl SecretField {
                             this.cursor_visible = true;
                             return false;
                         }
-                        this.cursor_visible = !this.cursor_visible;
+                        this.cursor_visible.toggle();
                         cx.notify();
                         true
                     })

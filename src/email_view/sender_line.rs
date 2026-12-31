@@ -13,7 +13,7 @@ use super::{BAND_GAP, EmailView, HEADING_GAP};
 use crate::keys::{ApproveSender, Block, Spam};
 use crate::layout;
 use crate::mail::SenderNotice;
-use crate::sender_fade::{TURNS, ease_out};
+use crate::sender_fade::{TURNS, ease_out_gently};
 use crate::store::EmailId;
 use crate::switch::Switch;
 use crate::theme::{Theme, ui_px};
@@ -60,7 +60,7 @@ impl EmailView {
         let over = (line.shows.is_some() && !cx.reduce_motion()).then_some(TURNS);
         let switch = line.shows.get_or_insert_default();
         let (shown, moving) = switch.go(noticed.is_some(), over, crate::now(cx));
-        line.out = ease_out(shown);
+        line.out = ease_out_gently(shown);
         if moving {
             window.request_animation_frame();
         }

@@ -24,12 +24,14 @@ use crate::compose::save_before_leaving;
 use crate::email_view::EmailView;
 use crate::keys::GoBack;
 use crate::mail_list::ListMode;
-use crate::navigation::Tab;
-use crate::store::{ContactId, ContactStatus, EmailId, Mailbox, StoreContext as _, ThreadId};
+use crate::store::{ContactId, ContactStatus, Mailbox, StoreContext as _, ThreadId};
 use crate::{LogErr, debug_log};
 
 /// How many places the history keeps: past that, the oldest goes.
 const KEPT: usize = 50;
+/// How many places away a thread keeps its images (`EmailView::let_images_go`), decoded, each up
+/// to some megabytes. Further off, they load again as it's gone back to.
+const KEEP_IMAGES: usize = 8;
 
 /// Whether two of the history's places are the same place (another of the same thread's messages
 /// read, another row selected), or another.
@@ -104,6 +106,14 @@ impl<P: SamePlace + Clone> History<P> {
         self.places[index].clone()
     }
 
+    /// The places more than `away` from the one shown.
+    pub fn beyond(&self, away: usize) -> impl Iterator<Item = &P> {
+        let near = self.at.saturating_sub(away)..=self.at + away;
+        (self.places.iter().enumerate())
+            .filter(move |(index, _)| !near.contains(index))
+            .map(|(_, place)| place)
+    }
+
     /// The place shown, if any yet.
     pub fn shown(&self) -> Option<&P> {
         self.places.get(self.at)
@@ -115,8 +125,20 @@ impl<P: SamePlace + Clone> History<P> {
         self.replacing = false;
     }
 
-    /// Place `index` is gone: it's left out from now on.
+    /// Place `index` is gone: it's left out from now on. Those either side of it the same place
+    /// (the list a thread was opened from, and gone back to), one of them goes too, or going
+    /// back would seem to do nothing.
     pub fn forget(&mut self, index: usize) {
+        self.leave_out(index);
+        if let Some(before) = index.checked_sub(1)
+            && let Some(after) = self.places.get(index)
+            && self.places[before].same_place(after)
+        {
+            self.leave_out(if index == self.at { before } else { index });
+        }
+    }
+
+    fn leave_out(&mut self, index: usize) {
         self.places.remove(index);
         if index < self.at {
             self.at -= 1;
@@ -167,20 +189,12 @@ impl Listed {
 #[derive(Clone)]
 pub(super) struct Place {
     key: Key,
-    tab: Mailbox,
-    section: Tab,
-    in_contacts: bool,
-    searching: bool,
-    /// What the search said.
-    query: String,
-    /// The list (a mailbox's, a search's, a contact's page), and its row selected.
-    mode: ListMode,
-    selected: Option<EmailId>,
+    /// The tab, the list and the page: the list, the index, a thread or Settings (never one over
+    /// another).
+    here: Back,
     /// The contacts' index: its group, and its card selected.
     group: ContactStatus,
     picked: Option<ContactId>,
-    /// The page: the list, the index, a thread or Settings (never one over another).
-    page: Page,
     /// Where Escape goes from a contact's page (`Root::back`), as it was.
     back: Vec<Back>,
     /// The thread the search was opened over (`Root::search_over`), for closing it to go back to.
@@ -197,7 +211,7 @@ impl Place {
     /// What it is, in the log: `list inbox`, `email 7`, `contact 3`, `contacts known`, `search`,
     /// `settings`.
     fn describe(&self, cx: &App) -> String {
-        match (&self.page, self.key.clone()) {
+        match (&self.here.page, self.key.clone()) {
             (Page::Email(view), _) => format!("email {}", view.read(cx).id()),
             (_, Key::List(Listed::Mailbox(mailbox))) => format!("list {}", mailbox.code()),
             (_, Key::List(Listed::Contact(id))) => format!("contact {id}"),
@@ -232,35 +246,23 @@ impl Back {
 impl Root {
     /// Where the window is, as the history keeps it.
     fn place_here(&self, cx: &App) -> Place {
-        let list = self.list.read(cx);
         let contacts = self.contacts.read(cx);
-        let mode = list.mode().clone();
-        let page = self.page.settled();
-        let key = match &page {
+        let here = self.back_here(cx).settled();
+        let key = match &here.page {
             Page::Email(view) => Key::Thread {
                 thread: view.read(cx).thread_id(),
-                from: Listed::of(&mode),
+                from: Listed::of(&here.mode),
                 in_contacts: self.in_contacts,
             },
             Page::Settings { .. } => Key::Settings,
             Page::Contacts => Key::Contacts((!self.searching).then(|| contacts.group())),
-            _ => Key::List(Listed::of(&mode)),
+            _ => Key::List(Listed::of(&here.mode)),
         };
         Place {
             key,
-            tab: self.tab,
-            section: self.section,
-            in_contacts: self.in_contacts,
-            searching: self.searching,
-            query: match self.searching {
-                true => self.search.read(cx).text().to_string(),
-                false => String::new(),
-            },
-            selected: list.selected(),
-            mode,
+            here,
             group: contacts.group(),
             picked: contacts.selected(),
-            page,
             back: self.back.iter().map(Back::settled).collect(),
             search_over: self.search_over.clone(),
         }
@@ -268,12 +270,17 @@ impl Root {
 
     /// Notes the page shown in the history: a new place, or the same kept as it is now. As the
     /// window's drawn, and before going back or forward.
-    pub(super) fn note_place(&mut self, cx: &App) {
+    pub(super) fn note_place(&mut self, cx: &mut Context<Self>) {
         if self.history.note(self.place_here(cx))
             && let Some(here) = self.history.shown()
         {
             let (at, of) = self.history.position();
             debug_log(format_args!("history {at} of {of}: {}", here.describe(cx)));
+            for place in self.history.beyond(KEEP_IMAGES) {
+                if let Page::Email(view) = &place.here.page {
+                    view.update(cx, |view, cx| view.let_images_go(cx));
+                }
+            }
         }
     }
 
@@ -324,6 +331,8 @@ impl Root {
             let described = place.describe(cx);
             if self.show_place(place, window, cx) {
                 self.history.go(index);
+                // Its message in another thread now: that one, in its place.
+                self.history.replace_next();
                 self.note_place(cx);
                 let (at, of) = self.history.position();
                 log::debug!("went {way} to {described}");
@@ -338,17 +347,14 @@ impl Root {
 
     /// Shows `place` again, as it was left; false if it's gone.
     fn show_place(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let store = cx.store();
-        if let ListMode::Contact(id) = place.mode
-            && store
-                .contact(id)
-                .log_err("read a contact")
-                .flatten()
-                .is_none()
-        {
-            return false;
+        let Place { here, back, .. } = place;
+        if let ListMode::Contact(id) = here.mode {
+            let contact = cx.store().contact(id).log_err("read a contact");
+            if contact.flatten().is_none() {
+                return false;
+            }
         }
-        let view = match &place.page {
+        let view = match &here.page {
             Page::Email(view) => match thread_again(view, cx) {
                 Some(view) => Some(view),
                 None => return false,
@@ -356,37 +362,20 @@ impl Root {
             _ => None,
         };
         self.open_menu = None;
-        self.tab = place.tab;
-        self.section = place.section;
-        self.in_contacts = place.in_contacts;
-        self.searching = place.searching;
-        self.back = place.back;
         self.search_over = place.search_over;
         self.result_over = None;
-        if place.searching {
-            let placeholder = match place.in_contacts {
-                true => "Search contacts",
-                false => "Search all mail",
+        if here.in_contacts {
+            // The index, or on a contact's page the one it was opened from: the search's results,
+            // if it was one of them, for h, l and back.
+            let index = match here.page {
+                Page::Contacts => Some(&here),
+                _ => back.last(),
             };
-            self.search.update(cx, |search, cx| {
-                search.set_text(&place.query, place.query.len(), cx);
-                search.set_placeholder(placeholder, cx);
-            });
-        }
-        self.list.update(cx, |list, cx| {
-            list.set_mode(place.mode, cx);
-            if let Some(id) = place.selected {
-                list.select(id, cx);
-            }
-            if list.selected().is_none() {
-                list.select_first(cx);
-            }
-        });
-        if place.in_contacts {
+            let found = index.filter(|index| index.in_contacts && index.searching);
             self.contacts.update(cx, |contacts, cx| {
                 contacts.show(place.group, cx);
-                if place.searching && matches!(place.page, Page::Contacts) {
-                    contacts.set_query(&place.query, cx);
+                if let Some(found) = found {
+                    contacts.set_query(&found.query, cx);
                 }
                 match place.picked {
                     Some(id) => contacts.select(id, cx),
@@ -394,7 +383,14 @@ impl Root {
                 }
             });
         }
-        match (place.page, view) {
+        self.restore(&here, cx);
+        self.back = back;
+        self.list.update(cx, |list, cx| {
+            if list.selected().is_none() {
+                list.select_first(cx);
+            }
+        });
+        match (here.page, view) {
             (_, Some(view)) => self.show_email_view(view, window, cx),
             (Page::Settings { over_index, .. }, _) => self.open_settings(over_index, window, cx),
             (Page::Contacts, _) => {
@@ -412,13 +408,14 @@ impl Root {
 }
 
 /// A thread as it was left, read again; opened again from its message if its page went on from
-/// it meanwhile (it was sorted there, and its view only fades out now). `None` if it's gone.
+/// it meanwhile (it was sorted there, and its view only fades out now), or if the message is in
+/// another thread now (its sender blocked, or let in). `None` if it's gone.
 pub(super) fn thread_again(view: &Entity<EmailView>, cx: &mut App) -> Option<Entity<EmailView>> {
-    let view = match view.read(cx).has_left() {
-        true => EmailView::open(view.read(cx).id(), cx)?,
-        false => view.clone(),
-    };
-    view.update(cx, |view, cx| view.reload(cx)).then_some(view)
+    let left = view.read(cx).has_left();
+    if !left && view.update(cx, |view, cx| view.reload(cx)) {
+        return Some(view.clone());
+    }
+    EmailView::open(view.read(cx).id(), cx)
 }
 
 #[cfg(test)]
@@ -513,6 +510,30 @@ mod tests {
         assert_eq!(back(&mut history), Some(At("inbox", 0)));
         let gone = history.next(true).unwrap();
         history.forget(gone);
+        assert_eq!(forward(&mut history), None);
+    }
+
+    #[test]
+    fn a_thread_gone_from_between_its_list_and_itself_leaves_the_list_once() {
+        let places = [
+            At("news", 0),
+            At("inbox", 1),
+            At("email 3", 0),
+            At("inbox", 2),
+        ];
+        let mut history = visited(&places);
+        let gone = history.next(false).unwrap();
+        history.forget(gone);
+        // The one shown stays.
+        assert_eq!(history.position(), (2, 2));
+        assert_eq!(shown(&history), At("inbox", 2));
+        assert_eq!(back(&mut history), Some(At("news", 0)));
+        // Ahead of the one shown, too.
+        let mut history = visited(&places);
+        while back(&mut history).is_some() {}
+        history.forget(2);
+        assert_eq!(history.position(), (1, 2));
+        assert_eq!(forward(&mut history), Some(At("inbox", 1)));
         assert_eq!(forward(&mut history), None);
     }
 

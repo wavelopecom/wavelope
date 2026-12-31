@@ -4,7 +4,7 @@
 
 use gpui::{AnyWindowHandle, Context, Focusable, Window, prelude::*};
 
-use super::{Page, Root, history};
+use super::{Page, Root};
 use crate::LogErr;
 use crate::account::{self, Connecting};
 use crate::compose::{ComposeEvent, ComposeKind, ComposeView, Place, save_before_leaving};
@@ -12,7 +12,6 @@ use crate::confirm::{self, About, Asks, Words};
 use crate::contact_editor::{ContactEditor, ContactEditorEvent};
 use crate::contacts;
 use crate::debug_log;
-use crate::email_view::EmailView;
 use crate::keys::*;
 use crate::mail_list::ListMode;
 use crate::settings_page::{SettingsEvent, SettingsPage};
@@ -207,9 +206,8 @@ impl Root {
             }
             // The thread as it is now (their name on it, say), scrolled where it was.
             (_, Page::Email(view)) => {
-                match history::thread_again(&view, cx) {
-                    Some(view) => self.show_email_view(view, window, cx),
-                    None => self.show_list(window, cx),
+                if !self.show_thread_again(&view, window, cx) {
+                    self.show_list(window, cx);
                 }
                 return;
             }
@@ -247,15 +245,9 @@ impl Root {
         };
         self.restore(&back, cx);
         match back.page {
-            // Blocked or let in on their page, say: the message may be in another thread now, or
-            // gone.
             Page::Email(view) => {
-                let message = view.read(cx).id();
-                let again =
-                    history::thread_again(&view, cx).or_else(|| EmailView::open(message, cx));
-                match again {
-                    Some(view) => self.show_email_view(view, window, cx),
-                    None => self.show_list(window, cx),
+                if !self.show_thread_again(&view, window, cx) {
+                    self.show_list(window, cx);
                 }
             }
             page => {
@@ -403,21 +395,32 @@ impl Root {
         let question = Words::replace_mail(&connecting.account, connecting.previous.as_ref(), here);
         let what = format!("replacing the mail with {}'s", connecting.account.username);
         let about = vec![About::Button("connect")];
-        confirm::ask(self, question, what, about, window, cx, move |_, _, cx| {
-            let connected = account::connect(connecting.clone(), cx);
-            // Failing, the page is still this one (the window starts over once it's done).
-            cx.spawn(async move |this, cx| {
-                if let Err(error) = connected.await {
-                    this.update(cx, |this, cx| {
-                        if let Page::Settings { view, .. } = &this.page {
-                            view.update(cx, |page, cx| page.failed(&error, cx));
-                        }
-                    })
-                    .ok();
+        confirm::ask(
+            self,
+            question,
+            what,
+            about,
+            window,
+            cx,
+            move |this, _, cx| {
+                if let Page::Settings { view, .. } = &this.page {
+                    view.update(cx, |page, cx| page.replacing(cx));
                 }
-            })
-            .detach();
-        });
+                let connected = account::connect(connecting.clone(), cx);
+                // Failing, the page is still this one (the window starts over once it's done).
+                cx.spawn(async move |this, cx| {
+                    if let Err(error) = connected.await {
+                        this.update(cx, |this, cx| {
+                            if let Page::Settings { view, .. } = &this.page {
+                                view.update(cx, |page, cx| page.failed(&error, cx));
+                            }
+                        })
+                        .ok();
+                    }
+                })
+                .detach();
+            },
+        );
     }
 
     /// A reply at the bottom of the thread of `original`: the thread open, if it's there, or
@@ -522,9 +525,7 @@ impl Root {
         match *back {
             Page::Email(view) => {
                 // It may have changed meanwhile, or gone.
-                if view.update(cx, |view, cx| view.reload(cx)) {
-                    self.show_email_view(view, window, cx);
-                } else {
+                if !self.show_thread_again(&view, window, cx) {
                     self.show_list(window, cx);
                 }
             }

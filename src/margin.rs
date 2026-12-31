@@ -141,59 +141,59 @@ fn name_and_when(
     (name, when)
 }
 
-/// The margin's column beside a sheet `width` wide, on its side (`mine`: the right), positioned
-/// at its top by the caller: the picture, then the name and `when` under it.
-#[allow(clippy::too_many_arguments)]
-fn column(
-    mine: bool,
+/// What's in the margin beside a sheet: the picture, then the name and `when` under it, and how
+/// many words were found in the message.
+struct Column {
+    side: Side,
     picture: Option<Div>,
     name: Div,
     badge: Option<Div>,
     when: Div,
     found: Option<Div>,
     link: Option<Link>,
-    width: f32,
-    layout: Layout,
-) -> Div {
-    let margin = layout.margin;
-    let left = if mine {
-        width + MARGIN_GAP
-    } else {
-        -(margin + MARGIN_GAP)
-    };
-    div()
-        .absolute()
-        .left(px(left))
-        .w(px(margin))
-        .flex()
-        .flex_col()
-        .when(mine, |this| this.items_start())
-        .when(!mine, |this| this.items_end().text_right())
-        .children(picture.map(|picture| to_contact(picture.mb(px(10.)), link.clone(), "picture")))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(7.))
-                .child(to_contact(name.line_height(ui_px(21.)), link, "name"))
-                .children(badge),
-        )
-        .child(
-            when.mt(px(2.))
-                .text_size(ui_px(14.))
-                .line_height(ui_px(20.)),
-        )
-        .children(found)
+}
+
+impl Column {
+    /// On its side of a sheet `width` wide, its top for the caller to set.
+    fn render(self, width: f32, layout: Layout) -> Div {
+        let margin = layout.margin;
+        let column = match self.side {
+            Side::Mine => div().left(px(width + MARGIN_GAP)).items_start(),
+            Side::Theirs => (div().left(px(-(margin + MARGIN_GAP))))
+                .items_end()
+                .text_right(),
+        };
+        let Self { name, link, .. } = self;
+        column
+            .absolute()
+            .w(px(margin))
+            .flex()
+            .flex_col()
+            .children(
+                (self.picture)
+                    .map(|picture| to_contact(picture.mb(px(10.)), link.clone(), "picture")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .child(to_contact(name.line_height(ui_px(21.)), link, "name"))
+                    .children(self.badge),
+            )
+            .child(
+                (self.when.mt(px(2.)))
+                    .text_size(ui_px(14.))
+                    .line_height(ui_px(20.)),
+            )
+            .children(self.found)
+    }
 }
 
 /// Under who wrote a message, while finding words in the thread: how many are in it ("5 found"),
 /// in a soft yellow chip.
 fn found_chip(count: usize, theme: &Theme) -> Div {
-    let what = if count == 1 {
-        "1 found".to_string()
-    } else {
-        format!("{count} found")
-    };
+    let what = format!("{count} found");
     div()
         .mt(px(10.))
         .h(ui_px(24.))
@@ -254,9 +254,16 @@ pub fn beside(sheet: AnyElement, width: f32, who: Who, layout: Layout, theme: &T
         let top = if picture.is_some() { PICTURE_TOP } else { 0. };
         let picture = picture.map(|image| picture_of(PICTURE, Some(image), theme));
         let found = found.map(|count| found_chip(count, theme));
-        let column = column(mine, picture, name, badge, when, found, link, width, layout)
-            .top(px(top))
-            .children(mark());
+        let column = Column {
+            side,
+            picture,
+            name,
+            badge,
+            when,
+            found,
+            link,
+        };
+        let column = (column.render(width, layout)).top(px(top)).children(mark());
         place.child(sheet).child(column)
     } else {
         let left = if mine {

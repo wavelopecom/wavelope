@@ -82,6 +82,43 @@ enum Dragging {
     Slider,
 }
 
+/// A picture to crop, and what its dialog draws of it: made off the main thread, as a photo has
+/// tens of megabytes to go through.
+pub struct Prepared {
+    image: RgbaImage,
+    shown: RenderImage,
+    /// The color of what's around it, past its edges (`contact_picture::background`).
+    around: [u8; 4],
+    see_through: bool,
+}
+
+impl Prepared {
+    /// Of `image`, upright, as `contact_picture::load` reads it.
+    pub fn of(image: RgbaImage) -> Self {
+        let around = contact_picture::background(&image).0;
+        let [r, g, b, a] = around;
+        let see_through = a < 255 || image.pixels().any(|pixel| pixel.0[3] < 255);
+        // gpui draws BGRA.
+        let (width, height) = image.dimensions();
+        let mut bgra = RgbaImage::from_pixel(
+            width + 2 * SHOWN_AROUND,
+            height + 2 * SHOWN_AROUND,
+            image::Rgba([r, g, b, 0]),
+        );
+        let at = i64::from(SHOWN_AROUND);
+        image::imageops::replace(&mut bgra, &image, at, at);
+        for pixel in bgra.pixels_mut() {
+            pixel.0.swap(0, 2);
+        }
+        Self {
+            image,
+            shown: RenderImage::new(vec![image::Frame::new(bgra)]),
+            around,
+            see_through,
+        }
+    }
+}
+
 pub struct PictureCrop {
     image: Arc<RgbaImage>,
     shown: Arc<RenderImage>,
@@ -104,17 +141,19 @@ pub struct PictureCrop {
 impl EventEmitter<PictureCropEvent> for PictureCrop {}
 
 impl PictureCrop {
-    /// `image` (upright, as `contact_picture::load` reads it), its circle in its middle, as wide
-    /// as it can be; it has the keyboard.
-    pub fn new(image: RgbaImage, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// `picture`, its circle in its middle, as wide as it can be; it has the keyboard.
+    pub fn new(picture: Prepared, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let Prepared {
+            image,
+            shown,
+            around: [r, g, b, a],
+            see_through,
+        } = picture;
         let (width, height) = image.dimensions();
         debug_log(format_args!("cropping a picture: {width}×{height}"));
-        let around = contact_picture::background(&image);
-        let [r, g, b, a] = around.0;
         debug_log(format_args!(
             "its background: #{r:02x}{g:02x}{b:02x}{a:02x}"
         ));
-        let see_through = a < 255 || image.pixels().any(|pixel| pixel.0[3] < 255);
         let background = gpui::Rgba {
             r: f32::from(r) / 255.,
             g: f32::from(g) / 255.,
@@ -122,18 +161,12 @@ impl PictureCrop {
             a: f32::from(a) / 255.,
         }
         .into();
-        // gpui draws BGRA.
-        let mut bgra = RgbaImage::from_pixel(
-            width + 2 * SHOWN_AROUND,
-            height + 2 * SHOWN_AROUND,
-            image::Rgba([r, g, b, 0]),
-        );
-        let at = i64::from(SHOWN_AROUND);
-        image::imageops::replace(&mut bgra, &image, at, at);
-        for pixel in bgra.pixels_mut() {
-            pixel.0.swap(0, 2);
-        }
-        let shown = Arc::new(RenderImage::new(vec![image::Frame::new(bgra)]));
+        let shown = Arc::new(shown);
+        // Its texture is as large as the picture: it goes with the dialog.
+        cx.on_release_in(window, |this, window, cx| {
+            cx.drop_image(this.shown.clone(), Some(window));
+        })
+        .detach();
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
         Self {

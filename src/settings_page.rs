@@ -27,7 +27,7 @@ use crate::store::StoreContext as _;
 use crate::store::cards::news_rule;
 use crate::text_field::{self, TextField, TextFieldEvent};
 use crate::theme::{self, Theme, theme, ui_px};
-use crate::ui::{self, ButtonKind, icon};
+use crate::ui::{self, ButtonKind, FieldBox, icon};
 use account::{FASTMAIL, Progress, token_placeholder};
 
 actions!(settings, [NextField, PreviousField]);
@@ -92,7 +92,7 @@ impl SettingsPage {
         // My file read again: what it names now (`config.rs`), never watched.
         crate::config::reload(cx);
         let store = cx.store();
-        let rules = store.language_rules().unwrap_or_default();
+        let rules = language_rules(cx);
         let stored = (crate::config::named(cx))
             .or_else(|| store.sync_account().log_err("read the account").flatten());
 
@@ -150,14 +150,7 @@ impl SettingsPage {
             // Changed by an image's menu (in a message's own window, say): the field says so.
             crate::images::observe_small_squares(cx, |this: &mut Self, cx| {
                 let limit = crate::images::small_squares(cx);
-                let typed = this
-                    .small_squares
-                    .read(cx)
-                    .text()
-                    .trim()
-                    .parse::<u32>()
-                    .ok();
-                if typed != Some(limit) {
+                if this.typed_small_squares(cx) != Some(limit) {
                     let limit = limit.to_string();
                     (this.small_squares)
                         .update(cx, |field, cx| field.set_text(&limit, limit.len(), cx));
@@ -334,7 +327,7 @@ impl SettingsPage {
     }
 
     fn reload_rules(&mut self, cx: &mut Context<Self>) {
-        self.rules = cx.store().language_rules().unwrap_or_default();
+        self.rules = language_rules(cx);
         cx.notify();
     }
 
@@ -371,28 +364,33 @@ impl SettingsPage {
 
     fn remove_rule(&mut self, pattern: String, cx: &mut Context<Self>) {
         let result = cx.store().remove_language_rule(&pattern);
-        result.log_err(format_args!("remove the rule for {pattern}"));
-        log::info!("removed language rule {pattern}");
+        if let Some(()) = result.log_err(format_args!("remove the rule for {pattern}")) {
+            log::info!("removed language rule {pattern}");
+        }
         self.reload_rules(cx);
+    }
+
+    /// What's typed as the number of pixels, if it can be: nothing typed is 0.
+    fn typed_small_squares(&self, cx: &App) -> Option<u32> {
+        match self.small_squares.read(cx).text().trim() {
+            "" => Some(0),
+            typed => (typed.parse().ok()).filter(|&limit| limit <= crate::rich::MOST_SMALL_SQUARE),
+        }
     }
 
     /// Up to how many pixels square images are left out, typed: saved when it's a number from 0
     /// to `rich::MOST_SMALL_SQUARE` (nothing typed, 0: none left out), every message open showing
     /// it; otherwise said under it, the last one that was kept.
     fn small_squares_typed(&mut self, cx: &mut Context<Self>) {
-        let most = crate::rich::MOST_SMALL_SQUARE;
-        let typed = self.small_squares.read(cx).text().trim().to_string();
-        let limit = match typed.as_str() {
-            "" => Some(0),
-            typed => typed.parse::<u32>().ok().filter(|&limit| limit <= most),
-        };
-        match limit {
+        match self.typed_small_squares(cx) {
             Some(limit) => {
                 self.small_squares_error = None;
                 crate::images::set_small_squares(limit, cx);
             }
             None => {
-                crate::debug_log(format_args!("small squares not taken: {typed}"));
+                let typed = self.small_squares.read(cx).text();
+                crate::debug_log(format_args!("small squares not taken: {}", typed.trim()));
+                let most = crate::rich::MOST_SMALL_SQUARE;
                 self.small_squares_error =
                     Some(format!("Type how many pixels: a number from 0 to {most}.").into());
             }
@@ -420,7 +418,7 @@ impl SettingsPage {
                 .items_center()
                 .gap(px(8.))
                 .child(
-                    field_box(self.small_squares.clone().into_any_element(), theme)
+                    ui::field_box(self.small_squares.clone(), FieldBox::Panel, theme)
                         .flex_none()
                         .w(px(64.))
                         .child(layout::logged("small squares field")),
@@ -467,7 +465,7 @@ impl SettingsPage {
     }
 
     fn toggle_badge_new_senders(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
-        self.badge_new_senders = !self.badge_new_senders;
+        self.badge_new_senders.toggle();
         crate::dock::set_counts_new_senders(self.badge_new_senders, cx);
         cx.notify();
     }
@@ -494,7 +492,7 @@ impl SettingsPage {
     }
 
     fn toggle_company_logos(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
-        self.company_logos = !self.company_logos;
+        self.company_logos.toggle();
         crate::logos::set_shown(self.company_logos, cx);
         cx.notify();
     }
@@ -710,21 +708,11 @@ fn section(title: &'static str, detail: &'static str, theme: &Theme) -> gpui::Di
         )
 }
 
-/// A field to type in, in its box.
-fn field_box(field: AnyElement, theme: &Theme) -> gpui::Div {
-    div()
-        .relative()
-        .flex_1()
-        .min_w_0()
-        .px(px(10.))
-        .py(px(6.))
-        .rounded(px(7.))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.sheet)
-        .text_size(ui_px(14.))
-        .line_height(ui_px(20.))
-        .child(field)
+/// The language rules, as they are now.
+fn language_rules(cx: &App) -> Vec<languages::Rule> {
+    (cx.store().language_rules())
+        .log_err("read the language rules")
+        .unwrap_or_default()
 }
 
 impl Focusable for SettingsPage {

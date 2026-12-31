@@ -261,6 +261,16 @@ pub fn run(ui: &mut Ui) -> Checked {
     let kept = ui.sql("select value from settings where key = 'small_squares'");
     ui.equals("20, typed on the way, kept", kept.as_str(), "20")?;
     ui.shot("settings-small-squares-too-big");
+    ui.key("cmd-a backspace");
+    ui.wait(ms(300));
+    ui.type_text("4");
+    ui.key("cmd-a cmd-c");
+    let typed = ui.clipboard();
+    ui.equals(
+        "emptied, it stays empty: 4 typed there is 4",
+        typed.as_deref(),
+        Some("4"),
+    )?;
     ui.key("cmd-a");
     ui.type_text("0");
     ui.key_logs("escape", "Escape leaves the settings", "showed list")?;

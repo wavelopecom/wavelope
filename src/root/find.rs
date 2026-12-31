@@ -48,9 +48,13 @@ impl Root {
     /// The thread the find is open on: the page's, while its field is in the toolbar.
     pub(super) fn finding_view(&self) -> Option<Entity<EmailView>> {
         match &self.page {
-            Page::Email(view) if self.finding == Some(view.entity_id()) => Some(view.clone()),
+            Page::Email(view) if self.finds_in(view) => Some(view.clone()),
             _ => None,
         }
+    }
+
+    fn finds_in(&self, view: &Entity<EmailView>) -> bool {
+        (self.finding.as_ref()).is_some_and(|finding| *finding == view.downgrade())
     }
 
     /// ⌘F: on a thread, its find, opened with the words looked for last (found again at once)
@@ -62,7 +66,13 @@ impl Root {
         let view = view.clone();
         let open = self.finding_view().is_some();
         self.open_menu = None;
-        self.finding = Some(view.entity_id());
+        // Left open on another thread: it ends there, or its marks would stay with no field to
+        // close them from.
+        if let Some(other) = self.finding.replace(view.downgrade())
+            && other != view.downgrade()
+        {
+            other.update(cx, |other, cx| other.end_find(cx)).ok();
+        }
         window.focus(&self.find.focus_handle(cx), cx);
         self.find
             .update(cx, |find, cx| find.select_all_text(window, cx));
@@ -212,7 +222,7 @@ impl Root {
             .child(
                 find_button("close find", "icons/x.svg", false, true, theme).on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| {
-                        if this.finding == Some(id) {
+                        if (this.finding_view()).is_some_and(|view| view.entity_id() == id) {
                             this.close_find(window, cx)
                         }
                     },

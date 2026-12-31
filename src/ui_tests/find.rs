@@ -147,6 +147,35 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.key_logs("cmd-f", "⌘F on a list searches", "showed search")?;
     ui.key_logs("escape", "Escape closes the search", "showed list")?;
 
+    ui.step("Left open on a thread gone from, and opened on another: it's closed on the first");
+    ui.key("shift-g");
+    ui.key_logs("enter", "another thread", "opened email")?;
+    let other = ui.selected().expect("a thread open");
+    ui.key_logs("escape", "back to the list", "showed list")?;
+    ui.key("k k k");
+    let opened = format!("opened email {contract}");
+    ui.key_logs("enter", "the contract", &opened)?;
+    ui.key_logs("cmd-f", "⌘F", "showed find in the thread")?;
+    ui.log_mark();
+    ui.side_button(false);
+    ui.side_button(false);
+    let back = ui.log_since(&format!("went back to email {other}"));
+    ui.check("back at the other thread", back)?;
+    ui.key_logs("cmd-f", "⌘F there too", "showed find in the thread")?;
+    ui.key_logs("escape", "Escape closes it", "closed find in the thread")?;
+    ui.log_mark();
+    ui.side_button(true);
+    ui.side_button(true);
+    let forward = ui.log_since(&format!("went forward to email {contract}"));
+    ui.check("forward at the contract", forward)?;
+    ui.wait(ms(300));
+    ui.shot("find-ended");
+    ui.key_logs(
+        "escape",
+        "nothing left open there: Escape goes to the list",
+        "showed list",
+    )?;
+
     ui.step("In the dark: the one gone to's words dark on its gold");
     ui.key_logs("0 j j", "the ⋮ menu's Dark row", "more menu: dark")?;
     ui.key_logs("enter", "Return switches to dark", "appearance: dark")?;

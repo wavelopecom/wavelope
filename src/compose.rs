@@ -635,12 +635,14 @@ pub fn save_before_leaving(window: Option<&Window>, cx: &mut App) -> bool {
         .iter()
         .filter_map(|e| e.upgrade())
         .collect();
-    editors.into_iter().all(|editor| {
-        if window.is_some_and(|w| w.window_handle() != editor.read(cx).window) {
-            return true;
+    // All of them, one that can't be saved or not: the app may be quitting whatever it says.
+    let mut saved = true;
+    for editor in editors {
+        if window.is_none_or(|window| window.window_handle() == editor.read(cx).window) {
+            saved &= editor.update(cx, |view, cx| view.try_save(cx));
         }
-        editor.update(cx, |view, cx| view.try_save(cx))
-    })
+    }
+    saved
 }
 
 /// The window draft `id` is being written in, if that's another than `window`.
