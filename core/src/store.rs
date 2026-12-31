@@ -563,6 +563,9 @@ impl Store {
                 _ => {}
             }
             self.set_thread_state_except(thread, ThreadState::at(to), Some(arriving))?;
+        } else if before.mailbox == Some(Mailbox::Junk) && !self.has_newer_mail(thread, arriving)? {
+            // Not only moved there now (`x`): its dot is on for this (`store/dots.rs`).
+            self.forget_origin(thread)?;
         }
         Ok(())
     }

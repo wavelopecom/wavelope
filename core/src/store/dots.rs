@@ -6,7 +6,8 @@
 //!
 //! What's been seen is the last message that was there then, by its id: ids only go up, as mail
 //! comes in here, whatever its date. It's this Mac's (`settings`, in no record on the server).
-//! What was moved to Spam (`x`, or the rest of a spammer's mail) didn't come there: it's not new.
+//! What was moved to Spam (`x`, or the rest of a spammer's mail) didn't come there: it's not new,
+//! until mail comes in to its thread there.
 
 use std::time::Duration;
 
@@ -29,7 +30,7 @@ fn seen_setting(mailbox: Mailbox) -> Option<&'static str> {
 
 /// In mailbox `?1`, the last message that came in, and the last of the unread (`CROSS JOIN` keeps
 /// SQLite to the mailbox's threads). Not in a thread moved to Spam: only there has it a
-/// `spam_from`.
+/// `spam_from`, till more comes in to it (`Store::file_into`).
 pub(super) const LAST_IN: &str = "SELECT max(e.id), max(CASE WHEN NOT e.seen THEN e.id END)
      FROM threads t CROSS JOIN emails e ON e.thread_id = t.id
      WHERE t.mailbox = ?1 AND t.spam_from IS NULL AND e.role = 'received'";

@@ -447,6 +447,26 @@ fn spams_dot_is_on_for_unread_mail_that_came_there_since_it_was_seen_not_for_wha
         (on(), store.to_see(Mailbox::Junk).unwrap()),
         (true, Some(next))
     );
+    store.see(Mailbox::Junk, next).unwrap();
+    // One more in the thread that was moved there: new, and the thread's no longer to go back
+    // where it was moved from. Older mail of it, brought in from the server, isn't.
+    let more = |minutes| {
+        store
+            .insert_incoming(&Incoming {
+                thread: Some(thread),
+                ..incoming("b@spam.example", "Re: Offer", "", minutes)
+            })
+            .unwrap()
+    };
+    let state = || store.thread_state(thread).unwrap().unwrap();
+    more(-1);
+    assert_eq!((on(), state()), (false, to_spam));
+    let newer = more(1);
+    assert_eq!(state(), ThreadState::at(Mailbox::Junk));
+    assert_eq!(
+        (on(), store.to_see(Mailbox::Junk).unwrap()),
+        (true, Some(newer))
+    );
     // Deleted for good unseen, there's nothing to see.
     store
         .destroy_spam(Utc::now() + chrono::Duration::hours(1))
