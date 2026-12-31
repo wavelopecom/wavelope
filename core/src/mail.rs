@@ -571,22 +571,25 @@ impl Actions {
 /// The switch on a contact's page: their mail to News from now on, and what of theirs is in
 /// the inbox now (approving them, as `⇧N` does), or back to the Inbox (Sort through), theirs
 /// in the latest news back in the inbox (as `⇧N` in News does). Not an action to undo: the
-/// switch goes back. Not for someone blocked (their mail goes to Blocked). Whether anything
-/// changed.
-pub fn set_contact_news(store: &Store, contact: &Contact, news: bool) -> Result<bool> {
-    if contact.news == news || contact.blocked || !contact.sortable() {
-        return Ok(false);
-    }
-    store.in_transaction(|store| {
-        store.set_sender_news(contact.id, news)?;
-        if news {
-            store.set_sender_approved(contact.id, true)?;
+/// switch goes back. Not for someone blocked (their mail goes to Blocked), as they are now: the
+/// page may show them from before the sync blocked them. Whether anything changed.
+pub fn set_contact_news(store: &Store, id: ContactId, news: bool) -> Result<bool> {
+    let changed = store.in_transaction(|store| {
+        let contact = store.contact(id)?;
+        if !contact.is_some_and(|it| it.news != news && !it.blocked && it.sortable()) {
+            return Ok(false);
         }
-        Ok(())
+        store.set_sender_news(id, news)?;
+        if news {
+            store.set_sender_approved(id, true)?;
+        }
+        Ok(true)
     })?;
-    let to = if news { "news" } else { "inbox" };
-    log::info!("moved contact {} to {to}", contact.id);
-    Ok(true)
+    if changed {
+        let to = if news { "news" } else { "inbox" };
+        log::info!("moved contact {id} to {to}");
+    }
+    Ok(changed)
 }
 
 /// Saves a contact as edited, or a new one (`Store::save_contact`). Not an action to undo:
@@ -3113,6 +3116,22 @@ mod tests {
             .unwrap();
         assert!(asks_first(&store, MailAction::Block, id).is_err());
         assert!(any_asks_first(&store, MailAction::Block, &[id]).is_err());
+    }
+
+    #[test]
+    fn someone_blocked_since_their_page_was_drawn_isnt_moved_to_the_news() {
+        let store = store();
+        let id = come_in(&store, JANA, "Hello", 0);
+        let contact = store.sender_of(id).unwrap().unwrap().contact_id;
+        assert!(set_contact_news(&store, contact, true).unwrap());
+        assert!(!set_contact_news(&store, contact, true).unwrap());
+        assert!(set_contact_news(&store, contact, false).unwrap());
+        // Another Mac's doing.
+        store.set_sender_blocked(contact, true).unwrap();
+        let blocked = store.contact(contact).unwrap();
+        assert!(!set_contact_news(&store, contact, true).unwrap());
+        assert_eq!(store.contact(contact).unwrap(), blocked);
+        assert_eq!(place(&store, id), Mailbox::Blocked);
     }
 
     #[test]

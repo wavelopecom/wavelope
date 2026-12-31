@@ -122,8 +122,7 @@ fn an_agent_is_only_this_mac_s_and_nothing_but_an_agent() {
     for to in ContactStatus::DRAWERS {
         assert!(mail::move_contact(&store, claude, to).unwrap().is_none());
     }
-    let contact = store.contact(claude).unwrap().unwrap();
-    assert!(!mail::set_contact_news(&store, &contact, true).unwrap());
+    assert!(!mail::set_contact_news(&store, claude, true).unwrap());
     let codex = store.agent_contact(Codex).unwrap().unwrap();
     assert!(store.merge_contacts(&[claude, codex]).is_err());
     // Nobody else can have its address.

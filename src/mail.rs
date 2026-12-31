@@ -291,7 +291,7 @@ impl Mail {
         news: bool,
         cx: &mut Context<Self>,
     ) -> Result<bool> {
-        let changed = core::set_contact_news(cx.store(), contact, news)?;
+        let changed = core::set_contact_news(cx.store(), contact.id, news)?;
         if changed {
             self.actions.forget_redo();
             cx.emit(MailEvent::Changed);
