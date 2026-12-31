@@ -63,8 +63,6 @@ const MOST_ANSWERED: usize = 50;
 /// How far a message's sender is trusted (`Store::trust`): what `Store::remote_content` and
 /// `Store::doubt` go by.
 enum Trust {
-    /// I wrote it, answering or forwarding these messages, if any (`Store::mine_loads`).
-    Mine(Vec<EmailId>),
     /// An approved sender's, or mine with nothing in it that mayn't load.
     Allowed,
     /// Neither, or it can't be known.
@@ -72,6 +70,14 @@ enum Trust {
     /// It says it's an approved sender's, or mine, and may not be; `load`: I had its remote
     /// content load.
     Doubtful { load: bool },
+}
+
+/// Who wrote a message (`Store::who_wrote`).
+enum Wrote {
+    /// I did, answering or forwarding these messages, if any (`Store::mine_loads`).
+    Mine(Vec<EmailId>),
+    /// Someone else, or that can't be known: trusted this far.
+    Theirs(Trust),
 }
 
 /// How long the Trash and Spam keep a thread before it's deleted for good: from when it went to
@@ -970,9 +976,7 @@ impl Store {
     pub fn remote_content(&self, email: &Email) -> RemoteContent {
         match self.trust(email) {
             Trust::Allowed | Trust::Doubtful { load: true } => RemoteContent::Allowed,
-            Trust::Mine(_) | Trust::Blocked | Trust::Doubtful { load: false } => {
-                RemoteContent::Blocked
-            }
+            Trust::Blocked | Trust::Doubtful { load: false } => RemoteContent::Blocked,
         }
     }
 
@@ -982,7 +986,7 @@ impl Store {
         match self.trust(email) {
             Trust::Doubtful { load: true } => Some(RemoteContent::Allowed),
             Trust::Doubtful { load: false } => Some(RemoteContent::Blocked),
-            Trust::Mine(_) | Trust::Allowed | Trust::Blocked => None,
+            Trust::Allowed | Trust::Blocked => None,
         }
     }
 
@@ -1000,12 +1004,12 @@ impl Store {
 
     /// `trust`, of mine going no further than `answered` messages back.
     fn trust_within(&self, email: &Email, answered: usize) -> Trust {
-        match self.trust_sender(email) {
-            Trust::Mine(originals) => match self.mine_loads(email, &originals, answered) {
+        match self.who_wrote(email) {
+            Wrote::Theirs(trust) => trust,
+            Wrote::Mine(originals) => match self.mine_loads(email, &originals, answered) {
                 Ok(true) => Trust::Allowed,
                 Ok(false) | Err(_) => Trust::Blocked,
             },
-            trust => trust,
         }
     }
 
@@ -1031,7 +1035,7 @@ impl Store {
     }
 
     /// Who wrote `email`, and what's known of them.
-    fn trust_sender(&self, email: &Email) -> Trust {
+    fn who_wrote(&self, email: &Email) -> Wrote {
         // Read role, filing, trust, the headers and the server in one snapshot, even with a
         // concurrent sync.
         let read = self
@@ -1053,10 +1057,10 @@ impl Store {
                     if row.get("mine")? {
                         let originals: [Option<EmailId>; 2] =
                             [row.get("forward_of")?, row.get("in_reply_to")?];
-                        return Ok(Trust::Mine(originals.into_iter().flatten().collect()));
+                        return Ok(Wrote::Mine(originals.into_iter().flatten().collect()));
                     }
                     if !row.get::<_, bool>("trusted")? {
-                        return Ok(Trust::Blocked);
+                        return Ok(Wrote::Theirs(Trust::Blocked));
                     }
                     let me: bool = row.get("me")?;
                     let headers: Option<String> = row.get("headers")?;
@@ -1066,26 +1070,26 @@ impl Store {
                         // No server's word on it. Or its headers aren't here yet, brought in by
                         // an older Wavelope: nothing loads till they are.
                         let waits = me || (synced && row.get("on_server")?);
-                        return Ok(if waits {
+                        return Ok(Wrote::Theirs(if waits {
                             Trust::Blocked
                         } else {
                             Trust::Allowed
-                        });
+                        }));
                     };
                     let from = &email.from.email;
                     if let Word::Doubtful(_) = dmarc::theirs(&headers, &server, from) {
                         let load = row.get("load_remote")?;
-                        return Ok(Trust::Doubtful { load });
+                        return Ok(Wrote::Theirs(Trust::Doubtful { load }));
                     }
                     let passed = || dmarc::verdict(&headers, &server, from) == Dmarc::Pass;
-                    Ok(if !me || passed() {
+                    Ok(Wrote::Theirs(if !me || passed() {
                         Trust::Allowed
                     } else {
                         Trust::Blocked
-                    })
+                    }))
                 })
             });
-        read.unwrap_or(Trust::Blocked)
+        read.unwrap_or(Wrote::Theirs(Trust::Blocked))
     }
 
     /// Puts a sender in the news, or takes them out: their threads (`threads_of`) in Sort through
