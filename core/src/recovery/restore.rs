@@ -253,7 +253,7 @@ fn withdrawn(connection: &Connection, schema: &str) -> Result<BTreeSet<i64>> {
 
 /// The database built at `path`, as of `at`, reconciled with the one it replaces, `database`,
 /// before it's written into it: its queue (`reconcile_queue`), and what the server has of the
-/// records and the address book. And no id is used again that
+/// records and the address book, if both sync with the same account. And no id is used again that
 /// the database has used (each table's `sqlite_sequence` at least as far on). `archive` is the
 /// database's. How many messages not queued now are to be sent after all.
 pub fn reconcile(path: &Path, database: &Path, archive: &Archive, at: i64) -> Result<usize> {
@@ -267,8 +267,10 @@ pub fn reconcile(path: &Path, database: &Path, archive: &Archive, at: i64) -> Re
     };
     let queue = both("pending_changes")?;
     let sequences = both("sqlite_sequence")?;
-    let records = both("records")?;
-    let cards = both("cards")?;
+    // What the database replaced knows of another account's server is nothing to this one's.
+    let same_account = both("sync_state")? && same_account(&connection)?;
+    let records = same_account && both("records")?;
+    let cards = same_account && both("cards")?;
     connection.execute_batch("BEGIN")?;
     if records {
         reconcile_records(&connection)?;
@@ -295,6 +297,22 @@ pub fn reconcile(path: &Path, database: &Path, archive: &Archive, at: i64) -> Re
     connection.execute_batch("COMMIT")?;
     connection.execute_batch("DETACH DATABASE live")?;
     Ok(unsent)
+}
+
+/// Whether the database restored and the one it replaces sync with the same account, or neither
+/// with any. The account's id on the server isn't kept till it has been reached.
+fn same_account(connection: &Connection) -> Result<bool> {
+    let value = |schema: &str, key: &str| -> Result<Option<String>> {
+        let sql = format!("SELECT value FROM {schema}.sync_state WHERE key = ?1");
+        Ok((connection.query_row(&sql, [key], |row| row.get(0))).optional()?)
+    };
+    for key in ["server", "username"] {
+        if value("main", key)? != value("live", key)? {
+            return Ok(false);
+        }
+    }
+    let ids = value("main", "account")?.zip(value("live", "account")?);
+    Ok(ids.is_none_or(|(then, now)| then == now))
 }
 
 /// The queue restored, but what was sent since, so that nothing reaches the server twice: a change

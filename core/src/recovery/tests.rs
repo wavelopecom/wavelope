@@ -894,6 +894,48 @@ fn a_restore_keeps_the_address_book_as_it_is_and_writes_the_cards_as_they_were_t
     assert_eq!(restored.cards_to_write().unwrap().destroy, vec![otto_card]);
 }
 
+/// Another account connected since: what its server has of its records and cards is nothing to the
+/// account restored, whose own would be deleted by the other's ids.
+#[test]
+fn a_restore_to_another_account_leaves_it_what_it_knew_of_its_own() {
+    use crate::store::{Store, SyncAccount};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mail.sqlite");
+    let store = Store::open(&path).unwrap();
+    let connected = |name: &str| {
+        let account = SyncAccount::new("https://jmap.example.com", name);
+        store.replace_account(&account).unwrap();
+        store.set_sync_value("account", name).unwrap();
+    };
+    let written = |from: &str, state: &str| {
+        approved(&store, from);
+        write_records(&store);
+        write_cards(&store);
+        store.set_sync_value("card_state", state).unwrap();
+    };
+    connected("me@example.com");
+    written("ivan@example.com", "10");
+    let cards = store.card_rows().unwrap();
+    let then = dir.path().join("then.sqlite");
+    copy_of(&path, &then);
+    connected("other@example.com");
+    written("otto@example.com", "12");
+    assert_ne!(store.card_rows().unwrap(), cards);
+    drop(store);
+
+    restore::reconcile(&then, &path, &Archive::of(&path), 0).unwrap();
+    let restored = Store::open(&then).unwrap();
+    assert_eq!(
+        restored.sync_value("card_state").unwrap().as_deref(),
+        Some("10")
+    );
+    assert_eq!(restored.card_rows().unwrap(), cards);
+    let plan = restored.cards_to_write().unwrap();
+    assert!(plan.is_empty(), "{plan:?}");
+    assert_eq!(write_records(&restored), 0, "as its server has them");
+}
+
 /// A row in `t` that says `v`.
 fn insert(connection: &Connection, v: &str) {
     (connection.execute("INSERT INTO t (v) VALUES (?1)", [v])).unwrap();
