@@ -1211,7 +1211,7 @@ fn shows_url(text: &str, url: &str) -> bool {
 }
 
 /// `text` after `start`, if it starts with it, in any case.
-fn strip_start<'a>(text: &'a str, start: &str) -> Option<&'a str> {
+pub(crate) fn strip_start<'a>(text: &'a str, start: &str) -> Option<&'a str> {
     let given = text.get(..start.len())?;
     given
         .eq_ignore_ascii_case(start)

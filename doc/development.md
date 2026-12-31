@@ -99,6 +99,7 @@ Paths are under `core/src/`.
 | `find.rs` | words found in a text |
 | `images.rs` | images in mail: fetched, checked, made pixels |
 | `images/svg.rs` | SVGs drawn within bounds |
+| `original.rs` | the original as a page that runs nothing, and what it may load |
 | `spelling.rs` | spellchecking, suggestions and diacritics |
 | `languages.rs` | language rules |
 | `dock.rs` | what the Dock's badge counts |
@@ -150,7 +151,7 @@ Paths are under `src/`.
 | `memo.rs` | who a message went to, and a forward's header, drawn |
 | `margin.rs` | who wrote a message, beside its sheet |
 | `quote_button.rs` | the button that shows and hides a quote |
-| `original.rs` | the original in a private web view |
+| `original.rs` | the original in a private web view, in its window |
 | `opening.rs` | links and files opened with macOS's `open`; nothing off screen |
 | `images.rs` | images in mail as gpui draws them: loaded in the background, kept while they're shown |
 | `attachments.rs` | attachments opened |
