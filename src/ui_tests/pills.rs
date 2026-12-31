@@ -6,13 +6,16 @@
 //! the lookalike's invoice, whose Reply-To is at Gmail, has its address in To, a pill as any other
 //! (the memo says where it asked for replies). A reply goes to everyone: the moodboard's has Sarah
 //! in Cc, its row showing, and her × narrows it. A double-click takes one out to edit, what was
-//! being typed going in as a pill (macOS counting the clicks is the VM's).
+//! being typed going in as a pill (macOS counting the clicks is the VM's). A contact saved while
+//! it's written is one on their pill.
 
 use std::time::Duration;
 
 use gpui::ClipboardItem;
 
 use super::{Checked, MAIL, Ui};
+use crate::mail;
+use crate::store::ContactEdit;
 
 /// Selects message `id` in the list shown, from its top, with j: `false` if it isn't there.
 fn select(ui: &mut Ui, id: i64) -> bool {
@@ -269,5 +272,30 @@ pub fn run(ui: &mut Ui) -> Checked {
     let cc = ui.sql(&format!(
         "select cc_addresses from {MAIL} where mailbox = 'drafts' order by id desc limit 1"
     ));
-    ui.equals("the reply goes to the studio alone", cc.as_str(), "")
+    ui.equals("the reply goes to the studio alone", cc.as_str(), "")?;
+
+    ui.step(
+        "Someone made a contact while it's written (in another window, say) is one on their pill",
+    );
+    // The cursor's in Cc still, where Sarah was taken out.
+    ui.type_text("nina@example.com,");
+    ui.wait(ms(300));
+    let picture = "picture on pill nina@example.com in cc";
+    let none = ui.at(picture).is_none();
+    ui.check("no contact yet: no picture on her pill", none)?;
+    ui.cx.update(|cx| {
+        let nina = ContactEdit {
+            name: "Nina".into(),
+            addresses: vec!["nina@example.com".into()],
+            ..Default::default()
+        };
+        mail::mail(cx).update(cx, |mail, cx| {
+            mail.save_contact(&nina, cx).expect("save her")
+        });
+    });
+    ui.wait(ms(300));
+    let shown = ui.at(picture).is_some();
+    ui.check("saved, her picture's on it", shown)?;
+    ui.shot("contact-meanwhile");
+    Ok(())
 }

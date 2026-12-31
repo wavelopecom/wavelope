@@ -89,8 +89,12 @@ pub struct PanelFiles(pub Vec<PathBuf>);
 
 impl Global for PanelFiles {}
 
-/// How often the box is drawn again while its files wait to upload.
+/// How often the box is drawn again while one of its files uploads.
 const UPLOAD_REDRAW: Duration = Duration::from_millis(250);
+
+/// How often it's looked whether one does, or did, while any waits to: for as long as that is
+/// with no account, or offline.
+const UPLOAD_LOOK: Duration = Duration::from_secs(2);
 
 /// The slot files dragged over the sheet will go in.
 const SLOT_HEIGHT: f32 = 52.;
@@ -106,7 +110,7 @@ pub(super) struct Limits {
 }
 
 impl Limits {
-    fn read(cx: &App) -> Limits {
+    pub(super) fn read(cx: &App) -> Limits {
         let store = cx.store();
         let read = |key: &str| {
             (store.sync_value(key).ok().flatten()).and_then(|value| value.parse::<u64>().ok())
@@ -244,8 +248,9 @@ impl ComposeView {
         !self.files.is_empty()
     }
 
-    /// The draft's files as the database has them now (uploaded since, say).
+    /// The draft's files as the database has them now (uploaded since, say), and the limits.
     pub(super) fn reload_files(&mut self, cx: &App) {
+        self.limits = Limits::read(cx);
         if self.carrying {
             return;
         }
@@ -397,7 +402,7 @@ impl ComposeView {
     fn attach_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         self.files_notice = None;
         self.lost_files = None;
-        let limits = Limits::read(cx);
+        self.limits = Limits::read(cx);
         for path in paths {
             let name = (path.file_name()).map_or_else(
                 || path.display().to_string(),
@@ -410,7 +415,7 @@ impl ComposeView {
                 .map(|file| file.size)
                 .sum();
             if !path.is_dir()
-                && let Some(why) = limits.refusal(&name, size, before, true)
+                && let Some(why) = self.limits.refusal(&name, size, before, true)
             {
                 log::info!("refused attaching a file: too large for the server");
                 self.files_notice = Some(why.into());
@@ -574,22 +579,28 @@ impl ComposeView {
             && (self.files.iter()).any(|file| file.blob_id.is_none() && file.path.is_some())
     }
 
-    /// Draws the box again, the files as the database has them, while any waits to upload.
+    /// Draws the box again, the files as the database has them, while any waits to upload: often
+    /// only while one does.
     pub(super) fn watch_uploads(&mut self, cx: &mut Context<Self>) {
         if self._uploads.is_some() || !self.waits_to_upload() {
             return;
         }
         self._uploads = Some(cx.spawn(async move |this, cx| {
+            let mut next = UPLOAD_REDRAW;
             loop {
-                cx.background_executor().timer(UPLOAD_REDRAW).await;
+                cx.background_executor().timer(next).await;
                 let going = this.update(cx, |this, cx| {
-                    let before = this.files.clone();
+                    let before = (this.files.clone(), this.limits);
                     this.reload_files(cx);
                     let uploading =
                         (this.files.iter()).any(|file| uploads::progress(file.id).is_some());
-                    if uploading || this.files != before {
+                    if uploading || (&this.files, this.limits) != (&before.0, before.1) {
                         cx.notify();
                     }
+                    next = match uploading {
+                        true => UPLOAD_REDRAW,
+                        false => UPLOAD_LOOK,
+                    };
                     this.waits_to_upload()
                 });
                 if !going.unwrap_or(false) {
@@ -605,7 +616,7 @@ impl ComposeView {
     pub(super) fn files_refusal(&self, cx: &App) -> Option<String> {
         let inline = self.text_inline_images(cx);
         let sent = sent(&self.files, &inline);
-        let (over, _) = over_limits(&sent, Limits::read(cx));
+        let (over, _) = over_limits(&sent, self.limits);
         if let Some(file) = sent.iter().find(|file| over.contains(&file.id)) {
             return Some(format!(
                 "{} is too large for your server: remove it to send the message.",
@@ -639,7 +650,7 @@ impl ComposeView {
         let inline = self.text_inline_images(cx);
         let listed: Vec<Attachment> = listed(&self.files, &inline).into_iter().cloned().collect();
         let dropping = self.dropping;
-        let (over, why) = over_limits(&sent(&self.files, &inline), Limits::read(cx));
+        let (over, why) = over_limits(&sent(&self.files, &inline), self.limits);
         let notice = self.files_notice.clone().or(why.map(SharedString::from));
         if listed.is_empty() && dropping.is_none() && notice.is_none() {
             return None;

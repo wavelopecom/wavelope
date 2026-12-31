@@ -355,8 +355,8 @@ fn writing(ui: &mut Ui) -> Checked {
     ui.execute(
         "INSERT OR REPLACE INTO sync_state (key, value) VALUES ('max_size_attachments', '100')",
     );
-    ui.key("left");
-    ui.wait(ms(100));
+    // Looked at every few seconds while files wait to upload.
+    ui.advance(ms(2500));
     ui.shot("writing-too-large");
     ui.key_logs("cmd-enter", "⌘Return", "refused sending: its attachments")?;
     let still = ui.sql(&format!("select mailbox from {MAIL} where id = {draft}"));

@@ -67,7 +67,7 @@ use crate::keys::CloseWindow;
 use crate::languages;
 use crate::layout;
 use crate::layout::Layout;
-use crate::mail;
+use crate::mail::{self, MailEvent};
 use crate::margin::{self, Side, Who};
 use crate::pills;
 use crate::quote_button;
@@ -83,6 +83,7 @@ use crate::theme::{self, Theme, theme, ui_px};
 use crate::ui;
 
 use band::BandMenu;
+use files::Limits;
 use forward::Forwarded;
 
 actions!(
@@ -583,9 +584,11 @@ pub struct ComposeView {
     focus_handle: FocusHandle,
     /// Contacts suggested under the address field being written in.
     suggesting: Option<Suggesting>,
-    /// The contacts, to suggest and to name the pills by, read as writing starts: they don't
-    /// change while writing.
-    contacts: Rc<Vec<Contact>>,
+    /// The contacts, to suggest and to name the pills by, as they are now (`read_again`).
+    contacts: Vec<Contact>,
+    /// The signature under the text, as it's sent: under one `-- ` or a sign-off without it
+    /// (`store::signature_block`).
+    signature: String,
     /// The recipients in To, Cc and Bcc, as pills before what's typed (`Field::slot`).
     pills: [Vec<Address>; 3],
     /// The pill ⌫, ← or a click went to, in the field with the keyboard.
@@ -616,6 +619,8 @@ pub struct ComposeView {
     /// (`carrying`), kept as the draft's as it's first saved.
     files: Vec<Attachment>,
     carrying: bool,
+    /// What the server takes of them, as last read.
+    limits: Limits,
     /// The box, with the keys on a row of it (`file_row`).
     files_focus: FocusHandle,
     file_row: usize,
@@ -733,13 +738,6 @@ impl ComposeView {
         let cc = new_field(Field::Cc, "", window, cx);
         let bcc = new_field(Field::Bcc, "", window, cx);
         let pills = [&draft.to, &draft.cc, &draft.bcc].map(|list| address::parse_list(list));
-        let store = cx.store();
-        let contacts = Rc::new(
-            store
-                .contacts()
-                .log_err("read the contacts")
-                .unwrap_or_default(),
-        );
         let subject = new_field(Field::Subject, &draft.subject, window, cx);
         let body = new_field(Field::Body, &draft.body, window, cx);
         // Written as rich text: a reply's quote, a draft's formatting.
@@ -815,6 +813,12 @@ impl ComposeView {
                 },
             ));
         }
+        // Someone blocked, approved or renamed, my signature changed, the server's limits read.
+        subscriptions.push(cx.subscribe(&mail::mail(cx), |this, _, event, cx| {
+            if matches!(event, MailEvent::Changed | MailEvent::Sent { .. }) {
+                this.read_again(cx);
+            }
+        }));
         // However it goes (another page, another thread), what's written is kept, and the
         // keyboard goes back.
         cx.on_release(|this, cx| {
@@ -870,7 +874,8 @@ impl ComposeView {
             sheet_bounds: Rc::default(),
             focus_handle: cx.focus_handle(),
             suggesting: None,
-            contacts,
+            contacts: Vec::new(),
+            signature: String::new(),
             pills,
             selected_pill: None,
             pill_edits: Vec::new(),
@@ -884,6 +889,7 @@ impl ComposeView {
             band_stuck: Rc::default(),
             files: start.files,
             carrying: start.carrying,
+            limits: Limits::default(),
             files_focus: cx.focus_handle(),
             file_row: 0,
             dropping: None,
@@ -893,6 +899,7 @@ impl ComposeView {
             _save_task: None,
             _subscriptions: subscriptions,
         };
+        this.read_again(cx);
         this.show_placeholder(cx);
         this.watch_uploads(cx);
         if let Some(forwarded) = forwarded {
@@ -912,6 +919,24 @@ impl ComposeView {
         }
         input_source::select_for(language, window);
         this
+    }
+
+    /// What it shows from the database besides the draft, as it is now: the contacts, my
+    /// signature and what the server takes. Any may change while it's written.
+    fn read_again(&mut self, cx: &mut Context<Self>) {
+        let contacts = cx.store().contacts();
+        if let Some(contacts) = contacts.log_err("read the contacts") {
+            self.contacts = contacts;
+        }
+        self.read_signature(cx);
+        self.limits = Limits::read(cx);
+        cx.notify();
+    }
+
+    /// Only shown: a failed read shows none (sending reads it again, and says so).
+    fn read_signature(&mut self, cx: &App) {
+        let signature = cx.store().signature(self.language);
+        self.signature = crate::store::signature_block(&signature.unwrap_or_default());
     }
 
     /// What's being written, under my name beside its sheet.
@@ -1679,6 +1704,7 @@ impl ComposeView {
 
     fn apply_language(&mut self, language: Language, window: &mut Window, cx: &mut Context<Self>) {
         self.language = language;
+        self.read_signature(cx);
         for field in [&self.subject, &self.body] {
             field.update(cx, |field, cx| field.set_language(language, cx));
         }
@@ -2211,10 +2237,7 @@ impl ComposeView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // Only shown: a failed read shows none (sending reads it again, and says so). As it's
-        // sent, under one `-- ` or a sign-off without it (`store::signature_block`).
-        let signature = cx.store().signature(self.language).unwrap_or_default();
-        let signature = crate::store::signature_block(&signature);
+        let signature = self.signature.clone();
         let sheet_bounds = self.sheet_bounds.clone();
         div()
             .id("compose-sheet")
