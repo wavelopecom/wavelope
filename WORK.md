@@ -10,6 +10,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui. Its next step, the editor on an iPhone, is paused with the rest of the iPhone work. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Senders HEY had screened out may be among those the import approved, and so be cards in Fastmail's address book: nothing in the export tells them apart.
 - [ ] HEY's vCard export has 156 people with no mail in the mbox. They could be made contacts, but approved they'd be Fastmail cards.
+- [ ] A forward's message in its box while it's written, not to be edited (TASK.md, Non-editable and styled forwards; branch `styled-forwards`): the mockup is [references/forward-writing.html](references/forward-writing.html), nothing's built. To pick: where its files go (in the forward's box as it's read, under it, or theirs in it and mine under it), and whether the forward can be taken off.
 - [ ] IMAP, SMTP and several accounts are planned in [doc/imap.md](doc/imap.md). Four decisions at its end are the operator's, and its first phase needs a Gmail account to ask.
 
 ### Sync and Fastmail
