@@ -156,12 +156,7 @@ impl Tab {
     /// Tab (`forward`) or ⇧Tab from `mailbox`, open under this tab: the tab's next drawer, or the
     /// one before, around.
     pub fn step_drawer(self, mailbox: Mailbox, forward: bool) -> Mailbox {
-        let drawers = self.drawers();
-        let Some(index) = drawers.iter().position(|drawer| *drawer == mailbox) else {
-            return mailbox;
-        };
-        let step = if forward { 1 } else { drawers.len() - 1 };
-        drawers[(index + step) % drawers.len()]
+        around(self.drawers(), mailbox, forward).unwrap_or(mailbox)
     }
 
     /// The mailbox it opens on: Sort through, Sent, the latest news. Contacts is no mailbox's.
@@ -213,10 +208,7 @@ impl Tab {
 
     /// ⌥Tab (`forward`) or ⇧⌥Tab from this tab: the next, or the one before, around.
     pub fn step(self, forward: bool) -> Tab {
-        let tabs = Self::ALL;
-        let index = tabs.iter().position(|tab| *tab == self).unwrap_or(0);
-        let step = if forward { 1 } else { tabs.len() - 1 };
-        tabs[(index + step) % tabs.len()]
+        around(&Self::ALL, self, forward).unwrap_or(self)
     }
 
     pub fn name(self) -> &'static str {
@@ -353,11 +345,16 @@ impl ContactStatus {
     /// Tab (`forward`) or ⇧Tab from this group: the next of Contacts' drawers, or the one before,
     /// around.
     pub fn step_drawer(self, forward: bool) -> ContactStatus {
-        let groups = Self::DRAWERS;
-        let index = groups.iter().position(|group| *group == self).unwrap_or(0);
-        let step = if forward { 1 } else { groups.len() - 1 };
-        groups[(index + step) % groups.len()]
+        around(&Self::DRAWERS, self, forward).unwrap_or(self)
     }
+}
+
+/// The one of `all` after `at` (`forward`) or before it, the first after the last. None if `at`
+/// isn't one of them.
+fn around<T: Copy + PartialEq>(all: &[T], at: T, forward: bool) -> Option<T> {
+    let index = all.iter().position(|one| *one == at)?;
+    let step = if forward { 1 } else { all.len() - 1 };
+    Some(all[(index + step) % all.len()])
 }
 
 #[cfg(test)]
