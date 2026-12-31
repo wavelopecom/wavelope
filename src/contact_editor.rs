@@ -185,7 +185,9 @@ impl ContactEditor {
         );
         let scroll = ScrollHandle::new();
         let store = cx.store();
-        let rules = store.language_rules().unwrap_or_default();
+        let rules = (store.language_rules())
+            .log_err("read the language rules")
+            .unwrap_or_default();
         // Mine: my signatures, each spellchecked in its language.
         let signatures: Vec<(Language, String)> = match &contact {
             Some(contact) if contact.me => store

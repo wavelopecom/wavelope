@@ -335,14 +335,6 @@ impl Spelling {
         self.words.entry(list).or_default().insert(word);
         self.generation += 1;
     }
-
-    /// Takes a word off its list (`Store::remove_word`), so it's misspelled again.
-    pub fn remove(&mut self, list: WordList, word: &str) {
-        if let Some(words) = self.words.get_mut(&list) {
-            words.remove(word);
-        }
-        self.generation += 1;
-    }
 }
 
 /// A language's dictionary, for suggestions (`Spelling::suggester`).

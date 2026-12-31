@@ -198,20 +198,6 @@ impl Store {
         };
         Ok(())
     }
-
-    /// Takes a word off its list, for a spelling page (`Spelling::remove`).
-    pub fn remove_word(&self, list: WordList, word: &str) -> Result<()> {
-        match list {
-            WordList::Learned(language) => self.connection.execute(
-                "DELETE FROM learned_words WHERE language = ?1 AND word = ?2",
-                params![language, word],
-            )?,
-            WordList::Ignored => self
-                .connection
-                .execute("DELETE FROM ignored_words WHERE word = ?1", [word])?,
-        };
-        Ok(())
-    }
 }
 
 /// A signature as it goes under a message, after the `-- ` separator: without blank lines around

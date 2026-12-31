@@ -411,9 +411,7 @@ impl Store {
     /// What connecting another account would replace (`replace_account`).
     pub fn mail_here(&self) -> Result<MailHere> {
         let count = |sql: &str| -> Result<usize> {
-            Ok(self
-                .connection
-                .query_row(sql, [], |row| row.get::<_, i64>(0))? as usize)
+            Ok(self.connection.query_row(sql, [], |row| row.get(0))?)
         };
         Ok(MailHere {
             messages: count("SELECT count(*) FROM emails")?,
@@ -932,7 +930,7 @@ impl Store {
     /// mine first (what loads in it waits for it), then the rest, the newest first.
     pub fn without_headers(&self, limit: usize) -> Result<Vec<(EmailId, JmapEmailId)>> {
         let mut statement = self.connection.prepare_cached(WITHOUT_HEADERS)?;
-        let rows = statement.query_map([limit as i64], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let rows = statement.query_map([limit], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -1006,15 +1004,7 @@ impl Store {
         if state.mailbox == Some(Mailbox::Blocked) && target != Mailbox::Trash {
             return put_back(self);
         }
-        let newest: Option<EmailId> = self
-            .connection
-            .prepare_cached(
-                "SELECT id FROM emails WHERE thread_id = ?1 AND role = 'received'
-                 ORDER BY received_at DESC, id DESC LIMIT 1",
-            )?
-            .query_row([thread], |row| row.get(0))
-            .optional()?;
-        if newest != Some(id) {
+        if self.newest_received(thread)? != Some(id) {
             return put_back(self);
         }
         // Where it was, as the Mac that moved it says (`Origin`), or else where it is here.
@@ -1142,8 +1132,8 @@ impl Store {
         Ok(self.connection.query_row(
             "SELECT count(*) FROM emails WHERE jmap_id IS NOT NULL",
             [],
-            |row| row.get::<_, i64>(0),
-        )? as usize)
+            |row| row.get(0),
+        )?)
     }
 
     // MARK: Changes for the server
@@ -1156,7 +1146,7 @@ impl Store {
              WHERE (p.retry_at IS NULL OR p.retry_at <= ?1) AND NOT {HELD}
              ORDER BY p.id LIMIT ?2"
         ))?;
-        let rows = statement.query_map(params![timestamp(now), limit as i64], |row| {
+        let rows = statement.query_map(params![timestamp(now), limit], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, EmailId>(1)?,
@@ -1194,9 +1184,7 @@ impl Store {
     pub fn pending_count(&self) -> Result<usize> {
         Ok(self
             .connection
-            .query_row("SELECT count(*) FROM pending_changes", [], |row| {
-                row.get::<_, i64>(0)
-            })? as usize)
+            .query_row("SELECT count(*) FROM pending_changes", [], |row| row.get(0))?)
     }
 
     /// How many of them are to be sent (Settings says so): not one held (`HELD`).
@@ -1204,8 +1192,8 @@ impl Store {
         Ok(self.connection.query_row(
             &format!("SELECT count(*) FROM pending_changes p WHERE NOT {HELD}"),
             [],
-            |row| row.get::<_, i64>(0),
-        )? as usize)
+            |row| row.get(0),
+        )?)
     }
 
     /// The server has change `id`: it goes. (One replaced meanwhile by a newer change of its kind
@@ -1262,8 +1250,8 @@ impl Store {
                  WHERE p.change = 'send' AND p.last_error IS NOT NULL AND NOT {HELD}"
             ),
             [],
-            |row| row.get::<_, i64>(0),
-        )? as usize)
+            |row| row.get(0),
+        )?)
     }
 
     /// The messages waiting to be sent can't be, untried (a read-only token): each says

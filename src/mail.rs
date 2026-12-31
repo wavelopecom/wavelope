@@ -55,7 +55,7 @@ impl Global for MailGlobal {}
 
 /// How often what's been in the Trash or Spam its days (`store::TRASH_DAYS`) is deleted for good,
 /// after once as the app starts (`purge_hourly`).
-const PURGE_EVERY: Duration = Duration::from_secs(60 * 60);
+const PURGE_EVERY: Duration = Duration::from_hours(1);
 
 pub fn init(cx: &mut App) {
     let mail = cx.new(|_| Mail::default());
