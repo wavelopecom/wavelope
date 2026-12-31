@@ -119,9 +119,49 @@ fn encoded_words_are_decoded_and_a_character_split_between_two_is_whole() {
         "=?a?q?b c?= d",
         "none with a space in it"
     );
+    assert_eq!(
+        decode_words("=?UTF-8?Q?Really??= =?UTF-8?B?YQ==?="),
+        "Really?a",
+        "a ? that should have been encoded"
+    );
     // One that never ends, over and over, takes no longer for it.
     let endless = "=?UTF-8?Q?a".repeat(200_000);
     assert_eq!(decode_words(&endless), endless);
+    let endless = format!("{endless} ?=");
+    assert_eq!(decode_words(&endless), endless, "nor for an end past it");
+}
+
+#[test]
+fn a_date_that_hasn_t_been_yet_doesn_t_say_who_s_new() {
+    let ahead = (Utc::now() + Duration::days(400)).to_rfc2822();
+    let mail = [
+        (
+            RECENT,
+            message("new@example.com", "me@example.com", "1", "Hi", ""),
+        ),
+        // No time on its From line: its Date, as whoever sent it wrote it.
+        (
+            "",
+            message(
+                "Eve <eve@example.net>",
+                "me@example.com",
+                "2",
+                "Hi",
+                &format!("Date: {ahead}\n"),
+            ),
+        ),
+        (
+            NEWEST,
+            message("me@example.com", "ann@example.com", "3", "Hi", ""),
+        ),
+    ];
+    let mail: Vec<(&str, &str)> = mail
+        .iter()
+        .map(|(time, text)| (*time, text.as_str()))
+        .collect();
+    let plan = plan(&mbox(&mail), &mine(), &HashMap::new(), &HashSet::new());
+    assert!(plan.senders["eve@example.net"].first.unwrap() > Utc::now());
+    assert_eq!(plan.senders["new@example.com"].kind, Kind::New);
 }
 
 #[test]

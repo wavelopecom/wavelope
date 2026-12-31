@@ -103,7 +103,7 @@ impl Mbox {
             };
             match line.strip_suffix(b"\n") {
                 Some(text) => {
-                    out.extend_from_slice(text.strip_suffix(b"\r").unwrap_or(text));
+                    out.extend_from_slice(text.trim_suffix(b"\r"));
                     out.extend_from_slice(b"\r\n");
                 }
                 None => out.extend_from_slice(line),
@@ -288,11 +288,16 @@ fn encoded_word(text: &str) -> Option<(String, char, &str, usize)> {
         "q" | "Q" => 'q',
         _ => return None,
     };
-    // Without white space in it: it's looked for no further than that.
-    let word = inner.split(char::is_whitespace).next()?;
-    let end = word.find("?=")?;
-    let payload = &word[..end];
-    if charset.is_empty() {
+    // Without white space in it, or another's start (`=?=` ends one, though, after Base64's
+    // padding): it's looked for no further than that.
+    let (end, _) = inner.char_indices().find(|&(at, letter)| {
+        let rest = &inner[at..];
+        letter.is_whitespace()
+            || rest.starts_with("?=")
+            || (rest.starts_with("=?") && !rest.starts_with("=?="))
+    })?;
+    let payload = &inner[..end];
+    if charset.is_empty() || !inner[end..].starts_with("?=") {
         return None;
     }
     let length = text.len() - inner.len() + end + 2;
@@ -424,7 +429,12 @@ pub fn plan(
         .filter(|message| is_mine(message))
         .flat_map(|message| message.recipients.iter().map(String::as_str))
         .collect();
-    let newest = messages.iter().filter_map(|message| message.received).max();
+    // Not by a Date that hasn't been yet: anyone can write one, and it would say who's new.
+    let now = Utc::now();
+    let newest = (messages.iter())
+        .filter_map(|message| message.received)
+        .filter(|&received| received <= now)
+        .max();
 
     // Each sender's messages, oldest first.
     let mut theirs: BTreeMap<String, Vec<usize>> = BTreeMap::new();
