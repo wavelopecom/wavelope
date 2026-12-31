@@ -9,6 +9,7 @@ mod account;
 mod agents;
 mod attachments;
 mod avatars;
+mod cant_start;
 mod color;
 mod compose;
 mod config;
@@ -554,6 +555,7 @@ fn main() {
                 "app",
                 &format_args!("can't start: {error:#}"),
             );
+            cant_start::say(&error);
             std::process::exit(1);
         });
 

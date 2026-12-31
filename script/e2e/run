@@ -1911,6 +1911,18 @@ scenario_relaunch() {
   check "the window closed twice, and opened again" equals \
     "$(grep -cE ' INFO  app +(closed the main window|opened the main window again)$' \
       "$(dirname "$db")/Wavelope.log")" 4
+
+  step "On a database from a newer Wavelope, opened as from the Dock, an alert says why it can't start"
+  sqlite3 -cmd ".timeout 3000" "$db" "pragma user_version = 9999"
+  open -n "${app%/Contents/MacOS/*}" --args --db "$db"
+  check "it can't, and the log says why" \
+    wait_for 15 file_log_has " ERROR app +can't start: the database is from a newer Wavelope \(version 9999"
+  app_pid=$(pgrep -nf "$app --db $db")
+  check "an alert on screen" wait_for 10 windows_are 1
+  check "in front" wait_for 5 app_in_front
+  shot_screen 18c-cant-start
+  drive session key $KEY_RETURN
+  check "Return on OK: it quits" wait_for 5 app_exited
 }
 
 # Point-in-time recovery (recovery.rs): the archive beside the database has every commit, and

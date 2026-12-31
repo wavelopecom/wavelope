@@ -279,7 +279,7 @@ Letters work when no text field has the keyboard. In a text field the `⌘` vers
 
 ## Installing, and its log
 
-`script/install` builds the app and swaps it in over the one in /Applications. If Wavelope is open, it waits for it to quit and then opens the new build. `--no-build` installs the build there is, and `--to DIR` installs elsewhere and opens nothing. Only the app is replaced: the database, attachments, log and Keychain token stay. A newer build upgrades the database as it opens it, and an older build refuses a database from a newer one.
+`script/install` builds the app and swaps it in over the one in /Applications. If Wavelope is open, it waits for it to quit and then opens the new build. `--no-build` installs the build there is, and `--to DIR` installs elsewhere and opens nothing. Only the app is replaced: the database, attachments, log and Keychain token stay. A newer build upgrades the database as it opens it, and an older build refuses a database from a newer one. When the app can't start, because of that or because another copy has the database open, and it was opened from the Dock or the Finder, an alert says why.
 
 It signs the installed app with the first valid code-signing certificate in your Keychain, so that Always Allow for the token carries over to the next build. Xcode makes one, Apple Development, with a free account. Without a certificate the signature is ad hoc, and macOS asks for the login password again after each new build. Don't share an app signed with your certificate, which can hold your name or email address: `script/bundle` always signs ad hoc.
 
