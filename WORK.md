@@ -6,7 +6,6 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ### Waiting for the operator
 
-- [ ] Twenty-three questions from the review of 2026-12-31, each with a recommendation: [doc/open-questions.md](doc/open-questions.md). The first six can lose mail or a decision, or send a message twice.
 - [ ] The installed app is signed with a certificate now: install a build, choose Always Allow when macOS asks about the token, then install a build from a later commit. It shouldn't ask again.
 - [ ] Rune or gpui: [doc/rune-vs-gpui.md](doc/rune-vs-gpui.md) advises keeping the Mac app on gpui. Its next step, the editor on an iPhone, is paused with the rest of the iPhone work. The core is a crate of its own now (Phase 8), which either way needs. The decision is the operator's.
 - [ ] Senders HEY had screened out may be among those the import approved, and so be cards in Fastmail's address book: nothing in the export tells them apart.
@@ -76,6 +75,25 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2026-12-31 — The review's twenty-three questions, decided as recommended
+
+- [x] The operator took every recommendation in [doc/open-questions.md](doc/open-questions.md). Each is a commit, or part of one, from 3b1bebc on. What was decided:
+  - **Spam:** as someone stops being a spammer, what `x` took to Spam goes back where it was, with what came for the inbox since. What the server's filter put there stays. Mail of a spammer's from before this release can't be told from the filter's, so it stays too.
+  - **`⌘Z`** leaves a thread that mail came in to since, and says so.
+  - **Drafts:** one that's gone as it's written is said over the band, and the first `⌘Return` only points at that. One edited on two Macs is kept twice.
+  - **Contacts on two Macs** are merged by field, from what the server had. The later change wins, by when it was made and not when it was written, and Blocked wins over anything. Two Macs writing the same revision at the same moment still conflict as a whole.
+  - **Recovery:** `--restore-to` works with the database missing or damaged. What's there is moved aside, and its queue is looked for on the server first. A restore keeps drafts' files for a day and clears the agents' questions. `secure_delete` is on: pages freed before are only cleared as they're used again, or by `Wavelope --vacuum`.
+  - **Security:** what macOS would run is shown in the Finder. A link that says another address has its host after it. A lookalike domain has its `xn--` form on a new sender's line. Images and logos never come from this Mac or the local network. The app is signed with the hardened runtime, ad hoc builds too: a test library that loaded into it before is refused. Dependabot looks after the crates, but for gpui.
+  - **A contact's editor** asks before changes are lost, whichever way it's left. Quitting from the Dock or by logging out can't ask. With rows marked on their page, `q`, `s` and `e` act on the rows.
+  - **A message's own window** has its own `⌘F`, and a thread has one such window.
+  - **An app that can't start** says why in an alert, if macOS opened it.
+  - **Messages that couldn't be brought in** are counted in Settings. Another version tries them again, once. Those left out before this release aren't counted.
+  - **A conversation deleted whole** is one thread in a new Mac's Trash. One already there in pieces stays so.
+  - **A quote that ends a message** is folded only in an answer, or where a line says who wrote it. That goes for what comes in too.
+  - The language buttons have no chevron.
+- [x] Checks: 872 Rust tests; 22 live; 3,148 off screen; VM full 619, 0 failed, its pictures looked at. The hardened runtime was tried on scratch copies, with a library put in by `DYLD_INSERT_LIBRARIES`: refused with it, loaded without.
+- [x] Released as 1.4.0, with the review's fixes, which had waited for a feature.
+
 ### 2026-12-31 — A review of all the code, and what it found fixed
 
 - [x] Asked for by the operator: all of `core/`, `src/`, the scripts and the docs reviewed for security, bugs, idiomatic Rust and code smells, in eight parts, and what was found fixed, each with a test where one can show it. Git history has them one by one, from 1420050.
@@ -90,7 +108,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - The account's token has a type of its own, `Token`, which never prints.
 - [x] Docs: this file is down from 11,300 words to about 3,500, the older entries left to Git. Rune's, IMAP's, the Trash's and the attachments' write-ups say what was decided and on what.
 - [x] Tests: the VM's scenarios leave to the off-screen ones what those check too, 669 checks down to 612, and a full run takes a quarter less time. The off-screen ones wait less.
-- Found by reading and left as they are: [doc/open-questions.md](doc/open-questions.md).
+- Found by reading and left for the operator to decide: twenty-three questions, decided since (above).
 - [x] Checks: 791 Rust tests; 22 live; 3,077 off screen; VM full 612, 0 failed, its pictures looked at. By hand, not tried: an image opened in a real browser, and a link pressed hard in the original.
 - One more was found only by looking at the VM's pictures: the shortcuts panel drew a fifth key over what it does.
 - SVGs that use filters aren't drawn any more, as nothing bounds what one takes: about 4% of 738 found on this Mac.
