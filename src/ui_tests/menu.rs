@@ -49,6 +49,14 @@ pub fn run(ui: &mut Ui) -> Checked {
     )?;
     ui.key_logs("0", "0 opens it again", "opened the more menu")?;
     ui.key_logs("escape", "Escape closes it", "closed the menu")?;
+    ui.key("cmd-/");
+    ui.wait(Duration::from_millis(400));
+    ui.shot("shortcuts");
+    ui.key_logs(
+        "escape",
+        "⌘/ shows the shortcuts, and Escape closes them",
+        "closed the menu",
+    )?;
     ui.key_logs("j", "and the keys are the list's again", "selected email")?;
 
     ui.step("Dark mode, from the ⋮ menu");

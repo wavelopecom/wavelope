@@ -215,17 +215,24 @@ pub fn panel(max_height: Pixels, cx: &App) -> impl IntoElement {
                         .items_center()
                         .gap(px(12.))
                         .py(px(3.))
-                        .child(div().w(px(142.)).flex_none().flex().gap(px(4.)).children(
-                            keys.iter().map(|key| {
-                                div()
-                                    .px(px(5.))
-                                    .rounded(px(4.))
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .text_size(ui_px(12.))
-                                    .child(*key)
-                            }),
-                        ))
+                        // More keys than fit go on to another row, never over what they do.
+                        .child(
+                            div()
+                                .w(px(142.))
+                                .flex_none()
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(4.))
+                                .children(keys.iter().map(|key| {
+                                    div()
+                                        .px(px(5.))
+                                        .rounded(px(4.))
+                                        .border_1()
+                                        .border_color(theme.border)
+                                        .text_size(ui_px(12.))
+                                        .child(*key)
+                                })),
+                        )
                         .child(div().flex_1().min_w_0().text_size(ui_px(13.)).child(*label))
                 }))
         }))
