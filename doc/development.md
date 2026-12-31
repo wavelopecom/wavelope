@@ -93,7 +93,7 @@ Paths are under `core/src/`.
 | `rich/forward.rs` | forwards found in a message's text |
 | `rich/headers.rs` | header names, forward markers and subject prefixes, by language |
 | `sheet.rs` | what a message's sheet shows of it: its text, its quote, its forwards, its signature |
-| `attachments.rs` | which attachments are listed, their kinds, copies saved |
+| `attachments.rs` | which attachments are listed, their kinds, their names as they're shown, copies saved |
 | `format.rs` | dates, sizes, quoting and forwarding |
 | `writing.rs` | what a message being written starts with, whom a reply goes to, the files it carries and the server's limits on them |
 | `find.rs` | words found in a text |

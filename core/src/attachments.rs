@@ -1,10 +1,10 @@
-//! A message's attachments: which are pictures, which are listed under its text, what kind each
-//! is, and copies of them saved (`save_copy`), or all of a message's, in a folder named after its
-//! subject (`make_folder`): each under a name that isn't taken (`faktura.pdf`, then
-//! `faktura-2.pdf`, as Safari names them), and marked as downloaded (`quarantine.rs`), so macOS
-//! checks what could run before it does.
+//! What's attached to a message, told apart by its name and type: what's a picture, what's listed
+//! under the text, what a file is called and its kind; and copies of files saved from mail.
 //!
-//! They download only when one is opened (`Store::download`).
+//! A copy goes to a folder of the operator's, or all of a message's to one there named after its
+//! subject (`make_folder`), under a name that isn't taken (`faktura.pdf`, then `faktura-2.pdf`,
+//! as Safari names them). Each file is marked as downloaded (`quarantine.rs`), so macOS checks
+//! what could run before it does.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 
+use crate::images::is_image_extension;
 use crate::store::Attachment;
 
 /// How many names `unique` tries before it gives up (`faktura-999.pdf`).
@@ -22,6 +23,14 @@ const MOST_NAMES: usize = 999;
 /// may follow it.
 const FOLDER_NAME: usize = 200;
 
+/// An attachment's `name` as it's shown: as its file is called once it's written
+/// (`store::file_name`). As the sender wrote it, it could read as another kind of file than it
+/// is: `Invoice\u{202e}fdp.app` as `Invoiceppa.pdf`. Where there's no room for all of it, it's
+/// the middle that's left out, so what it ends with, which says what opens it, always shows.
+pub fn shown_name(name: &str) -> String {
+    crate::store::file_name(name)
+}
+
 /// Whether `attachment` is a picture by its type and by its name, which macOS picks the app to
 /// open it with by: what a chip in a message's text opens with one click. Not an SVG, which a
 /// browser would run the scripts of.
@@ -30,14 +39,8 @@ pub fn is_picture(attachment: &Attachment) -> bool {
     let extension = extension(&attachment.name);
     mime.starts_with("image/")
         && !mime.contains("svg")
-        && (extension.is_empty() || PICTURES.contains(&extension.as_str()))
+        && (extension.is_empty() || (extension != "svg" && is_image_extension(&extension)))
 }
-
-/// The extensions of pictures (`is_picture`).
-const PICTURES: [&str; 13] = [
-    "png", "jpg", "jpeg", "jpe", "jfif", "gif", "heic", "heif", "webp", "avif", "tif", "tiff",
-    "bmp",
-];
 
 /// A file name's extension, in lowercase; empty without one.
 fn extension(name: &str) -> String {
@@ -48,8 +51,8 @@ fn extension(name: &str) -> String {
 /// Whether an inline image's alt text is its file's name, as HEY writes a photo in the text
 /// (`alt="IMG_1234.jpg"`): a file of the sender's, listed under the text too.
 pub fn names_file(alt: &str, name: &str) -> bool {
-    let alt = alt.trim();
-    !alt.is_empty() && alt.eq_ignore_ascii_case(name.trim())
+    // As it's shown, both: what's invisible in one doesn't make it another's.
+    !alt.trim().is_empty() && shown_name(alt).eq_ignore_ascii_case(&shown_name(name))
 }
 
 /// Whether `attachment` is listed in its message's box, by the message alone (never by whether
@@ -91,7 +94,7 @@ pub fn kind(attachment: &Attachment) -> Kind {
     let extension = extension(&attachment.name);
     let extension = extension.as_str();
     let says = |words: &[&str]| words.iter().any(|word| mime.contains(word));
-    if is_picture(attachment) || extension == "svg" || PICTURES.contains(&extension) {
+    if is_picture(attachment) || is_image_extension(extension) {
         Kind::Picture
     } else if says(&["zip", "compressed", "x-tar", "x-7z", "x-rar"])
         || ARCHIVES.contains(&extension)
@@ -150,9 +153,10 @@ fn save(mut source: impl io::Read, dir: &Path, name: &str) -> Result<PathBuf> {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error).with_context(|| format!("writing {}", path.display())),
         };
-        let written = (io::copy(&mut source, &mut file))
-            .with_context(|| format!("writing {}", path.display()))
-            .and_then(|_| crate::quarantine::mark(&path));
+        // Marked first: there's never a moment it could be opened without.
+        let written = crate::quarantine::mark(&path).and_then(|()| {
+            io::copy(&mut source, &mut file).with_context(|| format!("writing {}", path.display()))
+        });
         if let Err(error) = written {
             // Not half a file, nor one macOS wouldn't check.
             let _ = fs::remove_file(&path);
@@ -268,6 +272,20 @@ mod tests {
             ..inline_as("logo", "logo.command")
         };
         assert!(listed(&script, &inline, &none));
+    }
+
+    #[test]
+    fn a_name_is_shown_as_its_file_is_called() {
+        assert_eq!(shown_name("Faktúra 11.pdf"), "Faktúra 11.pdf");
+        // Drawn as `Invoiceppa.pdf`.
+        assert_eq!(shown_name("Invoice\u{202e}fdp.app"), "Invoice_fdp.app");
+        assert_eq!(shown_name("a/b\nc.pdf"), "a_b_c.pdf");
+        // Cut before its extension, however far that is.
+        let long = shown_name(&format!("Invoice.pdf{}.command", " ".repeat(300)));
+        assert!(long.starts_with("Invoice.pdf ") && long.ends_with(" .command"));
+        assert!(
+            names_file("IMG_1.jpg", "IMG\u{200b}_1.jpg") == names_file("IMG_1.jpg", "IMG__1.jpg")
+        );
     }
 
     #[test]

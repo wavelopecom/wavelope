@@ -176,12 +176,15 @@ fn extension(format: Format) -> &'static str {
     }
 }
 
-fn is_image_extension(extension: &str) -> bool {
-    const IMAGES: [&str; 13] = [
-        "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "ico", "svg", "heic", "heif",
-        "avif",
+/// Whether a file whose name ends with `extension` is an image, SVGs among them.
+pub fn is_image_extension(extension: &str) -> bool {
+    const IMAGES: [&str; 15] = [
+        "png", "jpg", "jpeg", "jpe", "jfif", "gif", "webp", "bmp", "tif", "tiff", "ico", "svg",
+        "heic", "heif", "avif",
     ];
-    IMAGES.contains(&extension.to_lowercase().as_str())
+    IMAGES
+        .iter()
+        .any(|image| image.eq_ignore_ascii_case(extension))
 }
 
 /// An image to draw: its pixels, and how big it is as it came.

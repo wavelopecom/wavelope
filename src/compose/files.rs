@@ -802,7 +802,8 @@ impl ComposeView {
                             .font_weight(gpui::FontWeight::MEDIUM)
                             .when(selected, |this| this.text_color(theme.pill_text))
                             .truncate()
-                            .child(file.name.clone()),
+                            .text_ellipsis_middle()
+                            .child(attachments::shown_name(&file.name)),
                     )
                     .child(
                         div()

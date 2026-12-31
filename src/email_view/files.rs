@@ -393,7 +393,8 @@ fn render_attachment_row(
                         .text_size(ui_px(14.))
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .truncate()
-                        .child(attachment.name.clone()),
+                        .text_ellipsis_middle()
+                        .child(attachments::shown_name(&attachment.name)),
                 )
                 .child(
                     div()

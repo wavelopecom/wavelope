@@ -75,7 +75,7 @@ Everything the app does, and how. [README.md](../README.md) has the short of it.
 
 - A file downloads only when it's opened or saved. A download may be up to 100 MiB.
 - A double-click opens a file. A button on its row saves a copy to Downloads. "Save all to Downloads" makes a new folder named after the subject.
-- Saving never writes over a file: the next free name is used (`faktura-2.pdf`). Names are made safe and cut when too long, keeping their extension.
+- Saving never writes over a file: the next free name is used (`faktura-2.pdf`). Names are made safe and cut when too long, keeping their extension. A file's row shows the name it's saved under.
 - The box lists the message's files, inline images its text doesn't show, photos whose alt text is their file name, and images that couldn't load. The list doesn't depend on whether images load.
 
 ### Sorting
