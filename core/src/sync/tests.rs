@@ -28,14 +28,14 @@ struct Live {
     store: Store,
     /// Another client: the server, as another app changes it.
     other: Client,
-    token: String,
+    token: Token,
 }
 
 /// The server and the test account's token, if they're given (else the test is skipped).
-fn server() -> Option<(String, String)> {
+fn server() -> Option<(String, Token)> {
     let server = std::env::var("WAVELOPE_JMAP_SERVER").ok()?;
     let token = std::env::var("WAVELOPE_JMAP_TOKEN").ok()?;
-    Some((server, token))
+    Some((server, token.into()))
 }
 
 /// test@example.com with the fixtures' mail, and a database synced with it once, all its mail
@@ -59,7 +59,7 @@ fn seeded() -> Option<Live> {
 }
 
 /// A new database that's to sync with test@example.com, as it is: another Mac's.
-fn another(server: String, token: String) -> Live {
+fn another(server: String, token: Token) -> Live {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mail.sqlite");
     let store = Store::open(&path).unwrap();
@@ -1667,7 +1667,7 @@ fn offline(
     store.set_sync_account(&account).unwrap();
     // Its records are on the server already: only the queue is sent.
     store.records_on_the_server_already();
-    let (mut engine, heard) = Engine::new(path.clone(), account, String::new());
+    let (mut engine, heard) = Engine::new(path.clone(), account, Token::default());
     engine.store = Some(Store::open(&path).unwrap());
     engine.client = Some(Arc::new(Client::offline(session)));
     (dir, store, engine, heard)

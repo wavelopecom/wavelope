@@ -13,7 +13,7 @@ use crate::LogErr as _;
 use crate::jmap::Access;
 use crate::store::{StoreContext as _, SyncAccount};
 use wavelope_core::account as core;
-pub use wavelope_core::account::{Connecting, Overrides, limits, token_for};
+pub use wavelope_core::account::{Connecting, Overrides, Token, limits, token_for};
 
 /// What the environment says of the account, for as long as the app runs (`set_overrides`).
 struct Given(Overrides);
@@ -56,7 +56,7 @@ pub fn syncs_with(cx: &App) -> Result<Option<SyncAccount>> {
 }
 
 /// The token to sign in to `account` with: the environment's, or the Keychain's.
-pub fn token(account: &SyncAccount, cx: &App) -> Result<String> {
+pub fn token(account: &SyncAccount, cx: &App) -> Result<Token> {
     token_for(account, overrides(cx))
 }
 

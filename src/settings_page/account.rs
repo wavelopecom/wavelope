@@ -9,7 +9,7 @@ use gpui::{AnyElement, App, ClickEvent, Context, div, prelude::*, px};
 
 use super::{SettingsEvent, SettingsPage, panel};
 use crate::LogErr;
-use crate::account::{self, Connecting};
+use crate::account::{self, Connecting, Token};
 use crate::debug_log;
 use crate::format::counted;
 use crate::layout;
@@ -77,7 +77,7 @@ impl SettingsPage {
         let overrides = account::overrides(cx).clone();
         let typed = self.token.read(cx).text().trim().to_string();
         // The token typed, to keep; or the environment's, or one kept for that account.
-        let save = (overrides.token.is_none() && !typed.is_empty()).then_some(typed);
+        let save = (overrides.token.is_none() && !typed.is_empty()).then(|| Token::from(typed));
         log::info!(
             "checking the token for {} at {}",
             account.username,
@@ -122,7 +122,7 @@ impl SettingsPage {
     fn checked(
         &mut self,
         account: SyncAccount,
-        save: Option<String>,
+        save: Option<Token>,
         result: anyhow::Result<crate::jmap::Access>,
         cx: &mut Context<Self>,
     ) {

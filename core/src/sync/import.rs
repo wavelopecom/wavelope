@@ -15,6 +15,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
 use super::{Client, Engine, call, ends_the_pass, list_all};
+use crate::account::Token;
 use crate::import::{self, Kind, Known, Mbox, Plan};
 use crate::jmap;
 use crate::store::{Mailbox, Store, SyncAccount};
@@ -180,7 +181,7 @@ impl fmt::Display for Report {
 pub fn import_mbox(
     database: &Path,
     file: &Path,
-    account: Option<(SyncAccount, String)>,
+    account: Option<(SyncAccount, Token)>,
     dry_run: bool,
     progress: &mut dyn FnMut(&str),
 ) -> Result<Report> {

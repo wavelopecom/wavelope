@@ -33,6 +33,7 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
 use crate::LogErr as _;
+use crate::account::Token;
 use crate::address::{self, Address};
 use crate::dmarc::{self, Dmarc, Word};
 use crate::format;
@@ -160,7 +161,7 @@ pub struct Running {
 pub fn start(
     path: PathBuf,
     account: SyncAccount,
-    token: Option<String>,
+    token: Option<Token>,
 ) -> (Running, async_channel::Receiver<Event>) {
     let starts = token.is_some() && !crate::off_screen();
     let (engine, heard) = Engine::new(path, account, token.unwrap_or_default());
@@ -218,7 +219,7 @@ struct Engine {
     store: Option<Store>,
     path: PathBuf,
     account: SyncAccount,
-    token: String,
+    token: Token,
     client: Option<Arc<Client>>,
     shared: Arc<Mutex<Option<Arc<Client>>>>,
     events: async_channel::Sender<Event>,
@@ -565,7 +566,7 @@ impl Engine {
     fn new(
         path: PathBuf,
         account: SyncAccount,
-        token: String,
+        token: Token,
     ) -> (Self, async_channel::Receiver<Event>) {
         let (wake, woken) = channel();
         let (events, heard) = async_channel::unbounded();

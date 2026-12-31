@@ -21,6 +21,31 @@ use crate::LogErr as _;
 use crate::jmap::Access;
 use crate::store::{MailHere, Store, SyncAccount};
 
+/// What signs in to an account. It reads as the text it is where that's asked for, but shows
+/// nothing of itself: `{:?}`, of it or of what holds it, says `Token(…)`.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Token(String);
+
+impl From<String> for Token {
+    fn from(token: String) -> Self {
+        Self(token)
+    }
+}
+
+impl std::ops::Deref for Token {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Token {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("Token(…)")
+    }
+}
+
 /// What the environment says of the account, each read once as the app starts: they win over
 /// what Settings has, which shows them and doesn't let them be changed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -30,7 +55,7 @@ pub struct Overrides {
     /// `WAVELOPE_JMAP_USER`.
     pub user: Option<String>,
     /// `WAVELOPE_JMAP_TOKEN`: signs in instead of the Keychain's.
-    pub token: Option<String>,
+    pub token: Option<Token>,
 }
 
 impl Overrides {
@@ -43,7 +68,7 @@ impl Overrides {
         Self {
             server: var("WAVELOPE_JMAP_SERVER"),
             user: var("WAVELOPE_JMAP_USER"),
-            token: var("WAVELOPE_JMAP_TOKEN"),
+            token: var("WAVELOPE_JMAP_TOKEN").map(Token::from),
         }
     }
 
@@ -59,7 +84,7 @@ impl Overrides {
 const NOT_FOUND: i32 = -25300;
 
 /// Off screen, the Keychain is this: the tests never touch the Mac's.
-static OFF_SCREEN: LazyLock<Mutex<HashMap<(String, String), String>>> =
+static OFF_SCREEN: LazyLock<Mutex<HashMap<(String, String), Token>>> =
     LazyLock::new(Default::default);
 
 /// Where `account`'s token is: the service, as `script/stalwart` and doc/guide.md have it too.
@@ -68,7 +93,7 @@ fn service(account: &SyncAccount) -> String {
 }
 
 /// The token kept for `account`, if there is one.
-fn saved_token(account: &SyncAccount) -> Result<Option<String>> {
+fn saved_token(account: &SyncAccount) -> Result<Option<Token>> {
     if crate::off_screen() {
         let saved = OFF_SCREEN.lock().unwrap();
         return Ok(saved
@@ -77,19 +102,20 @@ fn saved_token(account: &SyncAccount) -> Result<Option<String>> {
     }
     let service = service(account);
     match security_framework::passwords::get_generic_password(&service, &account.username) {
-        Ok(bytes) => Ok(Some(
-            String::from_utf8(bytes).context("the token in the Keychain isn't text")?,
-        )),
+        Ok(bytes) => {
+            let token = String::from_utf8(bytes).context("the token in the Keychain isn't text")?;
+            Ok(Some(token.into()))
+        }
         Err(error) if error.code() == NOT_FOUND => Ok(None),
         Err(error) => Err(error).with_context(|| format!("read the Keychain's \"{service}\"")),
     }
 }
 
 /// Keeps `token` for `account`, in place of one there.
-pub fn save_token(account: &SyncAccount, token: &str) -> Result<()> {
+pub fn save_token(account: &SyncAccount, token: &Token) -> Result<()> {
     if crate::off_screen() {
         let key = (service(account), account.username.clone());
-        OFF_SCREEN.lock().unwrap().insert(key, token.to_string());
+        OFF_SCREEN.lock().unwrap().insert(key, token.clone());
     } else {
         let service = service(account);
         security_framework::passwords::set_generic_password(
@@ -105,7 +131,7 @@ pub fn save_token(account: &SyncAccount, token: &str) -> Result<()> {
 
 /// The token to sign in to `account` with, `overrides`' or the Keychain's: the app's, and
 /// `--import`'s, which has no window.
-pub fn token_for(account: &SyncAccount, overrides: &Overrides) -> Result<String> {
+pub fn token_for(account: &SyncAccount, overrides: &Overrides) -> Result<Token> {
     if let Some(token) = &overrides.token {
         return Ok(token.clone());
     }
@@ -164,7 +190,7 @@ pub fn limits(access: &Access) -> Option<&'static str> {
 pub struct Connecting {
     pub account: SyncAccount,
     /// The token typed, to keep in the Keychain (none: the one there, or the environment's).
-    pub token: Option<String>,
+    pub token: Option<Token>,
     /// What the server said the token may do (`check`).
     pub access: Access,
     /// The account the database syncs with now, if another.
@@ -178,7 +204,7 @@ impl Connecting {
     pub fn new(
         store: &Store,
         account: SyncAccount,
-        token: Option<String>,
+        token: Option<Token>,
         access: Access,
     ) -> Result<Self> {
         let stored = store.sync_account()?;
@@ -235,5 +261,22 @@ impl Connecting {
         );
         log::info!("connected to {} as {}", account.server, account.username);
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_token_never_shows_in_what_holds_it() {
+        let token = Token::from("fmu1-secret".to_string());
+        let overrides = Overrides {
+            token: Some(token.clone()),
+            ..Overrides::default()
+        };
+        assert!(!format!("{overrides:#?}").contains("secret"));
+        assert_eq!(format!("{token:?}"), "Token(…)");
+        assert_eq!(&*token, "fmu1-secret");
     }
 }

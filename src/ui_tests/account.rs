@@ -516,7 +516,7 @@ pub fn run(ui: &mut Ui) -> Checked {
         let given = Overrides {
             server: Some("https://api.fastmail.com".into()),
             user: Some("me@example.com".into()),
-            token: Some("fmu1-from-the-environment".into()),
+            token: Some("fmu1-from-the-environment".to_string().into()),
         };
         account::set_overrides(given, cx);
     });
