@@ -10,6 +10,9 @@ cd "$(dirname "$0")/.."
 commit=525f9b560de45753a5ea01069454e72e9aa541c6
 url=https://raw.githubusercontent.com/hermitdave/FrequencyWords/$commit/content/2018/sk/sk_50k.txt
 out=dictionaries/sk_SK_frequencies.txt
+# Made whole first: a download that fails leaves the one there as it was.
+new=$out.new
+trap 'rm -f "$new"' EXIT
 
 {
   echo "# The Slovak words with diacritics among the 50,000 most frequent in OpenSubtitles 2018,"
@@ -17,5 +20,6 @@ out=dictionaries/sk_SK_frequencies.txt
   echo "# https://github.com/hermitdave/FrequencyWords (commit ${commit:0:7})."
   echo "# Made by script/fetch-word-frequencies."
   curl -fsSL "$url" | grep '[áäčďéíĺľňóôŕšťúýž]'
-} > "$out"
+} >"$new"
+mv "$new" "$out"
 echo "$(grep -vc '^#' "$out") words in $out"
