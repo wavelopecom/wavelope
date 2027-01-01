@@ -310,9 +310,10 @@ pub fn run(ui: &mut Ui) -> Checked {
     let draft_body = |ui: &Ui| {
         ui.sql("select body from emails where subject like 'Fwd: Brochures for the launch%'")
     };
+    // ↓ on the text's last line goes no further.
+    ui.key("enter down down");
+    ui.wait(ms(100));
     let toms = ui.at("text of forward 2 of compose").expect("Tom's text");
-    // The empty line a forward starts with is under what's written: ↓ goes there, and no further.
-    ui.key("down down");
     ui.type_text("t");
     ui.click(toms);
     ui.type_text("o");

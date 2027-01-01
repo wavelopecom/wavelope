@@ -741,11 +741,6 @@ impl ComposeView {
         // A reply starts above the quoted text.
         let at_end = first != Field::Body || start.draft_id.is_some();
         this.focus_field(first, at_end, window, cx);
-        // Gone on with, after what's written in it, not the empty line kept above the quote.
-        if start.draft_id.is_some() && this.in_reply_to.is_some() {
-            let body = this.body.clone();
-            body.update(cx, |body, cx| body.move_cursor_after_text(window, cx));
-        }
         input_source::select_for(language, window);
         this
     }

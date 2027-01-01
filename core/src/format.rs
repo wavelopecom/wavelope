@@ -266,7 +266,7 @@ mod tests {
         assert!(forward.to_text().ends_with("\n\nAhoj,\n\nako sa máš?"));
         // What's written, then the message it forwards, under the signature as it's sent.
         let (written, forwarded) = forward.split_forward().unwrap();
-        assert_eq!(written.text, "\n");
+        assert_eq!(written, Rich::plain(""));
         assert_eq!(written.with_quote(&forwarded), forward);
         let mut written = written;
         written.replace(0..0, "Pozri.", &[]);

@@ -679,13 +679,6 @@ impl TextField {
         self.move_to(offset, window, cx);
     }
 
-    /// Puts the cursor after the text's last line with anything on it, before the empty ones.
-    pub fn move_cursor_after_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.goal_x = None;
-        let offset = self.content.text.trim_end_matches('\n').len();
-        self.move_to(offset, window, cx);
-    }
-
     pub fn select_all_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.select_all(&SelectAll, window, cx);
     }

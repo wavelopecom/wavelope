@@ -516,17 +516,30 @@ impl Rich {
     /// What's written of a reply, and its quote at the end (`reply_quote`) with what follows it:
     /// the quote kept aside, hidden, while the reply is written. `with_quote` joins them again.
     pub fn split_reply_quote(&self) -> Option<(Rich, Rich)> {
-        let quote = self.reply_quote()?;
-        let written = self.slice(0..quote.start);
-        Some((written, self.slice(quote.start..self.paragraphs.len())))
+        Some(self.split_written(self.reply_quote()?.start))
     }
 
-    /// This, with `quote` (from `split_reply_quote`) after it again.
+    /// What's written above the line `start`, and what's from it on. The empty line that sets
+    /// them apart is in neither (`with_quote` puts it back): under what's written, it would show
+    /// as one more line over the signature.
+    fn split_written(&self, start: usize) -> (Rich, Rich) {
+        let apart = self.lines().take(start).last();
+        let apart = apart.is_some_and(|line| line.is_empty())
+            && self.paragraphs[start - 1] == Paragraph::default();
+        (
+            self.slice(0..start - usize::from(apart)),
+            self.slice(start..self.paragraphs.len()),
+        )
+    }
+
+    /// This, with `quote` (from `split_reply_quote` or `split_forward`) after it again, an empty
+    /// line apart.
     pub fn with_quote(&self, quote: &Rich) -> Rich {
-        if self.text.is_empty() {
-            return quote.clone();
-        }
-        let mut rich = self.clone();
+        let mut rich = match self.paragraphs.is_empty() {
+            true => Rich::plain(""),
+            false => self.clone(),
+        };
+        rich.append(&Rich::plain(""));
         rich.append(quote);
         rich
     }
@@ -766,10 +779,7 @@ impl Rich {
         let start = self.lines().enumerate().position(|(index, line)| {
             self.paragraphs[index].quote == 0 && self.text[line].trim() == FORWARD_MARKER
         })?;
-        Some((
-            self.slice(0..start),
-            self.slice(start..self.paragraphs.len()),
-        ))
+        Some(self.split_written(start))
     }
 
     /// What's written, and what goes under the signature, apart from it: a reply's quote at its
@@ -2108,8 +2118,9 @@ mod tests {
         }
         // Nothing written yet: still a quote to keep aside.
         assert!(reply.end_quote().is_none());
+        // The empty line that sets them apart is in neither: it would show over the signature.
         let (written, quote) = reply.split_reply_quote().unwrap();
-        assert_eq!(written.text, "\n");
+        assert_eq!(written, Rich::plain(""));
         assert!(quote.text.starts_with("On Friday"));
         assert_eq!(written.with_quote(&quote), reply);
         // Written above it, and joined again.
@@ -2121,7 +2132,27 @@ mod tests {
             "Dobre.\n\nOn Friday, Jana <jana@example.sk> wrote:\n\
              > Ahoj,\n>\n> ako?"
         );
-        assert_eq!(joined.split_reply_quote().unwrap().1, quote);
+        assert_eq!(
+            joined.split_reply_quote().unwrap(),
+            (written, quote.clone())
+        );
+        // Empty lines typed at the end stay what's written, and so does an empty list item.
+        for text in ["Dobre.\n", "Dobre.\n\n", "\n"] {
+            let written = Rich::plain(text);
+            let (again, _) = written.with_quote(&quote).split_reply_quote().unwrap();
+            assert_eq!(again, written);
+        }
+        let mut item = Rich::plain("Dobre.\n");
+        item.paragraphs[1].kind = Kind::Item {
+            depth: 0,
+            numbered: false,
+            continued: false,
+        };
+        let mut close = item.clone();
+        close.append(&quote);
+        for draft in [item.with_quote(&quote), close] {
+            assert_eq!(draft.split_reply_quote().unwrap().0, item);
+        }
         // Sent: the signature above the quote, which is still the end's, to hide when it's read
         // (the signature shown).
         let sent = joined.with_signature_above("S pozdravom\nJa", true);
@@ -2152,9 +2183,15 @@ mod tests {
             Rich::plain("Hi\n").with_signature_above("Ja", true).text,
             "Hi\n\n-- \nJa"
         );
-        // All of it deleted but the quote: no line is added before it.
+        // A draft with nothing above the quote, or no empty line there: kept as any other.
         let (empty, _) = quote.split_reply_quote().unwrap();
-        assert_eq!(empty.with_quote(&quote), quote);
+        assert!(empty.is_blank());
+        assert_eq!(empty.with_quote(&quote), reply);
+        let mut close = Rich::plain("Dobre.");
+        close.append(&quote);
+        let (written, _) = close.split_reply_quote().unwrap();
+        assert_eq!(written.text, "Dobre.");
+        assert_eq!(written.with_quote(&quote), joined);
     }
 
     #[test]

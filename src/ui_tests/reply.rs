@@ -106,13 +106,14 @@ pub fn run(ui: &mut Ui) -> Checked {
         shown_at == button,
     )?;
     ui.shot("reply-quote");
-    // A field of its own: ↓ from the text's last line goes into it, ↑ from its first back.
+    // A field of its own: ↓ from the text's last line goes into it, ↑ from its first back. What's
+    // written is the last line: there's no empty one under it, over the signature.
     ui.key_logs(
-        "down down",
+        "down",
         "↓ from the text's last line goes into the quote",
         "compose: cursor under the signature",
     )?;
-    ui.key("up");
+    ui.key("up enter");
     ui.type_text("Teším sa.");
     ui.key_logs("ctrl-q", "⌃Q again hides it", "compose quote: hidden")?;
     // The page shorter, the column back where it was: the button with it.

@@ -407,8 +407,8 @@ fn forwarding(ui: &mut Ui, (photos, photo, notes): (i64, i64, i64)) -> Checked {
     )?;
     let drawn = ui.log_has("image cid:photo@hey.com at ");
     ui.check("her photo drawn in it, as it's read", drawn)?;
-    // To, Subject, the text, its empty line, then the files.
-    ui.key("tab tab down");
+    // To, Subject, the text, then the files.
+    ui.key("tab tab");
     ui.key_logs(
         "down",
         "↓ from the text's last line goes past her message, to the files",

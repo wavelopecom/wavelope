@@ -378,7 +378,6 @@ mod tests {
         );
         // The same as it's read, sent under a note and a signature.
         let sent = text("Look.")
-            .with_quote(&text("\n"))
             .with_quote(&forwarded)
             .with_signature_above("-- \nMe", false);
         assert_eq!(read(&sent.split_forwards("Fwd: Quote").1), read(&forwards));
