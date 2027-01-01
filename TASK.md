@@ -41,20 +41,6 @@ The first iteration of the CLI should now allow emailing sending, only writing d
 
 The agent should be able to get to all email raw details (headers, etc.) to be able to debug/analyze a spam email, etc.
 
-## Peak
-
-Hovering over top menu items brings up a few latest messages in some sort of a fan out list. Useful for quickly checking on News or jumping to recent email.
-
-## IMAP and STMP integration and multi account support
-
-Use case: I want to connect my Gmail account. The advantage to just getting it forwarded to my main account I already use with Wavelope is that I'll also see the spam folder. Plus this greatly expands the usefulness of this app to other people. Initially go with plain server/username/password authentication via https://myaccount.google.com/apppasswords
-
-Initially we can just receive all email into a single inbox.
-
-We should also allow to select the sender when writing or replying to emails.
-
-Planned, not built: [doc/imap.md](doc/imap.md).
-
 ## RSS integration into the News (and possibly rename News into Feed)
 
 TODO
@@ -62,3 +48,7 @@ TODO
 ## Regex contact email addresses
 
 I'd like a way for changing senders like no-reply-*@anthropic.com to land under the same contact. Since "*" is an allowed character in the email address, it can't be as simple as adding another address into the contact like this.
+
+## Split Approved Senders from Contacts
+
+With import of all my Gmail stuff, having everything under Contacts might be a problem. i.e. the contacts section would be polluted with many addresses from the past I no longer care about. Therefore the idea is to split it into Contacts, which are more like real people I tend to write to and Approved Senders, which are just that. This should come into play in the To: fields where contacts should be prioritized, or maybe even being the only thing that shows.
