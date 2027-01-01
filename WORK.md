@@ -49,6 +49,7 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] A reply's quote and a forward keep small square icons: only decoration is left out of them (`format.rs`).
 - [ ] A small square image whose HTML doesn't say its size is fetched before it's left out. Only approved senders' and mine load at all.
 - [ ] Sign-offs not made fainter: on the closing's line ("Thanks, Tom"), with punctuation ("Tom."), a nickname, initials, or above another last line ("Sent from my iPhone"). The list's preview shows the sign-off.
+- [ ] Something written under a reply's quote, or between its parts, is sent with the signature after it, while the sheet shows the signature above the quote. Seen in the code, not tried.
 - [ ] A `-- ` line in a quote makes everything after it faint, the reply's own lines under it too.
 - [ ] A picture in a link has only the image's menu: nothing copies its link's URL.
 - [ ] While writing, a link has no Copy URL and shows no URL under the mouse. `⌘K` with nothing selected outside a link does nothing.
@@ -77,6 +78,14 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 - [ ] Another project's copy of the e2e kit may not have the `log_since` fix (94ae2f9): vendor it there with the skill's `bin/vendor`, then run its suite.
 
 ## Done
+
+### 2027-01-01 — No empty line over the signature while writing
+
+- [x] A reply and a forward had an empty line under what's written, over the signature, that isn't sent: the one that sets the text apart from the quote or the message forwarded, left in the text when those are taken out of it. `Rich::split_reply_quote` and `split_forward` leave it out now, and `with_quote` puts it back, so drafts and what's sent are as before. The signature is 18 points under the text, as in a new message, and 16 once it's sent.
+- Empty lines typed at the end still show while writing, and aren't sent, as before. Blank lines in the text stay a whole line while writing and half of one when read.
+- `↓` on the text's last line goes straight to the quote shown or the files, and a reply's draft opens with the cursor at the end of its text, as other drafts do.
+- [x] Checks: 829 Rust tests; 3,238 off screen; VM core, `attach` and `sent-thread` 297, 0 failed, the pictures looked at.
+- Released as 1.5.1 at the operator's word, without waiting for a feature.
 
 ### 2026-12-31 — Marked read after 2.35 seconds, and `⌫` deletes (`power-through`, merged)
 
