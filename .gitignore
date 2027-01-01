@@ -1,5 +1,8 @@
 /target/
 .DS_Store
 
+# Claude Code's own copies of the repository, one for each agent that asks for one.
+/.claude/worktrees/
+
 # Real mail for the preview: local only, never committed.
 /references/mail/
