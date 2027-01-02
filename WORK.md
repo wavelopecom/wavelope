@@ -79,6 +79,13 @@ What's left to do, and what was decided and checked lately. See [TASK.md](TASK.m
 
 ## Done
 
+### 2027-01-02 — A long message is marked read sooner at its end
+
+- [x] A message whose end was off the page, and that's been stayed on for 3 seconds for each page of it (at least 3) before that's reached, is marked read 1.25 seconds after, not 2.35. The rule is the core's (`sheet::mark_read_after`).
+- Decided by the operator: how long it has to be stayed on goes by its length, not a fixed 5 or 10 seconds.
+- The time counts from when the message opened or became the current one in its thread, and starts over when its page is gone back to. A short message whose end a picture above it pushed off the page counts as one page.
+- [x] Checks: 830 Rust tests; 3,254 off screen; VM core, `attachment` and `new-sender` 308, 0 failed, the pictures looked at.
+
 ### 2027-01-01 — No empty line over the signature while writing
 
 - [x] A reply and a forward had an empty line under what's written, over the signature, that isn't sent: the one that sets the text apart from the quote or the message forwarded, left in the text when those are taken out of it. `Rich::split_reply_quote` and `split_forward` leave it out now, and `with_quote` puts it back, so drafts and what's sent are as before. The signature is 18 points under the text, as in a new message, and 16 once it's sent.
