@@ -328,7 +328,7 @@ impl Mail {
         Ok(into)
     }
 
-    /// A message open for a while (`email_view::MARK_READ_AFTER`) is marked read. That isn't an
+    /// A message open for a while (`sheet::mark_read_after`) is marked read. That isn't an
     /// action to undo.
     pub fn mark_seen(&mut self, email_id: EmailId, cx: &mut Context<Self>) {
         let result = cx.store().set_seen(email_id, true);

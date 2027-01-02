@@ -26,9 +26,10 @@
 //! `fold.rs`).
 //!
 //! An unread message is marked read once it's been the current one for a few seconds
-//! (`MARK_READ_AFTER`), from when the bottom of its sheet is on the page (read to its end): on
-//! its bottom edge a pill fills up in green, "Marking as read", and then it's gone, the folded
-//! corner unfolding (`reading.rs`). Going elsewhere sooner leaves it unread.
+//! (`sheet::mark_read_after`: sooner for a long one read on the way down), from when the bottom
+//! of its sheet is on the page (read to its end): on its bottom edge a pill fills up in green,
+//! "Marking as read", and then it's gone, the folded corner unfolding (`reading.rs`). Going
+//! elsewhere sooner leaves it unread.
 //!
 //! A message forwarded in another (`Rich::split_forwards`: Gmail's, HEY's, Thunderbird's, Apple
 //! Mail's, Outlook's, ours) is on the same sheet, under what was written over it, in a hairline
@@ -123,8 +124,6 @@ const HEADING_LINE_HEIGHT: f32 = 38. * UI_SCALE;
 const HEADING_GAP: f32 = 20.;
 /// How often "3 minutes ago" is brought up to date.
 const DATE_REFRESH: Duration = Duration::from_secs(30);
-/// How long a message is the current one before it's marked read.
-pub const MARK_READ_AFTER: Duration = Duration::from_millis(2350);
 /// Inside a sheet, around what's on it, above its first line and under its last (as much: the
 /// pill's over its edge, not in it).
 pub const SHEET_PADDING: f32 = 44.;
@@ -552,7 +551,7 @@ impl EmailView {
             this.show_subject(cx);
             // Further down a thread, the message opened is at the top of the page.
             this.jump_to(current, false);
-            this.start_reading();
+            this.start_reading(cx);
             this
         }))
     }
@@ -654,7 +653,11 @@ impl EmailView {
     /// Reads the thread again (another window may have changed it, or a reply joined it),
     /// keeping the current message. Returns `false` if the thread is gone.
     pub fn reload(&mut self, cx: &mut Context<Self>) -> bool {
-        self.away = false;
+        if std::mem::take(&mut self.away)
+            && let Some(reading) = &mut self.reading
+        {
+            reading.start_over(crate::now(cx));
+        }
         let emails = match cx.store().thread_emails(self.thread) {
             Ok(emails) if emails.is_empty() => return false,
             Ok(emails) => emails,
@@ -710,7 +713,7 @@ impl EmailView {
         }
         // Another's the current one now (the one before went to another thread).
         if self.id() != current_id {
-            self.start_reading();
+            self.start_reading(cx);
         }
         self.find_again(cx);
         cx.notify();
@@ -838,7 +841,7 @@ impl EmailView {
         if index != self.current {
             self.current = index;
             debug_log(format_args!("showed email {} in its thread", self.id()));
-            self.start_reading();
+            self.start_reading(cx);
         }
         if scroll {
             self.glide_to(Destination::Current, cx);

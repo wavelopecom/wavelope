@@ -2,7 +2,8 @@
 //! no room until it's loaded, so the bottom of its sheet is on the page for a moment as it opens.
 //! It isn't counted down for that, only once it's scrolled to its end. The same with the picture
 //! in a message it forwards, or in the message above it in its thread. A picture that can't be
-//! loaded holds nothing up.
+//! loaded holds nothing up. Stayed on for as long as it takes to read, the long message is counted
+//! down sooner at its end, but not for the time spent on it before its page was left.
 
 use std::io::Cursor;
 use std::time::Duration;
@@ -29,8 +30,9 @@ fn open(ui: &mut Ui, id: i64) -> Checked {
 }
 
 /// Message `id`, open with its end under the page's: not counted down, however long it's there,
-/// until it's scrolled to its end; then read after 2.35 seconds.
-fn read_at_its_end(ui: &mut Ui, id: i64) -> Checked {
+/// until it's scrolled to its end; then read after `lasts` seconds: 2.35 where it's several pages
+/// tall, as 4 seconds aren't enough to have read it, 1.25 where it's short.
+fn read_at_its_end(ui: &mut Ui, id: i64, lasts: f32) -> Checked {
     let marking = format!("marking email {id} as read");
     let pill = format!("countdown of email {id}");
     ui.wait(Duration::from_secs(4));
@@ -40,14 +42,25 @@ fn read_at_its_end(ui: &mut Ui, id: i64) -> Checked {
     ui.check("it isn't being marked read", !started)?;
     let seen = ui.seen_of(id);
     ui.equals("nor read after 4 seconds", seen.as_str(), "0")?;
+    scroll_to_end(ui, id)?;
+    ui.wait(Duration::from_secs_f32(lasts));
+    let seen = ui.seen_of(id);
+    ui.equals(
+        &format!("and read {lasts} seconds later"),
+        seen.as_str(),
+        "1",
+    )?;
+    let seen = ui.log_since(&format!("email {id} seen after {lasts} s"));
+    ui.check("not sooner, nor later", seen)
+}
+
+/// Scrolls message `id` to its end, at once: it's being marked read, for less than half a second.
+fn scroll_to_end(ui: &mut Ui, id: i64) -> Checked {
     let middle = (ui.width() / 2, ui.height() / 2);
     ui.scroll(middle, -400, 12, 16);
     ui.wait(Duration::from_millis(300));
-    let started = ui.log_since(&marking);
-    ui.check("scrolled to its end, it is", started)?;
-    ui.wait(Duration::from_millis(2350));
-    let seen = ui.seen_of(id);
-    ui.equals("and read 2.35 seconds later", seen.as_str(), "1")
+    let started = ui.log_since(&format!("marking email {id} as read"));
+    ui.check("scrolled to its end, it is", started)
 }
 
 pub fn run(ui: &mut Ui) -> Checked {
@@ -70,7 +83,44 @@ pub fn run(ui: &mut Ui) -> Checked {
     let drawn = ui.log_since("drew image cid:page@acme-design.com");
     ui.check("the picture is drawn", drawn)?;
     ui.shot("long-picture");
-    read_at_its_end(ui, id)?;
+    read_at_its_end(ui, id, 2.35)?;
+    ui.key("escape");
+
+    ui.step("Stayed on for 20 seconds before its end, it's read 1.25 seconds after that");
+    let (id, _) = ui.deliver_html(FROM, "The page, to read", LONG, &long);
+    open(ui, id)?;
+    ui.wait(Duration::from_millis(300));
+    ui.advance(Duration::from_secs(20));
+    scroll_to_end(ui, id)?;
+    ui.advance(Duration::from_millis(700));
+    let seen = ui.seen_of(id);
+    ui.equals("a second later, not read yet", seen.as_str(), "0")?;
+    ui.advance(Duration::from_millis(550));
+    let seen = ui.seen_of(id);
+    ui.equals("then it is", seen.as_str(), "1")?;
+    let seen = ui.log_since(&format!("email {id} seen after 1.25 s"));
+    ui.check("after 1.25 seconds", seen)?;
+    ui.key("escape");
+
+    ui.step("Left after 20 seconds and gone back to, it's read from the start: 2.35 seconds");
+    let (id, _) = ui.deliver_html(FROM, "The page, later", LONG, &long);
+    open(ui, id)?;
+    ui.wait(Duration::from_millis(300));
+    ui.advance(Duration::from_secs(20));
+    ui.key_logs("escape", "Escape: the list", "showed list")?;
+    ui.wait(Duration::from_millis(300));
+    ui.log_mark();
+    ui.side_button(false);
+    ui.wait(Duration::from_millis(500));
+    let back = ui.log_since(&format!("went back to email {id}"));
+    ui.check("the mouse's back button: its page again", back)?;
+    scroll_to_end(ui, id)?;
+    ui.advance(Duration::from_millis(1250));
+    let seen = ui.seen_of(id);
+    ui.equals("1.25 seconds later, not read", seen.as_str(), "0")?;
+    ui.advance(Duration::from_millis(1100));
+    let seen = ui.log_since(&format!("email {id} seen after 2.35 s"));
+    ui.check("read after 2.35", seen)?;
     ui.key("escape");
 
     ui.step("In a message it forwards, the same");
@@ -79,7 +129,7 @@ pub fn run(ui: &mut Ui) -> Checked {
     ui.wait(Duration::from_millis(300));
     let forward = ui.log_has(&format!("forward 1 of email {id}"));
     ui.check("the picture is in the forward", forward)?;
-    read_at_its_end(ui, id)?;
+    read_at_its_end(ui, id, 2.35)?;
     ui.key("escape");
 
     ui.step("A picture that can't be decoded: the message is short, and read as any other");
@@ -114,5 +164,6 @@ pub fn run(ui: &mut Ui) -> Checked {
         "its end is on the page before the picture is there",
         on_page,
     )?;
-    read_at_its_end(ui, id)
+    // Short itself, it's had time to be read by then.
+    read_at_its_end(ui, id, 1.25)
 }

@@ -67,7 +67,7 @@ There's no screener. A new sender's name is purple, with a question mark, until 
 
 ### Reading
 
-A thread is one page, every message in full, in the app's own font and colors. `⇧O` opens a message as it was designed, without JavaScript. A message is marked read 2.35 seconds after you've seen its end.
+A thread is one page, every message in full, in the app's own font and colors. `⇧O` opens a message as it was designed, without JavaScript. A message is marked read 2.35 seconds after you've seen its end, or 1.25 if it's a long one you've read down to it.
 
 ### Writing
 

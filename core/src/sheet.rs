@@ -3,12 +3,22 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
+use std::time::Duration;
 
 use crate::LogErr;
 use crate::address::{self, Address};
 use crate::format;
 use crate::rich::{self, Forward, Rich};
 use crate::store::{Email, EmailId, Mailbox, RemoteContent, Sender, Store};
+
+/// How long after the bottom of its sheet is on the page an unread message is marked read
+/// (`mark_read_after`).
+pub const MARK_READ_AFTER: Duration = Duration::from_millis(2350);
+/// The same for a long one, read on the way down to its end.
+pub const MARK_LONG_READ_AFTER: Duration = Duration::from_millis(1250);
+/// How long a long message is stayed on, for each page of it, to have been read on the way down,
+/// not only scrolled through.
+pub const READING_A_PAGE: Duration = Duration::from_secs(3);
 
 /// A text on a sheet.
 #[derive(Debug, PartialEq)]
@@ -177,6 +187,19 @@ pub fn original_stays(store: &Store, id: EmailId, loaded: RemoteContent) -> bool
     };
     has_original(&email, sender.as_ref())
         && (loaded == RemoteContent::Blocked || images_load(store, &email))
+}
+
+/// How long after the bottom of its sheet is on the page an unread message is marked read.
+/// `scrolled`: that was under the page's before. `stayed`: how long the message was the current
+/// one till then. `pages`: how many pages tall its sheet is. Sooner for a long one stayed on for
+/// as long as it takes to read (`READING_A_PAGE` for each page, and for less than one).
+pub fn mark_read_after(scrolled: bool, stayed: Duration, pages: f32) -> Duration {
+    let reading = READING_A_PAGE.as_secs_f32() * pages.max(1.);
+    if scrolled && stayed.as_secs_f32() >= reading {
+        MARK_LONG_READ_AFTER
+    } else {
+        MARK_READ_AFTER
+    }
 }
 
 /// The drawer a thread in `mailbox` is in, the Inbox's or News's. None for a thread in no drawer
@@ -365,6 +388,28 @@ mod tests {
         assert!(!stays(RemoteContent::Blocked));
         // Nor has one that's gone.
         assert!(!original_stays(&store, EmailId(0), RemoteContent::Blocked));
+    }
+
+    #[test]
+    fn a_long_message_read_on_the_way_down_is_marked_read_sooner() {
+        let seconds = Duration::from_secs_f32;
+        // Its end there all along, however long it's been open.
+        assert_eq!(mark_read_after(false, seconds(60.), 1.), MARK_READ_AFTER);
+        // Scrolled through, not read; then stayed on for just long enough.
+        assert_eq!(mark_read_after(true, seconds(5.9), 2.), MARK_READ_AFTER);
+        assert_eq!(mark_read_after(true, seconds(6.), 2.), MARK_LONG_READ_AFTER);
+        // The longer it is, the longer that takes.
+        assert_eq!(mark_read_after(true, seconds(6.), 4.), MARK_READ_AFTER);
+        assert_eq!(
+            mark_read_after(true, seconds(12.), 4.),
+            MARK_LONG_READ_AFTER
+        );
+        // One shorter than the page, its end under it, takes as long as a page.
+        assert_eq!(mark_read_after(true, seconds(2.), 0.5), MARK_READ_AFTER);
+        assert_eq!(
+            mark_read_after(true, seconds(3.), 0.5),
+            MARK_LONG_READ_AFTER
+        );
     }
 
     #[test]

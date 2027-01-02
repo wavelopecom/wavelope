@@ -1,6 +1,8 @@
 //! Marking the current message read once it's been read to its end: the countdown, and the pill
 //! on its sheet's bottom edge that fills up meanwhile (`references/read-countdown.html`, Tint).
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -10,11 +12,12 @@ use gpui::{
 
 use crate::layout::log_position;
 use crate::mail;
+use crate::sheet;
 use crate::store::EmailId;
 use crate::theme::{self, Theme, UI_SCALE, ui_px};
 use crate::ui::{self};
 
-use super::{EmailView, MARK_READ_AFTER};
+use super::EmailView;
 
 /// Meanwhile, a pill on the sheet's bottom edge, centred, half over the paper and half over the
 /// page, filling up (`references/read-countdown.html`, Tint): its height, in the interface's
@@ -27,15 +30,37 @@ pub(super) const PILL_PADDING: f32 = 13.;
 pub(super) const PILL_FADE: Duration = Duration::from_millis(260);
 
 /// The current message, unread, on its way to being marked read: from when the bottom of its
-/// sheet is on the page, `MARK_READ_AFTER`.
+/// sheet is on the page, for as long as `sheet::mark_read_after` says.
 pub(super) struct Reading {
     pub(super) id: EmailId,
+    /// Since it's the current one, on the page shown.
+    since: Instant,
+    /// The bottom of its sheet was under the page's since then: it's scrolled to.
+    end_below: Rc<Cell<bool>>,
     /// Since the bottom of its sheet showed; `None` until then.
     pub(super) countdown: Option<Countdown>,
 }
 
+impl Reading {
+    fn new(id: EmailId, now: Instant) -> Self {
+        Self {
+            id,
+            since: now,
+            end_below: Rc::default(),
+            countdown: None,
+        }
+    }
+
+    /// Its page is shown again: read from the start, whatever was before.
+    pub(super) fn start_over(&mut self, now: Instant) {
+        *self = Self::new(self.id, now);
+    }
+}
+
 pub(super) struct Countdown {
     pub(super) started: Instant,
+    /// How long it takes.
+    lasts: Duration,
     /// Marks it read, when it's done.
     pub(super) _timer: Task<()>,
 }
@@ -48,10 +73,10 @@ pub(super) struct Fading {
 }
 
 impl EmailView {
-    /// The current message, if it's unread, is to be marked read: `MARK_READ_AFTER` from when
-    /// the bottom of its sheet is on the page (`end_shown`), unless another becomes the current
-    /// one first (or the view goes: the timer goes with it).
-    pub(super) fn start_reading(&mut self) {
+    /// The current message, if it's unread, is to be marked read: a while from when the
+    /// bottom of its sheet is on the page (`end_shown`), unless another becomes the current one
+    /// first (or the view goes: the timer goes with it).
+    pub(super) fn start_reading(&mut self, cx: &App) {
         let email = self.current();
         let id = email.id;
         if email.seen || email.is_outgoing() || self.left {
@@ -65,16 +90,15 @@ impl EmailView {
         {
             return;
         }
-        self.reading = Some(Reading {
-            id,
-            countdown: None,
-        });
+        self.reading = Some(Reading::new(id, crate::now(cx)));
     }
 
     /// The bottom of the sheet of `id`, to be marked read, is on the page (its countdown, on
     /// its edge, all of it): the countdown starts, if it hasn't. It goes on if it goes out of
-    /// sight again: it's been read to its end.
+    /// sight again: it's been read to its end. It's shorter for a long message that's been read
+    /// on the way down (`sheet::mark_read_after`).
     pub(super) fn end_shown(&mut self, id: EmailId, cx: &mut Context<Self>) {
+        let pages = self.pages_tall(id);
         let Some(reading) = self
             .reading
             .as_mut()
@@ -83,15 +107,36 @@ impl EmailView {
             return;
         };
         log::debug!("marking email {id} as read");
+        let now = crate::now(cx);
+        let stayed = now.saturating_duration_since(reading.since);
+        let lasts = sheet::mark_read_after(reading.end_below.get(), stayed, pages);
         let timer = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(MARK_READ_AFTER).await;
+            cx.background_executor().timer(lasts).await;
             this.update(cx, |this, cx| this.finish_reading(id, cx)).ok();
         });
         reading.countdown = Some(Countdown {
-            started: crate::now(cx),
+            started: now,
+            lasts,
             _timer: timer,
         });
         cx.notify();
+    }
+
+    /// How many pages tall the sheet of `id` is, of what's seen of the page.
+    fn pages_tall(&self, id: EmailId) -> f32 {
+        let page = (self.scroll.bounds().size.height - self.covered()).max(px(1.));
+        let sheet = (self.position(id)).and_then(|index| self.messages[index].sheet_bounds.get());
+        sheet.map_or(0., |sheet| sheet.size.height / page)
+    }
+
+    /// How much of the page's bottom the drawers, and the page under them, cover, if they're
+    /// there.
+    fn covered(&self) -> Pixels {
+        if self.under_drawers && !self.writing_reply() {
+            px(ui::DRAWERS_HEIGHT)
+        } else {
+            px(0.)
+        }
     }
 
     /// Whether an image still to come moves the bottom of the sheet at `index` down the page: one
@@ -101,13 +146,13 @@ impl EmailView {
     }
 
     pub(super) fn finish_reading(&mut self, id: EmailId, cx: &mut Context<Self>) {
-        if !self
-            .reading
-            .as_ref()
-            .is_some_and(|reading| reading.id == id && reading.countdown.is_some())
-        {
+        let Some(lasts) = (self.reading.as_ref())
+            .filter(|reading| reading.id == id)
+            .and_then(|reading| reading.countdown.as_ref())
+            .map(|countdown| countdown.lasts)
+        else {
             return;
-        }
+        };
         self.reading = None;
         if !cx.reduce_motion() {
             let since = crate::now(cx);
@@ -117,7 +162,7 @@ impl EmailView {
         if let Some(index) = self.position(id) {
             self.messages[index].email.seen = true;
         }
-        log::debug!("email {id} seen after {} s", MARK_READ_AFTER.as_secs_f32());
+        log::debug!("email {id} seen after {} s", lasts.as_secs_f32());
         cx.defer(move |cx| mail::mail(cx).update(cx, |mail, cx| mail.mark_seen(id, cx)));
         cx.notify();
     }
@@ -146,7 +191,7 @@ impl EmailView {
             Some(Some(countdown)) => match motion {
                 true => {
                     let since = now.saturating_duration_since(countdown.started);
-                    (part(since, MARK_READ_AFTER), part(since, PILL_FADE))
+                    (part(since, countdown.lasts), part(since, PILL_FADE))
                 }
                 false => (0., 1.),
             },
@@ -160,13 +205,11 @@ impl EmailView {
         if opacity <= 0. && reading.is_none() {
             return None;
         }
-        let waiting = watch && reading.is_some_and(|reading| reading.countdown.is_none());
-        // The drawers and the page under them cover its bottom, if they're there.
-        let covered = if self.under_drawers && !self.writing_reply() {
-            px(ui::DRAWERS_HEIGHT)
-        } else {
-            px(0.)
-        };
+        // Waiting for the pill to be on the page: whether it was under it is noted here.
+        let waiting = reading
+            .filter(|reading| watch && reading.countdown.is_none())
+            .map(|reading| reading.end_below.clone());
+        let covered = self.covered();
         let this = cx.entity().downgrade();
         let pill = div()
             .relative()
@@ -202,9 +245,12 @@ impl EmailView {
                         log_position(format!("countdown of email {id}"), bounds.center());
                         // On the page, all of it, above the drawers: read to its end.
                         let page = window.content_mask().bounds;
-                        if waiting
-                            && bounds.top() >= page.top()
-                            && bounds.bottom() <= page.bottom() - covered
+                        let Some(end_below) = waiting else {
+                            return;
+                        };
+                        if bounds.bottom() > page.bottom() - covered {
+                            end_below.set(true);
+                        } else if bounds.top() >= page.top()
                             // Asked now, the texts drawn in this frame, not as it was rendered.
                             && this
                                 .read_with(cx, |this, cx| {
