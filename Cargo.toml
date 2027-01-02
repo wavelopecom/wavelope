@@ -18,7 +18,7 @@ default-members = [".", "core"]
 
 # Both crates', and the app's (script/bundle): raised for a release (doc/development.md).
 [workspace.package]
-version = "1.5.1"
+version = "1.6.0"
 
 [dependencies]
 # Everything but the screens: the store, the sync, parsing, rich text, spelling.
